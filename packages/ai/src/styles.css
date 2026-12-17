@@ -31,3 +31,4 @@
 .lb .as-input textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:4px;background:var(--card);padding:6px 8px;line-height:1.5;max-height:160px;field-sizing:content;min-height:52px}
 .lb .as-input textarea:focus{border-color:var(--pri);outline:none}
 @media(pointer:coarse){.lb .as-input textarea{font-size:16px}.lb .as-sugs button{padding:10px 14px}}
+@media(max-width:600px){.lb .as-sugs button{padding:7px 12px}}

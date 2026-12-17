@@ -13,13 +13,13 @@ export function TopBar({ brand, tag, assistant, extra, fixedTheme }: { brand: Re
   return (
     <header className="top">
       <button className="icon" aria-label="展开或收起目录" aria-expanded={l.sidebar} onClick={() => ui.act('set_layout', { sidebar: !l.sidebar })}><Icon.menu /></button>
-      <strong>{brand}</strong>{tag && <span className="tag">{tag}</span>}
+      <strong className="brand">{brand}</strong>{tag && <span className="tag">{tag}</span>}
       <span className="gap" />
       {extra}
       <SaveState />
       {e.canEdit && <>
-        <button className="icon" aria-label="撤销看板修改" title="撤销看板修改" disabled={!e.undoStack.length} onClick={() => ui.act('undo')}><Icon.undo /></button>
-        <button className="icon" aria-label="重做" title="重做" disabled={!e.redoStack.length} onClick={() => ui.act('redo')}><Icon.redo /></button>
+        <button className="icon hist" aria-label="撤销看板修改" title="撤销看板修改" disabled={!e.undoStack.length} onClick={() => ui.act('undo')}><Icon.undo /></button>
+        <button className="icon hist" aria-label="重做" title="重做" disabled={!e.redoStack.length} onClick={() => ui.act('redo')}><Icon.redo /></button>
         <button className="ai-btn" aria-pressed={l.edit} title="编辑模式：新建、修改、移动、删除看板和组件" onClick={() => ui.act('set_layout', { edit: !l.edit })}><Icon.edit /><span>{l.edit ? '完成编辑' : '编辑'}</span></button>
       </>}
       {!fixedTheme && <button className="icon" aria-label="主题" title={`主题：${THEMES.find(t => t[0] === e.state.theme)?.[1]}`} onClick={ev => ui.menu(ev.currentTarget, [{ caption: '主题' }, ...THEMES.map(([theme, label]) => ({ label, checked: e.state.theme === theme, run: () => void ui.act('set_theme', { theme }) }))])}><Icon.theme /></button>}

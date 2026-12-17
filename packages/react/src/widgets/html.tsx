@@ -115,7 +115,7 @@ export function Pager({ total, page, size, onPage, onSize }: { total: number; pa
       {nums.map((n, i) => <span key={n} style={{ display: 'contents' }}>{i > 0 && n - nums[i - 1] > 1 && <span>…</span>}<button aria-current={n === page ? 'page' : undefined} onClick={() => onPage(n)}>{n}</button></span>)}
       <button disabled={page >= pages} aria-label="下一页" onClick={() => onPage(page + 1)}>›</button>
       <select aria-label="每页条数" value={size} onChange={ev => onSize(+ev.target.value)}>{[10, 20, 50, 100].map(n => <option key={n} value={n}>{n} 条/页</option>)}</select>
-      <label>跳至<input type="number" min={1} max={pages} inputMode="numeric" aria-label="跳转到第几页" value={jump} onChange={ev => setJump(ev.target.value)} onKeyDown={ev => ev.key === 'Enter' && go()} onBlur={() => jump && go()} />页</label>
+      <label className="jump">跳至<input type="number" min={1} max={pages} inputMode="numeric" aria-label="跳转到第几页" value={jump} onChange={ev => setJump(ev.target.value)} onKeyDown={ev => ev.key === 'Enter' && go()} onBlur={() => jump && go()} />页</label>
     </div>
   );
 }

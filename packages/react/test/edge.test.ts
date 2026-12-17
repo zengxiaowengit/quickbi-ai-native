@@ -252,6 +252,9 @@ describe('散点图', () => {
     expect(o.series[0].markLine.data.every((x: any) => !x.label)).toBe(true);
     // 说明太长时按宽度截断
     expect(fit(s, 300).title.textStyle.width).toBe(300 - o.grid.left - o.grid.right);
+    // 象限名称：放得下时显示；手机宽度放不下左右两个名称时隐藏，名称也不再需要避开它们
+    expect(fit(s, 560).graphic.map((x: any) => x.invisible)).toEqual([false, false, false, false]);
+    expect(fit(s, 340).graphic.map((x: any) => x.invisible)).toEqual([true, true, true, true]);
   });
   test('点的名称不超出绘图区、不压住四角的象限名称：依次换到下方、右侧、左侧', async () => {
     const s = await spec('sparse', 'scatter'), g = s.option.grid, lay = fit(s, 560, 300).series[0].labelLayout as (p: any) => any;

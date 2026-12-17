@@ -127,6 +127,11 @@ export function baseOption(C: Colors) {
     tooltip: { trigger: 'axis', confine: true, backgroundColor: C.card, borderColor: C.line, padding: [8, 10], textStyle: { color: C.ink, fontSize: 13 }, axisPointer: { type: 'line', lineStyle: { color: C.line } } }
   };
 }
+/** 窄的图表（手机、窄组件）字小一号、图例更紧凑；变宽后恢复。和 fit 一起在首次绘制和改变大小时合并 */
+export const sizedText = ({ width }: Box) => {
+  const s = width < 420, fs = s ? 11 : 12;
+  return { textStyle: { fontSize: fs }, legend: { itemGap: s ? 10 : 16, itemWidth: s ? 8 : 10, itemHeight: s ? 8 : 10, textStyle: { fontSize: fs } }, tooltip: { textStyle: { fontSize: s ? 12 : 13 } } };
+};
 const catAxis = (C: Colors, data: unknown[], x: object = {}) => ({ type: 'category', data, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: { color: C.ink2, hideOverlap: true }, ...x });
 const valAxis = (C: Colors, f: (v: number) => string, x: object = {}) => ({ type: 'value', splitLine: { lineStyle: { color: C.line2 } }, axisLabel: { color: C.ink2, formatter: f }, ...x });
 const shadow = (C: Colors) => ({ type: 'shadow', shadowStyle: { color: C.line2, opacity: 0.6 } });
@@ -362,7 +367,7 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
     const q = (r: Row) => (r[mx] >= ax ? 1 : 0) + (r[my] >= ay ? 2 : 0);
     // 绘图区位置固定（不用 containLabel），象限名称才能准确放在四个角里，不压住坐标轴
     const g = { left: valueAxisW(f, my, rows.map(r => r[my])) + 12, right: 28, top: 30, bottom: 48 };
-    const corner = (t: string, pos: object) => ({ type: 'text', ...pos, silent: true, style: { text: t, fill: C.ink2, font: `11px ${C.font}`, opacity: 0.6 } });
+    const corner = (t: string, pos: object, i: number) => ({ type: 'text', id: `q${i}`, ...pos, silent: true, style: { text: t, fill: C.ink2, font: `11px ${C.font}`, opacity: 0.6 } });
     // 点多时默认不显示名称（满屏文字难读，悬停可看）；style.labels 明确设置时以它为准
     const names = w.style?.labels ?? rows.length <= 30;
     // 两个平均值写在绘图区上方的一行说明里，不放在线的两端：线端的文字会和附近的点名称叠在一起
@@ -372,12 +377,17 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
       fit: ({ width, height }) => {
         // 四个角上象限名称占的位置（和 corner() 的摆放一致）
         const cw = (t: string) => widest([t], 11), ch = 14, b = height - g.bottom - 6 - ch;
-        const corners: Rect[] = quad ? [
+        const plot = { x: g.left, y: g.top, width: width - g.left - g.right, height: height - g.top - g.bottom };
+        // 绘图区放不下左右两个象限名称时（手机、窄组件）不显示，象限仍可从平均线和悬停提示看出
+        const named = quad && plot.width >= Math.max(cw(Q[2][0]) + cw(Q[3][0]), cw(Q[0][0]) + cw(Q[1][0])) + 32 && plot.height >= ch * 4;
+        const corners: Rect[] = named ? [
           { x: g.left + 8, y: g.top + 6, width: cw(Q[2][0]), height: ch }, { x: width - g.right - 8 - cw(Q[3][0]), y: g.top + 6, width: cw(Q[3][0]), height: ch },
           { x: g.left + 8, y: b, width: cw(Q[0][0]), height: ch }, { x: width - g.right - 8 - cw(Q[1][0]), y: b, width: cw(Q[1][0]), height: ch }
         ] : [];
-        const plot = { x: g.left, y: g.top, width: width - g.left - g.right, height: height - g.top - g.bottom };
-        return { ...(quad && { title: { textStyle: { width: Math.max(60, plot.width) } } }), series: [{ labelLayout: placeLabel(plot, corners) }] };
+        return {
+          ...(quad && { title: { textStyle: { width: Math.max(60, plot.width) } }, graphic: [0, 1, 2, 3].map(i => ({ id: `q${i}`, invisible: !named })) }),
+          series: [{ labelLayout: placeLabel(plot, corners) }]
+        };
       },
       option: {
         grid: { ...g, containLabel: false },
@@ -385,7 +395,7 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
         tooltip: { trigger: 'item', formatter: (p: any) => (p.componentType !== 'series' || p.seriesType !== 'scatter' ? '' : tip(p.name, [tipRow(p.color, X, f(p.value[0], mx)), tipRow(p.color, Y, f(p.value[1], my)), ...extraTips(e, d, p.data.row, f), ...(quad ? [tipRow('transparent', '象限', Q[p.data.q][0])] : [])])) },
         xAxis: valAxis(C, axis(f, mx), { scale: true, name: X, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: C.ink2 } }),
         yAxis: valAxis(C, axis(f, my), { scale: true }),
-        graphic: quad ? [corner(Q[2][0], { left: g.left + 8, top: g.top + 6 }), corner(Q[3][0], { right: g.right + 8, top: g.top + 6 }), corner(Q[0][0], { left: g.left + 8, bottom: g.bottom + 6 }), corner(Q[1][0], { right: g.right + 8, bottom: g.bottom + 6 })] : [],
+        graphic: quad ? [corner(Q[2][0], { left: g.left + 8, top: g.top + 6 }, 0), corner(Q[3][0], { right: g.right + 8, top: g.top + 6 }, 1), corner(Q[0][0], { left: g.left + 8, bottom: g.bottom + 6 }, 2), corner(Q[1][0], { right: g.right + 8, bottom: g.bottom + 6 }, 3)] : [],
         series: [{
           type: 'scatter', symbolSize: 11, itemStyle: { borderColor: C.card, borderWidth: 2 },
           label: { show: names, formatter: (p: any) => clip(p.name, 96, 11), position: 'top', color: C.ink2, fontSize: 11 },

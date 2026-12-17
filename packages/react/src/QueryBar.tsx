@@ -14,6 +14,8 @@ export function QueryBar() {
   const applied = JSON.stringify([s.dash, s.range, s.filters, controls]);
   const [draft, setDraft] = useState<Draft>(fromState);
   const [pop, setPop] = useState<{ field: string; el: HTMLElement } | null>(null);
+  // 窄屏（手机）时只露出第一个条件，其余收进“筛选”，展开后再改；宽屏时这个按钮不显示，所有条件平铺
+  const [more, setMore] = useState(false), rest = controls.slice(1), active = rest.filter(c => c !== 'date' && draft.f[c]?.length).length;
   useEffect(() => { setDraft(fromState()); setPop(null); }, [applied]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = (d: Draft) => JSON.stringify([d.range.preset ?? [d.range.from, d.range.to], fields.map(k => [...(d.f[k] ?? [])].sort())]);
   const dirty = key(draft) !== key(fromState());
@@ -25,21 +27,22 @@ export function QueryBar() {
     mode: 'replace'
   });
   return (
-    <section className="query" aria-label="查询控件">
-      {controls.map(c => c === 'date' ? (
-        <div className="ctl" key="date">
+    <section className={`query${more ? ' open' : ''}`} aria-label="查询控件">
+      {controls.map((c, i) => c === 'date' ? (
+        <div className={`ctl${i ? ' x' : ''}`} key="date">
           <span id="lb-q-date">日期</span>
           <button className="sel" aria-labelledby="lb-q-date lb-q-date-v" id="lb-q-date-v" aria-haspopup="true" aria-expanded={pop?.field === 'date'} title={`${draft.range.from} 至 ${draft.range.to}`} onClick={open('date')}>{rangeText(draft.range)}</button>
         </div>
       ) : (
-        <div className="ctl" key={c}>
+        <div className={`ctl${i ? ' x' : ''}`} key={c}>
           <span id={`lb-q-${c}`}>{e.label(c)}</span>
           <button className="sel" id={`lb-q-${c}-v`} aria-labelledby={`lb-q-${c} lb-q-${c}-v`} aria-haspopup="true" aria-expanded={pop?.field === c} onClick={open(c)}>{valText(draft.f[c] ?? [])}</button>
         </div>
       ))}
-      <div className="ctl">
+      <div className="ctl qacts">
+        {rest.length > 0 && <button className="btn qmore" aria-expanded={more} onClick={() => setMore(m => !m)}>筛选{active > 0 && <i>{active}</i>}</button>}
         <button className={`btn pri${dirty ? ' dirty' : ''}`} onClick={submit}>查询</button>
-        <button className="btn" onClick={() => ui.act('reset_query')}>重置</button>
+        <button className="btn rst" onClick={() => ui.act('reset_query')}>重置</button>
       </div>
       {pop?.field === 'date' && <DatePop anchor={pop.el} value={draft.range} onClose={close} onPick={range => { setDraft(d => ({ ...d, range })); close(true); }} />}
       {pop && pop.field !== 'date' && <MultiPop key={pop.field} anchor={pop.el} field={pop.field} value={draft.f[pop.field] ?? []} onClose={close} onChange={v => setDraft(d => ({ ...d, f: { ...d.f, [pop.field]: v } }))} />}

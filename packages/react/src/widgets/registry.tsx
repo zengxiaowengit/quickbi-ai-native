@@ -1,6 +1,6 @@
 // 渲染注册表：组件类型 → React 组件。接入方可用 registerRenderer 新增或替换。
 import { useMemo } from 'react';
-import { baseOption, charts, deepMerge, type Box, type ChartSpec } from './charts';
+import { baseOption, charts, deepMerge, sizedText, type Box, type ChartSpec } from './charts';
 import { EChart } from './EChart';
 import { Cross, Detail, Goal, Kpi, Rank } from './html';
 import type { Colors } from '../theme';
@@ -14,8 +14,10 @@ const merge = (a: Record<string, any>, b: Record<string, any>) => {
 
 /** 图表的完整配置：公共样式 + 图表配置，给了尺寸时再合并按尺寸计算的部分。测试和导出用它得到和页面上一样的配置 */
 export function chartOption(spec: ChartSpec, C: Colors, box?: Box) {
-  const o = merge(baseOption(C), spec.option), x = box && spec.fit?.(box);
-  return x ? deepMerge(o, x) : o;
+  const o = merge(baseOption(C), spec.option);
+  if (!box) return o;
+  const x = spec.fit?.(box);
+  return deepMerge(o, x ? deepMerge(sizedText(box), x) : sizedText(box));
 }
 
 /** 把一个 ECharts 配置生成函数包装成渲染组件 */

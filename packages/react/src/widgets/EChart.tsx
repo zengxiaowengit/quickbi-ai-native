@@ -4,7 +4,7 @@ import { BarChart, HeatmapChart, LineChart, PieChart, ScatterChart } from 'echar
 import { DataZoomSliderComponent, GraphicComponent, GridComponent, LegendComponent, MarkLineComponent, TitleComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
 import { LabelLayout } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
-import { deepMerge, type Box } from './charts';
+import { deepMerge, sizedText, type Box } from './charts';
 
 echarts.use([BarChart, HeatmapChart, LineChart, PieChart, ScatterChart, DataZoomSliderComponent, GraphicComponent, GridComponent, LegendComponent, MarkLineComponent, TitleComponent, TooltipComponent, VisualMapComponent, LabelLayout, CanvasRenderer]);
 
@@ -21,7 +21,9 @@ export function EChart({ option, fit, onClick, label, regId }: { option: Record<
   opt.current = option;
   fitRef.current = fit;
   const box = (): Box | null => { const el = ref.current; return el && el.clientWidth > 0 && el.clientHeight > 0 ? { width: el.clientWidth, height: el.clientHeight } : null; };
-  const full = () => { const b = box(), x = b && fitRef.current?.(b); return x ? deepMerge(opt.current, x) : opt.current; };
+  // 按尺寸补充的配置：字号（sizedText）+ 图表自己的 fit
+  const sized = (b: Box) => { const x = fitRef.current?.(b); return x ? deepMerge(sizedText(b), x) : sizedText(b); };
+  const full = () => { const b = box(); return b ? deepMerge(opt.current, sized(b)) : opt.current; };
   useEffect(() => {
     const el = ref.current!, c = echarts.init(el);
     inst.current = c;
@@ -30,7 +32,7 @@ export function EChart({ option, fit, onClick, label, regId }: { option: Record<
     let last = '';
     const ro = new ResizeObserver(() => {
       c.resize();
-      const b = box(), x = b && fitRef.current?.(b);
+      const b = box(), x = b && sized(b);
       // fit 结果里的函数（如按尺寸摆放标签）随尺寸变化，比较时用尺寸代替
       const s = x ? JSON.stringify(x, (_, v) => (typeof v === 'function' ? `${b!.width}x${b!.height}` : v)) : '';
       if (x && s !== last) c.setOption(x, { replaceMerge: ['dataZoom'] });

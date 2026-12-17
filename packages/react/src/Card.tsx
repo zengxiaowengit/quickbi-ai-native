@@ -161,7 +161,7 @@ export function WidgetBody({ w, inDialog }: { w: WidgetDef; inDialog?: boolean }
   const e = useEngine(), ui = useUI(), pick = usePick(w), x = e.eff(w), { d, busy, loaded } = useWidgetData(e, w);
   const r = renderers[w.type], sel = e.state.link?.widget === w.id ? e.state.link.value : null;
   const fixed = !inDialog && (r?.kind === 'chart' || r?.kind === 'list');
-  const style = fixed ? { height: (w.h || 300) + 'px' } : undefined, cls = `body${busy ? ' busy' : ''}${r?.kind === 'list' ? ' list' : ''}`;
+  const style = fixed ? ({ '--h': `${w.h || 300}px` } as CSSProperties) : undefined, cls = `body${fixed ? ' fix' : ''}${busy ? ' busy' : ''}${r?.kind === 'list' ? ' list' : ''}`;
   let inner;
   if (!r) inner = <div className="none">没有注册组件类型 {w.type} 的渲染</div>;
   else if (!loaded) inner = <div className="none">加载中…</div>;
