@@ -30,7 +30,7 @@ export async function handleMcp(msg: RpcReq, ctx: { user: User; session: string;
       return ok({
         protocolVersion: MCP_VERSIONS.includes(want) ? want : MCP_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'litebi', title: '轻看板', version: ctx.version },
+        serverInfo: { name: 'litebi', title: '数据可视化', version: ctx.version },
         instructions: AI_GUIDE
       });
     }

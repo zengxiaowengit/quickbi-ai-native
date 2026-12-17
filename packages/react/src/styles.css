@@ -1,4 +1,4 @@
-/* 轻看板展示端样式。全部限定在 .lb 下，便于嵌入其他系统。改主题只需覆盖下面的变量。 */
+/* 数据可视化展示端样式。全部限定在 .lb 下，便于嵌入其他系统。改主题只需覆盖下面的变量。 */
 .lb{color-scheme:light;--bg:#f2f3f5;--card:#fff;--ink:#1f2329;--ink2:#5f6672;--line:#e4e6ea;--line2:#eef0f2;--hover:#f3f6fe;--pri:#2f64e8;--pri-bg:#e9effe;--on:#fff;
 --s1:#3f74f2;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647;
 --mute:#b3b9c4;--bar:#d5e1fd;--up:#d4302f;--down:#0a8043;--good:#08703a;--warn:#8f5200;--bad:#c0282a;--h0:#eaf1fe;--h1:#8fb0f8;--h2:#1f4fc4;--hn:#c8551f;--hz:#f1f2f4;--shade:0 6px 24px rgba(20,28,45,.16);

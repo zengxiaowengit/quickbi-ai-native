@@ -32,7 +32,7 @@ const server = createServer((req, res) => {
   if (p !== '/' && existsSync(target) && statSync(target).isFile()) return file(res, target, p.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
   file(res, join(root, 'index.html'), 'no-cache');
 });
-server.listen(port, () => console.log(`轻看板已启动：http://localhost:${port}/  （MCP：http://localhost:${port}/api/mcp）`));
+server.listen(port, () => console.log(`数据可视化已启动：http://localhost:${port}/  （MCP：http://localhost:${port}/api/mcp）`));
 const stop = () => server.close(async () => { await app.close(); process.exit(0); });
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

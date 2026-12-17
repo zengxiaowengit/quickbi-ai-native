@@ -1,4 +1,4 @@
-# 轻看板（LiteBI）
+# 数据可视化（LiteBI）
 
 轻量的 BI 展示端，交互和版式参照 Quick BI。数据查询和行列权限都在 StarRocks 上，这里只负责展示。
 

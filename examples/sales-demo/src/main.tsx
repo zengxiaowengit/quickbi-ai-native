@@ -61,7 +61,7 @@ async function main() {
       suggestions={suggest}
     />
   );
-  createRoot(document.getElementById('root')!).render(<LiteBI engine={engine} brand="轻看板" tag="示例数据" assistant={assistant} />);
+  createRoot(document.getElementById('root')!).render(<LiteBI engine={engine} brand="数据可视化" tag="示例数据" assistant={assistant} />);
 }
 
 main().catch(e => {

@@ -1,6 +1,6 @@
 # 示例：销售看板
 
-这是轻看板的一个接入示例，演示接入方要提供哪些东西，以及人和 AI 怎么使用、怎么配置。产品本身的设计见 [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)。
+这是数据可视化的一个接入示例，演示接入方要提供哪些东西，以及人和 AI 怎么使用、怎么配置。产品本身的设计见 [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)。
 
 ## 运行
 

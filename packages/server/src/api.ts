@@ -1,4 +1,4 @@
-// 轻看板服务端 HTTP 接口（Node 内置 http，不依赖框架；Express / Koa / Vite 中间件都能挂）。
+// 数据可视化服务端 HTTP 接口（Node 内置 http，不依赖框架；Express / Koa / Vite 中间件都能挂）。
 // 挂在 /api 下时的路由：
 //   GET  /health                               免登录健康检查     GET  /me                 当前用户、能否编辑、全局设置
 //   GET  /config                               配置快照           POST /config/commit      提交改动（乐观锁，冲突 409）

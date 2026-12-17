@@ -10,4 +10,4 @@ import { createScenarioSource, edgeConfig } from '../../../packages/react/test/s
 const theme = (new URLSearchParams(location.search).get('theme') ?? 'auto') as 'auto' | 'light' | 'dark';
 const engine = await createEngine({ config: edgeConfig, source: createScenarioSource(), layout: { sidebar: true, assistant: false } }, decodeURIComponent(location.hash.slice(1)) || 'single');
 Object.assign(window, { litebi: engine });
-createRoot(document.getElementById('root')!).render(<LiteBI engine={engine} brand="轻看板" tag="边界场景" theme={theme} />);
+createRoot(document.getElementById('root')!).render(<LiteBI engine={engine} brand="数据可视化" tag="边界场景" theme={theme} />);

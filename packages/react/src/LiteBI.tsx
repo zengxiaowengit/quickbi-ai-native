@@ -123,7 +123,7 @@ function Shell(p: LiteBIProps) {
   return (
     <div ref={setRoot} className={`lb${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}`} data-theme={p.theme && p.theme !== 'auto' ? p.theme : undefined}>
       <UIContext.Provider value={ui}>
-        <TopBar brand={p.brand ?? '轻看板'} tag={p.tag} assistant={ai} extra={p.topExtra} />
+        <TopBar brand={p.brand ?? '数据可视化'} tag={p.tag} assistant={ai} extra={p.topExtra} />
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
           <Sidebar />
           <div className="veil" onClick={() => act('set_layout', { sidebar: innerWidth > 900 && l.sidebar, assistant: innerWidth > 1180 && l.assistant })} />
