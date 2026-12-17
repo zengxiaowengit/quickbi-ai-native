@@ -89,24 +89,27 @@ pnpm check      # 类型检查 + 测试
 - 切换到深色主题、改成浅色、跟随系统
 - 撤销、重置条件
 
-**接入 Claude**：在 `examples/sales-demo/.env.local` 里配置模型网关：
+**接入 Claude**：服务端设环境变量即可，前端不用重新打包。把 `.env.example` 复制成 `examples/sales-demo/.env.local` 再改，或者直接写在启动命令前：
 
 ```bash
-VITE_LLM_BASE_URL=/api/llm          # 公司模型网关；由网关校验登录态并注入 API Key
-# VITE_LLM_MODEL=claude-opus-5-5    # 默认值
-# VITE_LLM_FALLBACKS=off            # 网关不支持 beta 参数时关闭服务端自动换模型
+LITEBI_LLM_URL=https://llm-gateway.example.com   # 公司模型网关，或 https://api.anthropic.com
+# LITEBI_LLM_KEY=...                             # 上游要的 Key，只留在服务端；网关自己注入 Key 时不填
+# LITEBI_LLM_MODEL=claude-opus-5-5               # 默认值
+# LITEBI_LLM_FALLBACKS=off                       # 网关不支持 beta 参数时关闭服务端自动换模型
 ```
 
-不要把 API Key 写进前端环境变量，`VITE_` 开头的变量会被打包进页面。网关需要把 `/api/llm/v1/messages` 转发到 Anthropic Messages API，并加上 `x-api-key`。
+浏览器把请求发到 `/api/llm/v1/messages`，服务端加上 Key 转发给上游，浏览器里没有 Key。页面从 `/api/me` 的 `assistant` 知道服务端配了模型，自动换成模型助手。
 
 ## 外部 AI 通过接口搭建看板
 
 服务跑起来之后，AI 不需要改代码、不需要发布，直接连接口就能建目录、建看板、加组件、调提示信息、检查、回滚。修改实时出现在所有打开的页面上，历史里记作“AI”。
 
+页面左下角“配置 · AI 接入”里有下面这些地址和命令，已经按当前地址填好，可以直接复制。用 Claude Code 打开本仓库时，根目录的 `.mcp.json` 已经配好了本地服务。
+
 **MCP**（Claude Code 等支持 MCP 的客户端）：
 
 ```bash
-claude mcp add --transport http litebi http://localhost:5181/api/mcp
+claude mcp add --transport http --scope user litebi http://localhost:5181/api/mcp
 # 以只读身份连：加 --header "x-litebi-user: viewer"（只拿到查看类工具）
 ```
 
@@ -125,6 +128,15 @@ curl -s -X POST localhost:5181/api/tools/check_dashboard -H 'content-type: appli
 ```
 
 请求体就是命令参数，返回 `{ result }`。带上同一个 `x-litebi-session` 的请求共用查看状态（当前看板、筛选条件）。
+
+**Agent 平台和自己写的 Agent**：
+
+```bash
+curl -s localhost:5181/api/openapi.json | head -c 300                # OpenAPI 文档，Agent 平台“从 URL 导入”
+curl -s "localhost:5181/api/tools?format=anthropic" | head -c 300     # 函数调用格式的工具定义（也可以 format=openai），guide 是规则说明
+```
+
+完整步骤见 [从 0 开始](../../docs/GETTING-STARTED.md)。
 
 ## 给浏览器自动化用的入口
 

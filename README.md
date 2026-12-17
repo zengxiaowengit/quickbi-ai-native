@@ -4,6 +4,7 @@
 
 文档：
 
+- **从 0 开始**（本地运行、接自己的环境、页面助手接模型、MCP / Agent 平台 / 自己的 Agent 接入、嵌入、上线）：[docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)
 - 设计细节、接口、数据库表、部署：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 产品形态（看板、嵌入、AI 工具结果组件、外部 Agent 问数、消息推送、大屏、报告）：[docs/PRODUCT-FORMS.md](docs/PRODUCT-FORMS.md)
 - 接入示例和使用说明：[examples/sales-demo/README.md](examples/sales-demo/README.md)
@@ -62,7 +63,8 @@
 **AI 接进来**
 
 - **页面里的助手**：工具就是当前页面引擎的命令。AI 改的条件、联动、配置直接出现在用户眼前，可以整轮撤销。组件菜单里的“AI 解读”、联动后的“让 AI 分析”把当前看板的上下文交给助手。
-- **外部智能体**：通过 MCP（`/api/mcp`）或 REST（`/api/tools/<命令>`）连进来。服务端给每个会话开一个无界面的引擎，有自己的当前看板和条件，直接读写配置库，改完所有人的页面实时更新。没有编辑权限的用户只拿到查看类工具。
+- **外部智能体**：通过 MCP（`/api/mcp`）或 REST（`/api/tools/<命令>`）连进来；Agent 平台导入 `/api/openapi.json`，自己写的 Agent 用 `/api/tools?format=anthropic|openai` 拿到现成的工具定义。服务端给每个会话开一个无界面的引擎，有自己的当前看板和条件，直接读写配置库，改完所有人的页面实时更新。没有编辑权限的用户只拿到查看类工具。页面左下角“AI 接入”给出这些地址和一键复制的命令。
+- **页面助手接模型**：浏览器请求本系统的 `/api/llm`，服务端加上 Key 转发给公司模型网关或 Anthropic。只需要在服务端设 `LITEBI_LLM_URL`，前端不用重新打包，浏览器里没有 Key。
 - 建看板的顺序、选图、布局、版本操作这些规则写在 `AI_GUIDE` 里，页面助手的系统提示词和 MCP 的 `instructions` 共用一份。
 
 ### 关键设计
@@ -87,7 +89,7 @@
 | 配置库 | `createRepo(openSqlite(file))` 或 `createRepo(mysqlDb(pool))`；也可以自己实现 `SqlDb` |
 | 取数 | `createDataService(repo, { execute: (sql, user) => ... })`，以当前用户身份查 SR；也可以自己实现 `DataSource` |
 | 登录用户和权限 | `createApi({ auth, authorize })`：`auth` 把请求换成用户；`authorize` 只管能不能改配置、能不能用 AI 接口 |
-| 模型 | 实现 `Agent`，或者用 `@litebi/ai/claude`。浏览器里不放 Key，请求走公司的模型网关 |
+| 模型 | 服务端 `createApi({ llm: { upstream, apiKey, model } })` 转发模型请求；页面用 `@litebi/ai/claude`，或者自己实现 `Agent` |
 | 组件类型和命令 | `createEngine({ widgetTypes, commands })` + `registerRenderer`；服务端 `createRepo`、`createApi` 传同一份，校验才一致。新命令自动出现在工具列表和 MCP 里 |
 | 外观 | 覆盖 `.lb` 上的 CSS 变量；`<LiteBI theme>` 固定主题 |
 
@@ -129,6 +131,8 @@ pnpm test         # vitest
 pnpm check        # typecheck + test
 ```
 
+页面助手接真模型：`LITEBI_LLM_URL=<模型网关地址> pnpm dev`，或者写进 `examples/sales-demo/.env.local`（见 `.env.example`）。
+
 环境：Node 24、pnpm 10、TypeScript 7、Vite 8、Vitest 5。
 
 ## 当前状态（2026-12-16）
@@ -142,14 +146,13 @@ pnpm check        # typecheck + test
 - **配置库**：按文档分别存版本（目录、每个看板、每个数据集）；乐观锁防止覆盖别人的修改；服务端提交时再校验一次；SSE 把别人的修改实时推到打开的页面；历史版本、回收站、发布标签、审计；SQLite 和 MySQL 两种实现。
 - **服务端**：HTTP 接口（认证、授权钩子由接入方实现），查询服务（数据集白名单生成 SQL，以当前用户身份在 SR 执行），MCP 服务端（Streamable HTTP），REST 命令接口；请求体大小限制、Origin 校验、正常退出。
 - **AI 和看板联动**：组件菜单“AI 解读”、联动后“让 AI 分析”（看板 → AI）；AI 用命令改条件、联动、改配置（AI → 看板）；别人或 AI 的修改实时载入，提示是谁改的，并高亮变化的组件。
-- **AI**：页面里的助手面板（Claude 适配器：流式输出、按顺序执行工具、默认开启服务端自动换模型、浏览器不放 Key；不接模型时用演示助手）；外部智能体通过 MCP 连上来搭建和调试看板，修改实时出现在所有人的页面上。
-- **测试** 277 个，全部通过：SQL 生成与转义、请求校验、所有组件取数、合计与比率口径、命令与撤销、快速计算、配置校验、保存冲突和实时同步、配置库（冲突、校验、历史、回收站、发布、并发提交、重开数据库）、HTTP 接口（401 / 403 / 404 / 409 / 413 / 422）、MCP 完整流程（建看板、检查、回滚、只读用户、Origin 校验）、REST 命令接口、AI 工具循环、演示助手（含新数据集上的解读、分析和联动）、样式表检查（编辑界面的样式不影响查看界面）、深浅色主题（两处深色变量一致、热力图文字对比度、主题偏好的保存和校验）、看板统一配色，以及边界场景：10 个数据场景 × 15 个组件逐个渲染（ECharts 服务端渲染 + react-dom/server），再逐项检查各图表在边界上的默认表现（见架构文档“边界情况的默认表现”）。
+- **AI**：页面里的助手面板（Claude 适配器：流式输出、按顺序执行工具、默认开启服务端自动换模型；服务端转发模型请求，浏览器不放 Key；不接模型时用演示助手）；外部智能体通过 MCP 连上来搭建和调试看板，修改实时出现在所有人的页面上；Agent 平台导入 OpenAPI，自己的 Agent 直接拿函数调用格式的工具定义；页面上“AI 接入”一键复制接入命令。
+- **测试** 284 个，全部通过：SQL 生成与转义、请求校验、所有组件取数、合计与比率口径、命令与撤销、快速计算、配置校验、保存冲突和实时同步、配置库（冲突、校验、历史、回收站、发布、并发提交、重开数据库）、HTTP 接口（401 / 403 / 404 / 409 / 413 / 422）、MCP 完整流程（建看板、检查、回滚、只读用户、Origin 校验）、REST 命令接口、工具定义的几种格式和 OpenAPI 文档、页面助手的模型转发（Key 只在服务端、流式原样返回、拒绝跨站请求）、AI 接入面板给出的命令、AI 工具循环、演示助手（含新数据集上的解读、分析和联动）、样式表检查（编辑界面的样式不影响查看界面）、深浅色主题（两处深色变量一致、热力图文字对比度、主题偏好的保存和校验）、看板统一配色，以及边界场景：10 个数据场景 × 15 个组件逐个渲染（ECharts 服务端渲染 + react-dom/server），再逐项检查各图表在边界上的默认表现（见架构文档“边界情况的默认表现”）。
 
 还没做：
 
-- 接真实环境：用 `mysqlDb` 接配置库，`createDataService({ execute })` 以当前用户身份查 StarRocks，`auth` 接登录态。注意 [StarRocks 注意事项](docs/ARCHITECTURE.md#starrocks-注意事项)。
+- 接真实环境：用 `mysqlDb` 接配置库，`createDataService({ execute: starrocks({ connect }) })` 以当前用户身份查 StarRocks（`starrocks()` 只用假连接测过，还没连过真实 SR，需要另装 `mysql2`），`auth` 接登录态。注意 [StarRocks 注意事项](docs/ARCHITECTURE.md#starrocks-注意事项)。
 - 多实例部署时的变更广播（消息队列或轮询修订号）。
 - 审批流：目前编辑权限内的修改立即生效，靠版本历史和发布标签兜底。
-- 模型网关：转发 Messages API 并注入 Key。
 - 用真实模型做评测：用典型问题和建看板任务检查回答和工具调用。
 - 计算字段、维度分组、季度 / 年粒度；ECharts 按图表类型拆包；交叉表、明细表的虚拟滚动。

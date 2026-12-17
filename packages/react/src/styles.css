@@ -421,3 +421,12 @@
 /* 输入框、下拉框保持 16px：小于 16px 时 iOS 点开会自动放大页面 */
 .lb .pager select{height:32px}
 }
+
+/* AI 接入面板 */
+.lb .conn section{margin-top:16px}
+.lb .conn h3{margin:0 0 2px;font-size:14px}
+.lb .conn .note{margin-bottom:6px}
+.lb .conn .cbox{display:flex;gap:8px;align-items:flex-start}
+.lb .conn pre{flex:1;min-width:0;padding:10px 12px;white-space:pre-wrap;word-break:break-all}
+.lb .conn .cbox .btn{flex:none;min-width:76px}
+@media(max-width:600px){.lb .conn .cbox{flex-direction:column;align-items:stretch;gap:6px}.lb .conn pre{font-size:12px;padding:8px 10px}.lb .conn .cbox .btn{align-self:flex-end;height:30px;padding:0 12px}}

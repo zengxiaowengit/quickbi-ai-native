@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { DialogMode, WidgetDef } from '@litebi/core';
 import { WidgetBody, useWidgetData } from './Card';
+import { copyText } from './clipboard';
 import { useEngine, useUI } from './context';
 import { Icon } from './icons';
 
@@ -25,7 +26,7 @@ export function WidgetDialog() {
 
 function DialogBody({ w, mode, onClose }: { w: WidgetDef; mode: DialogMode; onClose(): void }) {
   const ui = useUI();
-  const copy = async (text: string, ok: string) => { try { await navigator.clipboard.writeText(text); ui.toast(ok); } catch { ui.toast('浏览器不允许复制，请手动选中后复制'); } };
+  const copy = async (text: string, ok: string) => ui.toast(await copyText(text) ? ok : '浏览器不允许复制，请手动选中后复制');
   return (
     <>
       <div className="dh">

@@ -25,7 +25,18 @@ export type Panel =
   | { kind: 'deleteFolder'; id: string }
   | { kind: 'datasets'; id?: string }
   | { kind: 'history'; tab?: 'versions' | 'deleted' | 'releases' }
-  | { kind: 'check' };
+  | { kind: 'check' }
+  | { kind: 'connect' };
+
+/** “AI 接入”面板的参数：外部 AI（MCP 客户端、Agent 平台、脚本）连本系统用的地址 */
+export interface ConnectOptions {
+  /** 接口的挂载地址，如 ./api 或 https://bi.example.com/api */
+  api: string;
+  /** 系统外调用时要带的认证头，会写进给出的命令里，如 'Authorization: Bearer <你的令牌>'。不填表示沿用当前的登录方式 */
+  header?: string;
+  /** MCP 服务名，默认 litebi */
+  name?: string;
+}
 export interface ConfirmRequest { title: string; text: ReactNode; ok?: string; danger?: boolean }
 
 export interface UI {
@@ -43,6 +54,8 @@ export interface UI {
   /** 弹出层挂载点（在 .lb 内，才能拿到主题变量） */
   root: HTMLElement | null;
   colors: Colors;
+  /** “AI 接入”面板的参数，接入方没传时不显示入口 */
+  connect?: ConnectOptions;
 }
 export const UIContext = createContext<UI | null>(null);
 export function useUI(): UI {

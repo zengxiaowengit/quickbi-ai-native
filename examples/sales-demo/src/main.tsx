@@ -7,19 +7,21 @@ import '@litebi/react/styles.css';
 import '@litebi/ai/styles.css';
 import { createDemoAgent } from './demo-agent';
 
-const env = import.meta.env;
 /** 演示用：地址加 ?user=viewer（只读）或 ?user=analyst 切换身份。生产环境由登录态决定，不需要这个头 */
 const who = new URLSearchParams(location.search).get('user');
 const headers = (): Record<string, string> => (who ? { 'x-litebi-user': who } : {});
 
-/** 配置了模型网关就用 Claude（按需加载 SDK），否则用只认关键词的演示助手 */
-async function makeAgent(engine: Engine): Promise<Agent> {
-  if (!env.VITE_LLM_BASE_URL) return createDemoAgent(engine);
+type AssistantInfo = { path: string; model: string | null; fallbacks: boolean } | null;
+/**
+ * 选助手：服务端配置了模型（/api/me 的 assistant 不为空）就用 Claude，请求经 /api/llm 转发，浏览器里没有 Key；
+ * 没配置时用只认关键词的演示助手。SDK 按需加载。
+ */
+async function makeAgent(engine: Engine, info: AssistantInfo): Promise<Agent> {
+  if (!info) return createDemoAgent(engine);
   const { createClaudeAgent } = await import('@litebi/ai/claude');
   return createClaudeAgent(engine, {
-    baseURL: env.VITE_LLM_BASE_URL,
-    model: env.VITE_LLM_MODEL || undefined,
-    fallbacks: env.VITE_LLM_FALLBACKS !== 'off',
+    baseURL: new URL(`./api${info.path}`, location.href).href, defaultHeaders: headers(),
+    model: info.model ?? undefined, fallbacks: info.fallbacks,
     instructions: '“销售额”指订单金额（amount），“毛利”指利润金额（profit），“毛利率”指利润率（rate）。'
   });
 }
@@ -46,7 +48,7 @@ async function main() {
   try { dash = decodeURIComponent(location.hash.slice(1)); } catch { /* 忽略 */ }
   const res = await fetch('./api/me', { headers: headers() }).catch(() => null);
   if (!res?.ok) throw new Error(res ? `服务返回 ${res.status}` : '连不上服务端，请确认已经启动（pnpm dev）');
-  const me: { user: User; canEdit: boolean; settings: Partial<Settings> } = await res.json();
+  const me: { user: User; canEdit: boolean; canAi: boolean; settings: Partial<Settings>; assistant?: AssistantInfo } = await res.json();
   const engine = await createEngine({
     store: createHttpStore({ baseUrl: './api', headers }),
     source: createHttpSource({ baseUrl: './api/data', headers }),
@@ -57,11 +59,12 @@ async function main() {
   Object.assign(window, { litebi: engine });
   const assistant = (
     <Assistant
-      agent={await makeAgent(engine)}
+      agent={await makeAgent(engine, me.assistant ?? null)}
       suggestions={suggest}
     />
   );
-  createRoot(document.getElementById('root')!).render(<LiteBI engine={engine} brand="数据可视化" tag="示例数据" assistant={assistant} />);
+  // connect：目录底部“AI 接入”里给出 MCP、OpenAPI、工具接口的地址和一键复制的命令
+  createRoot(document.getElementById('root')!).render(<LiteBI engine={engine} brand="数据可视化" tag="示例数据" assistant={assistant} connect={me.canAi ? { api: './api' } : undefined} />);
 }
 
 main().catch(e => {

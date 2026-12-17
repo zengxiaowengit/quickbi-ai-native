@@ -1,0 +1,23 @@
+// “AI 接入”面板给出的命令和配置
+import { describe, expect, test } from 'vitest';
+import { connectSnippets } from '../src/Connect';
+
+describe('AI 接入', () => {
+  const by = (o: Parameters<typeof connectSnippets>[0], href = 'https://bi.example.com/board/') => Object.fromEntries(connectSnippets(o, href).map(s => [s.id, s.text]));
+
+  test('相对地址按页面地址换成完整地址；Claude Code 一条命令', () => {
+    const s = by({ api: '../api' });
+    expect(s.claude).toBe('claude mcp add --transport http --scope user litebi https://bi.example.com/api/mcp');
+    expect(s.mcp).toBe('https://bi.example.com/api/mcp');
+    expect(s.openapi).toBe('https://bi.example.com/api/openapi.json');
+    expect(JSON.parse(s.project)).toEqual({ mcpServers: { litebi: { type: 'http', url: 'https://bi.example.com/api/mcp' } } });
+    expect(s.tools).toContain('"https://bi.example.com/api/tools?format=anthropic"');
+  });
+
+  test('需要认证头时写进每一种配置', () => {
+    const s = by({ api: 'https://x.example.com/api/', header: 'Authorization: Bearer <令牌>', name: 'bi' });
+    expect(s.claude).toBe('claude mcp add --transport http --scope user bi https://x.example.com/api/mcp --header "Authorization: Bearer <令牌>"');
+    expect(JSON.parse(s.project).mcpServers.bi.headers).toEqual({ Authorization: 'Bearer <令牌>' });
+    expect(s.tools.split('\n').every(l => l.includes('-H "Authorization: Bearer <令牌>"'))).toBe(true);
+  });
+});

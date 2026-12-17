@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Engine, ThemeMode } from '@litebi/core';
 import { docTitle, docOf } from '@litebi/core';
-import { EngineContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type MenuEntry, type Panel, type UI } from './context';
+import { EngineContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type ConnectOptions, type MenuEntry, type Panel, type UI } from './context';
 import { WidgetDialog } from './Dialog';
 import { Confirm } from './edit/kit';
 import { Panels } from './edit/Panels';
@@ -28,6 +28,8 @@ export interface LiteBIProps {
   hash?: boolean;
   /** 自定义下载方式 */
   download?: Download;
+  /** 目录底部显示“AI 接入”：给出 MCP、OpenAPI、工具接口的地址和一键复制的命令 */
+  connect?: ConnectOptions;
 }
 
 export function LiteBI(p: LiteBIProps) {
@@ -54,7 +56,7 @@ function Shell(p: LiteBIProps) {
     if (askers.current.size) askers.current.forEach(f => f(q)); else queued.current.push(q);
   }, [e, act]);
   const onAsk = useCallback((fn: (q: string) => void) => { askers.current.add(fn); for (const q of queued.current.splice(0)) fn(q); return () => { askers.current.delete(fn); }; }, []);
-  const ui = useMemo<UI>(() => ({ act, toast: showToast, menu: (anchor, items) => setMenu({ anchor, items }), panel: setPanel, confirm, root, colors, ...(hasAI && { ask: askAI, onAsk }) }), [act, showToast, confirm, root, colors, hasAI, askAI, onAsk]);
+  const connect = p.connect, ui = useMemo<UI>(() => ({ act, toast: showToast, menu: (anchor, items) => setMenu({ anchor, items }), panel: setPanel, confirm, root, colors, connect, ...(hasAI && { ask: askAI, onAsk }) }), [act, showToast, confirm, root, colors, connect, hasAI, askAI, onAsk]);
 
   useEffect(() => { e.host = createHost(e, { toast: showToast, download: p.download, root }); }, [e, p.download, showToast, root]);
 

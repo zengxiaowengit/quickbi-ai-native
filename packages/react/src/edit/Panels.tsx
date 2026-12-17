@@ -4,6 +4,7 @@ import { useEngine, useUI } from '../context';
 import { BoardForm, DeleteFolder, FolderForm } from './BoardForms';
 import { DatasetPanel } from './DatasetPanel';
 import { CheckPanel, HistoryPanel } from './HistoryPanel';
+import { ConnectPanel } from '../Connect';
 import { WidgetEditor } from './WidgetEditor';
 
 export function Panels({ panel }: { panel: Panel | null }) {
@@ -17,6 +18,7 @@ export function Panels({ panel }: { panel: Panel | null }) {
     case 'datasets': return <DatasetPanel id={panel.id} onClose={close} />;
     case 'history': return <HistoryPanel tab={panel.tab} onClose={close} confirm={ui.confirm} />;
     case 'check': return e.hasBoard() ? <CheckPanel onClose={close} onEdit={id => ui.panel({ kind: 'widget', id })} /> : null;
+    case 'connect': return ui.connect ? <ConnectPanel o={ui.connect} onClose={close} /> : null;
   }
 }
 

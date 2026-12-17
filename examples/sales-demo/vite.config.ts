@@ -1,5 +1,9 @@
+import { existsSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+
+// 服务端的环境变量（模型、数据库文件等）写在 .env.local 里，见 .env.example；已经设置的环境变量优先
+if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
 /** 开发时把示例服务端挂在 /api 下：配置库存在 .data/litebi.db，改服务端代码后重启 dev 生效 */
 function litebiApi(): Plugin {

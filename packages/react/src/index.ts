@@ -1,5 +1,6 @@
 export { LiteBI, type LiteBIProps } from './LiteBI';
-export { useEngine, useUI, EngineContext, type UI, type MenuEntry, type Anchor } from './context';
+export { useEngine, useUI, EngineContext, type UI, type MenuEntry, type Anchor, type ConnectOptions } from './context';
+export { connectSnippets } from './Connect';
 export { WidgetBody, WidgetCard, useWidgetData } from './Card';
 export { renderers, registerRenderer, chartRenderer, chartOption } from './widgets/registry';
 export { charts, baseOption, deepMerge, type ChartInput, type ChartSpec, type Box } from './widgets/charts';

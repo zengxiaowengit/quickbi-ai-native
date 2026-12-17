@@ -96,11 +96,12 @@ React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订�
 
 ```ts
 const repo = await createRepo(mysqlDb(pool));             // 或 openSqlite('/data/litebi.db')
-const data = createDataService(repo, { execute: (sql, user) => runOnStarRocksAs(user, sql) });
+const data = createDataService(repo, { execute: starrocks({ connect: user => mysql.createConnection(connOf(user)) }) });
 const api = createApi({
   repo, data, settings,
   auth: req => userFromSession(req),                        // 返回 null → 401
-  authorize: (user, action) => action === 'ai' || isEditor(user)   // 'edit'：改配置；'ai'：用 AI 接口
+  authorize: (user, action) => action === 'ai' || isEditor(user),  // 'edit'：改配置；'ai'：用 AI 接口
+  llm: { upstream: 'https://llm-gateway.example.com', apiKey: process.env.LLM_KEY }   // 可选：页面助手的模型转发
 });
 http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req.url!.slice(4)) : serveStatic(req, res));
 ```
@@ -116,8 +117,10 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 | `GET /config/events` | SSE 变更推送（每 25 秒心跳） |
 | `GET|PUT /prefs` | 个人偏好：`{ favorites, theme? }`，`theme` 只能是 `auto` / `light` / `dark` |
 | `POST /data/date-range|values|query|detail|columns` | 查询服务（见下） |
-| `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-litebi-session`，同一会话保留查看状态 |
+| `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-litebi-session`，同一会话保留查看状态。`GET /tools?format=anthropic|openai` 直接给出两家函数调用的工具格式，返回里的 `guide` 是规则说明 `AI_GUIDE` |
+| `GET /openapi.json` | 同一批命令的 OpenAPI 3.0 文档（每条命令一个 `POST /tools/<命令>`，说明里带 `AI_GUIDE`），Agent 平台从 URL 导入。地址按 `X-Forwarded-Host` / `X-Forwarded-Proto` 和挂载前缀推算，`publicUrl` 可以固定 |
 | `POST /mcp`、`DELETE /mcp` | MCP（Streamable HTTP，JSON 响应模式） |
+| `POST /llm/v1/messages` | 页面助手的模型转发（配置了 `llm` 时）：请求体原样转给上游，加上服务端的 Key，流式结果原样返回；需要 `ai` 权限，只接受同源请求，上游连不上时返回 502 |
 
 - 请求体上限 2 MB（413），JSON 错误 400，未知路由 404，服务内部错误只返回通用说明（细节交给 `onError` 记日志）。
 
@@ -265,7 +268,9 @@ claude mcp add --transport http litebi http://<部署地址>/api/mcp --header "A
 - 浏览器发起的请求校验 `Origin`（默认只允许同源，`allowedOrigins` 可配置），防 DNS 重绑定。
 - 典型流程（`AI_GUIDE` 里写明了）：`list_datasets` → `describe_data` → `list_dashboards` / `create_folder` → `create_dashboard` → `add_widget` / `update_widget` → `check_dashboard`（逐个运行组件，报告出错、没数据、类别太多、布局留空）→ 按提醒修正。大改前 `create_release`。
 
-脚本和不支持 MCP 的智能体可以用 REST：`POST /api/tools/query_data`，请求体就是命令参数，返回 `{ result }`。
+脚本和不支持 MCP 的智能体可以用 REST：`POST /api/tools/query_data`，请求体就是命令参数，返回 `{ result }`。自己写的 Agent 用 `GET /api/tools?format=anthropic`（或 `openai`）拿到现成的工具定义和 `guide`；Agent 平台导入 `/api/openapi.json`。
+
+`<LiteBI connect={{ api: './api', header?, name? }}>` 时目录底部出现“AI 接入”：按当前地址给出 Claude Code 命令、`.mcp.json`、MCP 地址、OpenAPI 地址和 REST 示例，一键复制（`connectSnippets` 也可以单独用）。外部 AI 没有浏览器里的登录态，接口要认证时由接入方用 `header` 把认证头写进这些命令。仓库根目录的 `.mcp.json` 指向本地开发服务，用 Claude Code 打开仓库即可连上。
 
 ### 页面里的助手
 
@@ -279,7 +284,7 @@ claude mcp add --transport http litebi http://<部署地址>/api/mcp --header "A
   - 工具按顺序逐个执行，结果放在同一条消息里返回。
   - 历史记录只追加不修改。拒答、截断或出错时退回到这一轮开始前。
   - **默认开启服务端自动换模型**：`betas: ['server-side-fallback-2026-07-01']` + `fallbacks: 'default'`。如果网关不支持 beta 参数，传 `fallbacks: false` 关闭。
-- **浏览器里不放 API Key**。`baseURL` 指向公司的模型网关，由网关校验登录态，再注入 Key 转发给 Anthropic。
+- **浏览器里不放 API Key**。服务端 `createApi({ llm })` 提供 `/llm/v1/messages`，加上 Key 转发给公司模型网关或 Anthropic；`GET /me` 的 `assistant` 不为空时页面换成模型助手（示例里由 `LITEBI_LLM_URL` 等环境变量控制，不用重新打包前端）。也可以让 `baseURL` 直接指向自己的模型网关。
 - SDK 约 95 KB（gzip），只在配置了模型时才动态加载。
 
 ## 编辑界面
@@ -301,11 +306,12 @@ claude mcp add --transport http litebi http://<部署地址>/api/mcp --header "A
 | 扩展什么 | 怎么做 |
 |---|---|
 | 数据库 | 实现 `SqlDb`（参数化 `all` / `run`、`tx`、`exec`、`close`），或直接用 `openSqlite` / `mysqlDb` |
-| 取数 | `createDataService(repo, { execute })` 接 SR；前端用 `createHttpSource`。也可以自己实现 `DataSource` |
+| 取数 | `createDataService(repo, { execute })` 接 SR，`execute` 可以用 `starrocks({ connect, runAs?, concurrency? })`：只走文本协议，每次查询用新连接、用完断开，可选用服务账号 `EXECUTE AS` 切换身份；前端用 `createHttpSource`。也可以自己实现 `DataSource` |
 | 认证、授权 | `createApi({ auth, authorize })` |
 | 组件类型 | `createEngine({ widgetTypes })` 定义取数和校验（`grain: true` 表示按时间粒度取数，卡片上出现日 / 周 / 月切换，取数时用 `c.grain()`），`registerRenderer` 定义渲染；服务端 `createRepo(db, { types })`、`createApi({ widgetTypes })` 传同一份，校验才一致 |
 | 命令 | `createEngine({ commands })` / `createApi({ commands })`，会自动出现在工具列表和 MCP 里 |
-| 模型 | 实现 `Agent`（`send` / `reset` / `label`）。工具执行统一用 `engineToolset(engine).run` |
+| 模型 | 服务端 `createApi({ llm: { upstream, apiKey?, model?, fallbacks?, headers?(user, req) } })` 转发模型请求；页面用 `@litebi/ai/claude`，或实现 `Agent`（`send` / `reset` / `label`），工具执行统一用 `engineToolset(engine).run` |
+| AI 接入入口 | `<LiteBI connect>` 显示“AI 接入”面板 |
 | 导出 | `<LiteBI download={...}>` 自定义下载方式 |
 | 外观 | 覆盖 `.lb` 上的 CSS 变量（`--pri`、色板 `--s1..--s8`、状态色 `--good` / `--warn` / `--bad` 等），深色模式有一组独立的取值；`<LiteBI theme>` 固定主题 |
 
@@ -325,7 +331,7 @@ pnpm build                                        # 页面 → dist/，服务端
 PORT=8080 LITEBI_DB=/data/litebi.db node examples/sales-demo/dist-server/main.js
 ```
 
-- `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块（接 MySQL 时另装 `mysql2`）。页面默认取它旁边的 `dist/`，可以用 `LITEBI_STATIC` 指定；`LITEBI_FRAME` 控制 `X-Frame-Options`（默认 `SAMEORIGIN`，要嵌进别的系统时改掉）。
+- `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块（接 MySQL 时另装 `mysql2`）。页面默认取它旁边的 `dist/`，可以用 `LITEBI_STATIC` 指定；`LITEBI_FRAME` 填允许用 iframe 嵌入的站点（空格分隔），输出 CSP `frame-ancestors`，不填时 `X-Frame-Options: SAMEORIGIN`。`LITEBI_PUBLIC_URL` 固定对外的接口地址（OpenAPI 文档用），`LITEBI_LLM_URL` / `LITEBI_LLM_KEY` / `LITEBI_LLM_MODEL` / `LITEBI_LLM_FALLBACKS` 配置页面助手的模型。启动目录下有 `.env.local` 时读进来（已经设置的环境变量优先），模板见 `examples/sales-demo/.env.example`。完整步骤见 [从 0 开始](GETTING-STARTED.md)。
 - 静态资源：`/assets/*` 长缓存（文件名带哈希），其余 `no-cache`，单页应用回退到 `index.html`，防目录穿越，带 `nosniff`、`Referrer-Policy`、`X-Frame-Options`。
 - 收到 SIGTERM / SIGINT 时停止接收请求、关闭会话和数据库后退出。
 - 首次启动库是空的时候写入初始配置（`repo.seed`），之后的修改都在库里。生产环境通常不需要出厂看板：由管理员、业务人员或 AI 在界面 / 接口上创建。

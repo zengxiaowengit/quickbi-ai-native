@@ -105,7 +105,7 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
         if (ev.signal?.aborted) return '已停止。';
         if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) throw new Error('模型服务认证失败，请检查网关配置或重新登录');
         if (err instanceof Anthropic.RateLimitError) throw new Error('模型服务繁忙，请稍后再试');
-        if (err instanceof Anthropic.APIConnectionError) throw new Error('连不上模型服务，请检查网络或网关地址');
+        if (err instanceof Anthropic.APIConnectionError || (err instanceof Anthropic.APIError && [502, 503, 504].includes(err.status ?? 0))) throw new Error('连不上模型服务，请检查网络或网关地址');
         if (err instanceof Anthropic.APIError) throw new Error(`模型服务出错（${err.status ?? '未知'}）：${err.message}`);
         throw err;
       }

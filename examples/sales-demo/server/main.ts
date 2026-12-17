@@ -6,6 +6,9 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDemoApp } from './app';
 
+// 当前目录有 .env.local 时读进来（已经设置的环境变量优先）
+if (existsSync('.env.local')) process.loadEnvFile('.env.local');
+
 const port = Number(process.env.PORT ?? 8080);
 // 页面默认取 dist-server 旁边的 dist，从哪个目录启动都一样
 const root = resolve(process.env.LITEBI_STATIC ?? fileURLToPath(new URL('../dist', import.meta.url)));
@@ -14,7 +17,9 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.map': 'application/json'
 };
-const SECURITY = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': process.env.LITEBI_FRAME ?? 'SAMEORIGIN' };
+// 默认只允许同源页面用 iframe 嵌入；LITEBI_FRAME 填允许嵌入的站点（空格分隔）后改用 frame-ancestors
+const FRAME: Record<string, string> = process.env.LITEBI_FRAME ? { 'content-security-policy': `frame-ancestors 'self' ${process.env.LITEBI_FRAME}` } : { 'x-frame-options': 'SAMEORIGIN' };
+const SECURITY = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', ...FRAME };
 
 function file(res: ServerResponse, path: string, cache: string) {
   res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'cache-control': cache, ...SECURITY });

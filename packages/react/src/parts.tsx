@@ -84,10 +84,11 @@ export function Sidebar() {
           {edit && g.id !== '_fav' && !g.items.length && <p className="sub empty">空目录</p>}
         </div>
       )) : <p className="sub" style={{ padding: '0 8px' }}>{k ? '没有匹配的看板' : '还没有看板'}</p>}
-      {e.canEdit && <div className="side-foot" role="group" aria-label="配置">
+      {(e.canEdit || ui.connect) && <div className="side-foot" role="group" aria-label="配置">
         <h3>配置</h3>
-        <button onClick={() => ui.panel({ kind: 'datasets', id: e.hasBoard() ? e.board().dataset : undefined })}><Icon.data />数据集<span className="n">{Object.keys(conf.datasets).length}</span></button>
-        <button onClick={() => ui.panel({ kind: 'history' })}><Icon.history />版本与发布</button>
+        {e.canEdit && <button onClick={() => ui.panel({ kind: 'datasets', id: e.hasBoard() ? e.board().dataset : undefined })}><Icon.data />数据集<span className="n">{Object.keys(conf.datasets).length}</span></button>}
+        {e.canEdit && <button onClick={() => ui.panel({ kind: 'history' })}><Icon.history />版本与发布</button>}
+        {ui.connect && <button onClick={() => ui.panel({ kind: 'connect' })}><Icon.spark />AI 接入</button>}
       </div>}
     </nav>
   );

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { BIError, ConflictError, clone, createEngine, createHttpSource, createHttpStore, type Engine } from '@litebi/core';
-import { createApi, createDataService, createRepo, openSqlite, schemaSql } from '@litebi/server';
+import { createApi, createDataService, createRepo, openSqlite, schemaSql, starrocks } from '@litebi/server';
 import { createDemoApp } from '../server/app';
 import { seedConfig } from '../server/seed';
 
@@ -308,4 +308,113 @@ describe('HTTP 接口', () => {
     expect((await call('POST', '/tools/no_such', {})).status).toBe(404);
     expect((await call('POST', '/tools/query_data', { measures: ['nope'] })).body.message).toMatch(/nope/);
   });
+
+  test('工具接入：工具定义直接给出两家函数调用的格式；OpenAPI 文档可以一键导入 Agent 平台', async () => {
+    const a = (await call('GET', '/tools?format=anthropic')).body.tools, o = (await call('GET', '/tools?format=openai')).body.tools;
+    const qa = a.find((t: any) => t.name === 'query_data'), qo = o.find((t: any) => t.function.name === 'query_data');
+    expect(qa.input_schema).toMatchObject({ type: 'object', properties: { measures: { type: 'array' } } });
+    expect(qo).toMatchObject({ type: 'function', function: { parameters: qa.input_schema } });
+    expect((await call('GET', '/tools?format=xml')).status).toBe(400);
+    expect((await call('GET', '/tools')).body.guide).toMatch(/数据可视化/);
+
+    const doc = (await call('GET', '/openapi.json')).body;
+    expect(doc.openapi).toBe('3.0.3');
+    expect(doc.info.description).toContain('check_dashboard');
+    expect(doc.servers[0].url).toBe(base);
+    expect(doc.paths['/tools/query_data'].post).toMatchObject({ operationId: 'query_data', summary: '查询数据', requestBody: { content: { 'application/json': { schema: qa.input_schema } } } });
+    expect(doc.paths['/tools/add_widget']).toBeTruthy();
+    // 只读用户的文档里没有修改类命令；反向代理后的地址按转发头推算
+    const v = (await call('GET', '/openapi.json', undefined, 'viewer', { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'bi.example.com' })).body;
+    expect(v.paths['/tools/add_widget']).toBeUndefined();
+    expect(v.servers[0].url).toBe('https://bi.example.com/api');
+    // 按文档调一个命令
+    const r = await fetch(`${doc.servers[0].url}/tools/list_datasets`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-litebi-user': 'viewer' }, body: '{}' });
+    expect((await r.json()).result.map((d: any) => d.id)).toContain('sales');
+    // 没配置模型时页面用演示助手，模型转发返回 404
+    expect((await call('GET', '/me')).body.assistant).toBeNull();
+    expect((await call('POST', '/llm/v1/messages', {})).status).toBe(404);
+  });
+});
+
+describe('StarRocks 取数', () => {
+  function fake(o: { fail?: string } = {}) {
+    const log: string[] = [];
+    let open = 0, peak = 0;
+    const connect = async () => {
+      peak = Math.max(peak, ++open);
+      return {
+        query: async (sql: string) => { log.push(sql); await new Promise(r => setTimeout(r, 2)); if (o.fail && sql.includes(o.fail)) throw new Error('SR 拒绝'); return [[{ amount: 1 }], []]; },
+        destroy: () => { open--; }
+      };
+    };
+    return { log, connect, open: () => open, peak: () => peak };
+  }
+
+  test('服务账号连接：先切换到当前用户再查，用完断开，不复用连接', async () => {
+    const f = fake(), run = starrocks({ connect: f.connect, runAs: u => u.id });
+    expect(await run('SELECT 1', U)).toEqual([{ amount: 1 }]);
+    expect(f.log).toEqual(["EXECUTE AS 'u1' WITH NO REVERT", 'SELECT 1']);
+    expect(f.open()).toBe(0);
+  });
+
+  test('没有对应账号、账号带特殊字符、切换失败：都不会用服务账号的身份去查', async () => {
+    const f = fake(), bad = (id: string) => starrocks({ connect: f.connect, runAs: () => id })('SELECT 1', U);
+    for (const id of ['', "a' WITH", 'a b']) await expect(bad(id)).rejects.toThrow(/没有对应的 StarRocks 账号/);
+    expect(f.log).toEqual([]);
+    const g = fake({ fail: 'EXECUTE AS' });
+    await expect(starrocks({ connect: g.connect, runAs: u => u.id })('SELECT 1', U)).rejects.toThrow('SR 拒绝');
+    expect(g.log).toHaveLength(1);
+    expect(g.open()).toBe(0);
+  });
+
+  test('同时执行的查询数有上限，出错后排队的查询继续执行', async () => {
+    const f = fake({ fail: 'BAD' }), run = starrocks({ connect: f.connect, concurrency: 2 });
+    const r = await Promise.allSettled(['SELECT 1', 'BAD', 'SELECT 2', 'BAD', 'SELECT 3', 'SELECT 4'].map(s => run(s, U)));
+    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(4);
+    expect(f.peak()).toBe(2);
+    expect(f.open()).toBe(0);
+  });
+});
+
+test('页面助手接模型：服务端转发到上游，真 Key 只在服务端，流式结果原样返回', async () => {
+  const got: { url?: string; headers?: Record<string, unknown>; body?: string }[] = [];
+  const upstream = createServer((req, res) => {
+    let b = '';
+    req.on('data', c => (b += c));
+    req.on('end', () => {
+      got.push({ url: req.url, headers: req.headers, body: b });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'request-id': 'req_1' });
+      res.write('event: message_start\ndata: {"type":"message_start"}\n\n');
+      setTimeout(() => res.end('event: message_stop\ndata: {"type":"message_stop"}\n\n'), 20);
+    });
+  });
+  await new Promise<void>(r => upstream.listen(0, '127.0.0.1', r));
+  const app = await createDemoApp({ latency: 0, llm: { upstream: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/`, apiKey: 'sk-server', model: 'claude-opus-5-5' } });
+  const server = createServer((req, res) => void app.api(req, res, (req.url ?? '/').slice(4)));
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+  try {
+    const me = await (await fetch(`${base}/me`)).json();
+    expect(me.assistant).toEqual({ path: '/llm', model: 'claude-opus-5-5', fallbacks: true });
+    const body = JSON.stringify({ model: 'claude-opus-5-5', max_tokens: 10, stream: true, messages: [{ role: 'user', content: '你好' }] });
+    const res = await fetch(`${base}/llm/v1/messages?beta=true`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'via-gateway', 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01' } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/event-stream');
+    expect(res.headers.get('request-id')).toBe('req_1');
+    expect(await res.text()).toBe('event: message_start\ndata: {"type":"message_start"}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n');
+    expect(got[0]).toMatchObject({ url: '/v1/messages?beta=true', body, headers: { 'x-api-key': 'sk-server', 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01' } });
+    // 别的网站发来的请求不转发
+    expect((await fetch(`${base}/llm/v1/messages`, { method: 'POST', body, headers: { origin: 'https://evil.example.com' } })).status).toBe(403);
+    expect(got).toHaveLength(1);
+    // 上游连不上：502，提示里说明是模型服务的问题
+    await new Promise(r => { upstream.closeAllConnections(); upstream.close(r); });
+    const down = await fetch(`${base}/llm/v1/messages`, { method: 'POST', body });
+    expect(down.status).toBe(502);
+    expect((await down.json()).message).toMatch(/连不上模型服务/);
+  } finally {
+    app.api.close();
+    server.closeAllConnections(); upstream.closeAllConnections();
+    await Promise.all([new Promise(r => server.close(r)), new Promise(r => upstream.close(r))]);
+    await app.repo.db.close();
+  }
 });
