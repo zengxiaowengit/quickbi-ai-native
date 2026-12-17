@@ -74,6 +74,9 @@ describe('配置库（SQLite）', () => {
     await repo.setPrefs(U, { favorites: ['region', 'overview'] });
     expect(await repo.getPrefs(U)).toEqual({ favorites: ['region', 'overview'] });
     await expect(repo.setPrefs(U, { favorites: 'x' } as never)).rejects.toThrow(/偏好/);
+    await repo.setPrefs(U, { favorites: ['region'], theme: 'dark' });
+    expect(await repo.getPrefs(U)).toEqual({ favorites: ['region'], theme: 'dark' });
+    await expect(repo.setPrefs(U, { favorites: [], theme: 'blue' } as never)).rejects.toThrow(/auto、light、dark/);
 
     const audit = await repo.audit();
     expect(audit.map(a => [a.revision, a.user, a.command])).toEqual([[2, '张三', 'delete_dashboard'], [1, '系统', 'seed']]);
@@ -193,6 +196,8 @@ describe('HTTP 接口', () => {
     expect((await call('POST', '/data/query', { dataset: 'sales', dims: ['area'], measures: ['amount'], filters: [] }, 'viewer'))).toMatchObject({ status: 400, body: { message: '日期区间不正确' } });
     expect((await call('PUT', '/prefs', { favorites: ['region'] }, 'viewer')).status).toBe(200);
     expect((await call('GET', '/prefs', undefined, 'viewer')).body).toEqual({ prefs: { favorites: ['region'] } });
+    expect((await call('PUT', '/prefs', { favorites: ['region'], theme: 'dark' }, 'viewer')).status).toBe(200);
+    expect((await call('GET', '/prefs', undefined, 'viewer')).body).toEqual({ prefs: { favorites: ['region'], theme: 'dark' } });
   });
 
   test('提交：冲突 409 带上是谁改的；不合法 422', async () => {

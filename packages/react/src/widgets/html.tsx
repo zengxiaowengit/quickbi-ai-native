@@ -92,7 +92,7 @@ export function Goal({ e, w, d, sel, clickable, pick, f }: RenderProps) {
         {d.rows.map(r => (
           <Row key={r[k]} clickable={clickable} off={op(sel, r[k]) < 1} onPick={el => pick(k, r[k], el)} title={`实际 ${f(r.cur, m)} / 目标 ${f(r.goal, m)}`}>
             <span className="nm">{clip(r[k], nw, 14)}</span>
-            <span className="track"><u style={{ width: `${Math.min(1, Math.max(0, r.done || 0)) * 100}%` }} /></span>
+            <span className={r.goal > 0 ? 'track' : 'track nogoal'}><u style={{ width: `${Math.min(1, Math.max(0, r.done || 0)) * 100}%` }} /></span>
             <em>{pct(r.done)}{r.done >= 1 && <small>达成</small>}</em>
           </Row>
         ))}

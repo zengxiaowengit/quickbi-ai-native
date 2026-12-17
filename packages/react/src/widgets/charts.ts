@@ -25,6 +25,35 @@ const op = (sel: string | null, v: unknown) => (sel && v !== sel ? 0.3 : 1);
 const tl = (g: string, v: string) => (g === 'month' ? v : v.slice(5));
 const isPct = (e: Engine, m: string) => e.dataset().measures[m]?.format === 'percent';
 const finite = (v: unknown): v is number => typeof v === 'number' && isFinite(v);
+
+/** 颜色：#rgb、#rrggbb、rgb()/rgba() → [r, g, b]；认不出时返回 null */
+function rgb(c: string): [number, number, number] | null {
+  const h = c.trim().match(/^#([\da-f]{3}|[\da-f]{6})$/i);
+  if (h) { const x = h[1].length === 3 ? [...h[1]].map(d => d + d).join('') : h[1]; return [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16)) as [number, number, number]; }
+  const m = c.match(/rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
+  return m ? [+m[1], +m[2], +m[3]] : null;
+}
+/** 色阶上 t（0–1）处的颜色：各档等距、按 RGB 线性插值，和 ECharts visualMap 一致 */
+function mix(ramp: string[], t: number): string {
+  const x = Math.min(1, Math.max(0, t)) * (ramp.length - 1), i = Math.min(ramp.length - 2, Math.floor(x)), a = rgb(ramp[i]), b = rgb(ramp[i + 1]);
+  if (!a || !b) return ramp[Math.round(x)];
+  return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * (x - i))).join(',')})`;
+}
+const luminance = ([r, g, b]: number[]) => [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a: number[], b: number[]) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+/** 两种颜色的对比度（WCAG，1–21）；认不出的颜色返回 0 */
+export function contrastOf(a: string, b: string): number { const x = rgb(a), y = rgb(b); return x && y ? contrast(x, y) : 0; }
+/**
+ * 背景 bg 上的文字颜色：主题的两种文字颜色 a、b 里对比度更高的；两种都不到 4.5:1（色阶中段常见）时用纯白或纯黑，
+ * 任何背景下都不低于 4.5:1
+ */
+export function readable(bg: string, a: string, b: string): string {
+  const c = rgb(bg), x = rgb(a), y = rgb(b);
+  if (!c || !x || !y) return a;
+  const best = contrast(c, x) >= contrast(c, y) ? a : b;
+  if (Math.max(contrast(c, x), contrast(c, y)) >= 4.5) return best;
+  return contrast(c, [255, 255, 255]) >= contrast(c, [0, 0, 0]) ? '#fff' : '#000';
+}
 const axis = (f: Fmt, m: string) => (v: number) => f(v, m, 'axis');
 const tipRow = (c: string, n: unknown, v: unknown) => `<div style="display:flex;align-items:center;gap:8px;line-height:22px"><i style="width:8px;height:8px;border-radius:2px;background:${esc(c)}"></i><span style="flex:1">${esc(n)}</span><b style="font-weight:600;margin-left:16px">${esc(v)}</b></div>`;
 const tip = (t: unknown, rows: string[]) => `<div style="min-width:140px"><div style="margin-bottom:4px;font-weight:600">${esc(t)}</div>${rows.join('')}</div>`;
@@ -38,6 +67,25 @@ export const DEFAULT_LABELS = new Set(['pie', 'scatter', 'heat']);
 export const textWidth = (s: unknown, size = 12) => { let w = 0; for (const ch of String(s ?? '')) w += ch.charCodeAt(0) > 0x2e80 ? size : size * 0.6; return w; };
 /** 一组文字里最宽的那个，留出估算误差（实际字体略宽于估算） */
 const widest = (xs: unknown[], size = 12) => Math.ceil(xs.reduce<number>((a, s) => Math.max(a, textWidth(s, size)), 0) * 1.06) + 4;
+
+export interface Rect { x: number; y: number; width: number; height: number }
+const overlap = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+/**
+ * 散点的名称：默认在点的上方；超出绘图区或压住固定的文字（四角的象限名称）时，依次换到下方、右侧、左侧。
+ * 都会压住时选绘图区里压得最少的位置，都超出绘图区才留在上方。名称之间的重叠仍由 hideOverlap 处理。
+ * 位置从点的位置算，不用名称当前的位置：重新布局时名称可能还带着上一次的偏移。
+ */
+export function placeLabel(plot: Rect, blocked: Rect[]) {
+  return (p: { rect: Rect; labelRect: Rect }) => {
+    const r = p.rect, { width: w, height: h } = p.labelRect, cy = r.y + r.height / 2;
+    const top = { x: r.x + r.width / 2 - w / 2, y: r.y - 5 - h };
+    const inside = [top, { x: top.x, y: r.y + r.height + 5 }, { x: r.x + r.width + 5, y: cy - h / 2 }, { x: r.x - 5 - w, y: cy - h / 2 }]
+      .filter(s => s.x >= plot.x && s.y >= plot.y && s.x + w <= plot.x + plot.width && s.y + h <= plot.y + plot.height)
+      .map(s => ({ ...s, cost: blocked.reduce((a, b) => a + overlap({ ...s, width: w, height: h }, b), 0) }));
+    const s = inside.find(s => !s.cost) ?? inside.sort((a, b) => a.cost - b.cost)[0] ?? top;
+    return { hideOverlap: true, dx: s.x - top.x, dy: s.y - top.y };
+  };
+}
 /**
  * 名称放不下时从中间省略：保留开头一小段和结尾，结尾往往是区分各项的部分（如“华东…第12营业部”）。
  * 悬停提示里仍是完整名称
@@ -232,11 +280,16 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
     return {
       pickOf: p => (p.componentType === 'series' && !p.data?.other ? { field: k, value: String(p.name) } : null),
       // 太小的图放不下外侧标签：只留中间的合计，悬停看明细
-      fit: ({ width, height }) => { const on = show && width >= 300 && height >= 200; return { series: [{ label: { show: on }, labelLine: { show: on } }] }; },
+      // 外侧标签要放得下最长的名称：按宽度收小圆环，收到太小（中间的合计放不下）时不画外侧标签
+      fit: ({ width, height }) => {
+        const base = (Math.min(width, height) * 0.66) / 2, lw = widest(named.map(n => clip(n, 96)), 12), fitted = Math.min(base, width / 2 - lw - 26);
+        const on = show && height >= 200 && fitted >= 56, r = on ? fitted : base;
+        return { series: [{ radius: [r * 0.7, r], label: { show: on }, labelLine: { show: on } }] };
+      },
       option: {
         legend: { show: false },
         title: [
-          { text: f(total, m), subtext: one ? clip(rows[0].name, 84) : `${label(e, m)}合计`, left: 'center', top: '46%', textAlign: 'center', itemGap: 4, textStyle: { color: C.ink, fontSize: 18, fontWeight: 600, fontFamily: C.font }, subtextStyle: { color: C.ink2, fontSize: 12 } },
+          { text: f(total, m), subtext: one ? clip(rows[0].name, 84) : `${label(e, m)}合计`, left: 'center', top: '46%', itemGap: 4, textStyle: { color: C.ink, fontSize: 18, fontWeight: 600, fontFamily: C.font }, subtextStyle: { color: C.ink2, fontSize: 12 } },
           ...(skipped ? [{ text: `另有 ${skipped} 项为 0 或负数，没有画出`, left: 'center', bottom: 0, textStyle: { color: C.ink2, fontSize: 12, fontWeight: 400, fontFamily: C.font } }] : [])
         ],
         tooltip: { trigger: 'item', formatter: (p: any) => tip(p.name, [tipRow(p.color, label(e, m), f(p.value, m)), tipRow(p.color, '占比', p.percent.toFixed(1) + '%'), ...calcTips(e, d, p.data?.row, f), ...extraTips(e, d, p.data?.row, f)]) },
@@ -312,20 +365,35 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
     const corner = (t: string, pos: object) => ({ type: 'text', ...pos, silent: true, style: { text: t, fill: C.ink2, font: `11px ${C.font}`, opacity: 0.6 } });
     // 点多时默认不显示名称（满屏文字难读，悬停可看）；style.labels 明确设置时以它为准
     const names = w.style?.labels ?? rows.length <= 30;
+    // 两个平均值写在绘图区上方的一行说明里，不放在线的两端：线端的文字会和附近的点名称叠在一起
+    const avgNote = quad ? `虚线为平均：${X} ${f(ax, mx)} · ${Y} ${f(ay, my)}` : '';
     return {
       pickOf: p => (p.componentType === 'series' && p.seriesType === 'scatter' ? { field: k, value: String(p.name) } : null),
+      fit: ({ width, height }) => {
+        // 四个角上象限名称占的位置（和 corner() 的摆放一致）
+        const cw = (t: string) => widest([t], 11), ch = 14, b = height - g.bottom - 6 - ch;
+        const corners: Rect[] = quad ? [
+          { x: g.left + 8, y: g.top + 6, width: cw(Q[2][0]), height: ch }, { x: width - g.right - 8 - cw(Q[3][0]), y: g.top + 6, width: cw(Q[3][0]), height: ch },
+          { x: g.left + 8, y: b, width: cw(Q[0][0]), height: ch }, { x: width - g.right - 8 - cw(Q[1][0]), y: b, width: cw(Q[1][0]), height: ch }
+        ] : [];
+        const plot = { x: g.left, y: g.top, width: width - g.left - g.right, height: height - g.top - g.bottom };
+        return { ...(quad && { title: { textStyle: { width: Math.max(60, plot.width) } } }), series: [{ labelLayout: placeLabel(plot, corners) }] };
+      },
       option: {
         grid: { ...g, containLabel: false },
+        title: quad ? { text: avgNote, left: g.left, top: 8, textStyle: { color: C.ink2, fontSize: 11, fontWeight: 'normal', overflow: 'truncate' } } : undefined,
         tooltip: { trigger: 'item', formatter: (p: any) => (p.componentType !== 'series' || p.seriesType !== 'scatter' ? '' : tip(p.name, [tipRow(p.color, X, f(p.value[0], mx)), tipRow(p.color, Y, f(p.value[1], my)), ...extraTips(e, d, p.data.row, f), ...(quad ? [tipRow('transparent', '象限', Q[p.data.q][0])] : [])])) },
         xAxis: valAxis(C, axis(f, mx), { scale: true, name: X, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: C.ink2 } }),
         yAxis: valAxis(C, axis(f, my), { scale: true }),
         graphic: quad ? [corner(Q[2][0], { left: g.left + 8, top: g.top + 6 }), corner(Q[3][0], { right: g.right + 8, top: g.top + 6 }), corner(Q[0][0], { left: g.left + 8, bottom: g.bottom + 6 }), corner(Q[1][0], { right: g.right + 8, bottom: g.bottom + 6 })] : [],
         series: [{
           type: 'scatter', symbolSize: 11, itemStyle: { borderColor: C.card, borderWidth: 2 },
-          label: { show: names, formatter: (p: any) => clip(p.name, 96, 11), position: 'top', color: C.ink2, fontSize: 11 }, labelLayout: { hideOverlap: true }, emphasis: { scale: 1.3 },
+          label: { show: names, formatter: (p: any) => clip(p.name, 96, 11), position: 'top', color: C.ink2, fontSize: 11 },
+          labelLayout: { hideOverlap: true },
+          emphasis: { scale: 1.3 },
           markLine: quad ? {
-            silent: true, symbol: 'none', lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { color: C.ink2, fontSize: 11 },
-            data: [{ xAxis: ax, label: { formatter: `平均 ${f(ax, mx)}`, position: 'end' } }, { yAxis: ay, label: { formatter: `平均 ${f(ay, my)}`, position: 'insideEndTop' } }]
+            silent: true, symbol: 'none', lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { show: false },
+            data: [{ xAxis: ax }, { yAxis: ay }]
           } : undefined,
           data: rows.map(r => ({ name: r[k], value: [r[mx], r[my]], q: q(r), row: r, itemStyle: { color: quad ? Q[q(r)][1] : C.s[0], opacity: op(sel, r[k]) } }))
         }]
@@ -340,8 +408,8 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
     // 色阶：有正有负时用双向色（0 为中性灰，两端对称）；所有值相同时不显示色阶，格子用中间色
     const vals = cells.map(r => r[m] as number), lo = Math.min(...vals), hi = Math.max(...vals), same = lo === hi, div = lo < 0 && hi > 0, A = Math.max(-lo, hi);
     const [vmin, vmax] = div ? [-A, A] : same ? [lo - 1, hi + 1] : [lo, hi];
-    // 深色格子用卡片色文字，浅色格子用正文色，深浅主题都可读
-    const ink = (v: number) => ((div ? Math.abs(v) / A : (v - vmin) / (vmax - vmin)) > 0.6 ? C.card : C.ink);
+    // 格子里的文字：按格子实际的颜色选对比度更高的那种（深浅主题的色阶方向相反，不能只看数值大小）
+    const ramp = div ? C.div : C.heat, ink = (v: number) => readable(mix(ramp, (v - vmin) / (vmax - vmin || 1)), C.ink, C.card);
     const oneYear = new Set(xs.map(x => x.slice(0, 4))).size === 1, xl = xs.map(x => (oneYear ? `${+x.slice(5)}月` : x.slice(2)));
     const yw = Math.min(widest(ys), 120), vw = widest(cells.map(r => f(r[m], m, 'short')), 10), labels = w.style?.labels !== false;
     const top = 8, xh = 24, legendH = same ? 0 : 36;
@@ -370,6 +438,8 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
         };
       },
       option: {
+        // 格子不做入场动画：数字一出现就是最终状态。动画进行中图表被重设（如切换主题后马上打开看板）时，格子里的数字会停在透明
+        animation: false,
         grid: { top, bottom: 44, left: 8, right: 12, containLabel: true },
         tooltip: { trigger: 'item', formatter: (p: any) => tip(`${ys[p.value[1]]} · ${xs[p.value[0]]}`, [tipRow(p.color, label(e, m), f(p.value[2], m)), ...extraTips(e, d, p.data.row, f)]) },
         xAxis: catAxis(C, xl, { axisLine: { show: false } }),

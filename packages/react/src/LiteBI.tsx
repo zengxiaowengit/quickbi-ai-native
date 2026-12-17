@@ -1,6 +1,6 @@
 // 展示端入口组件。接入方只需要：createEngine(...) 得到引擎，然后 <LiteBI engine={engine} />。
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Engine } from '@litebi/core';
+import type { Engine, ThemeMode } from '@litebi/core';
 import { docTitle, docOf } from '@litebi/core';
 import { EngineContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type MenuEntry, type Panel, type UI } from './context';
 import { WidgetDialog } from './Dialog';
@@ -22,7 +22,8 @@ export interface LiteBIProps {
   assistant?: ReactNode;
   /** 顶栏右侧的自定义内容 */
   topExtra?: ReactNode;
-  theme?: 'auto' | 'light' | 'dark';
+  /** 固定主题：设置后不跟随用户的选择，顶栏不显示切换入口。不设置时用户可以在顶栏切换（默认跟随系统） */
+  theme?: ThemeMode;
   /** 地址栏 #看板id 与当前看板同步，默认开启；嵌入其他系统时可关闭 */
   hash?: boolean;
   /** 自定义下载方式 */
@@ -36,7 +37,7 @@ export function LiteBI(p: LiteBIProps) {
 type Toast = { msg: string; action?: { label: string; run(): void }; n: number };
 
 function Shell(p: LiteBIProps) {
-  const e = useEngine(), s = e.state, [root, setRoot] = useState<HTMLDivElement | null>(null), colors = useColors(root, p.theme);
+  const e = useEngine(), s = e.state, [root, setRoot] = useState<HTMLDivElement | null>(null), mode = p.theme ?? s.theme, colors = useColors(root, mode);
   const [toast, setToast] = useState<Toast | null>(null), [menu, setMenu] = useState<{ anchor: Anchor; items: MenuEntry[] } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [panel, setPanel] = useState<Panel | null>(null), [ask, setAsk] = useState<{ o: ConfirmRequest; done(ok: boolean): void } | null>(null);
   const confirm = useCallback((o: ConfirmRequest) => new Promise<boolean>(resolve => setAsk({ o, done: ok => { setAsk(null); resolve(ok); } })), []);
@@ -121,9 +122,9 @@ function Shell(p: LiteBIProps) {
 
   const l = s.layout, ai = !!p.assistant;
   return (
-    <div ref={setRoot} className={`lb${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}`} data-theme={p.theme && p.theme !== 'auto' ? p.theme : undefined}>
+    <div ref={setRoot} className={`lb${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
       <UIContext.Provider value={ui}>
-        <TopBar brand={p.brand ?? '数据可视化'} tag={p.tag} assistant={ai} extra={p.topExtra} />
+        <TopBar brand={p.brand ?? '数据可视化'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} />
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
           <Sidebar />
           <div className="veil" onClick={() => act('set_layout', { sidebar: innerWidth > 900 && l.sidebar, assistant: innerWidth > 1180 && l.assistant })} />

@@ -214,7 +214,11 @@ export interface Column { name: string; type: string; comment?: string }
 
 // ———————————————————— 存储与接入方信息 ————————————————————
 
-export interface Prefs { favorites: string[] }
+/** 主题：auto 跟随系统 */
+export type ThemeMode = 'auto' | 'light' | 'dark';
+export const THEME_MODES: ThemeMode[] = ['auto', 'light', 'dark'];
+/** 个人偏好：每个用户一份，存在服务端 */
+export interface Prefs { favorites: string[]; theme?: ThemeMode }
 
 /**
  * 配置库：看板、目录、数据集的持久化和版本管理。
@@ -274,6 +278,8 @@ export interface State {
   dialog: { widget: string; mode: DialogMode } | null;
   layout: Layout;
   favorites: string[];
+  /** 当前用户选的主题 */
+  theme: ThemeMode;
   /** 每次刷新加一，用来让组件重新取数 */
   nonce: number;
 }

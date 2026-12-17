@@ -109,7 +109,7 @@ export class Engine {
     this.live = o.live ?? true;
     this.state = {
       dash: '', range: { from: '', to: '' }, filters: [], link: null, widgets: {}, back: null, dialog: null,
-      layout: { sidebar: true, assistant: false, fullscreen: false, edit: false, ...o.layout }, favorites: [], nonce: 0
+      layout: { sidebar: true, assistant: false, fullscreen: false, edit: false, ...o.layout }, favorites: [], theme: 'auto', nonce: 0
     };
   }
 
@@ -120,6 +120,7 @@ export class Engine {
     try { checkConfig(this.conf, this.types); }
     catch (e) { this.emit('error', `配置里有和当前版本不兼容的内容：${(e as Error).message}`); }
     this.state.favorites = prefs?.favorites ?? [];
+    this.state.theme = prefs?.theme ?? 'auto';
     const id = dashboard && Object.hasOwn(this.conf.dashboards, dashboard) ? dashboard : this.firstDashboard();
     if (id) {
       await this.prepare(this.conf.dashboards[id].dataset);
@@ -400,7 +401,7 @@ export class Engine {
     stack.push(p);
     if (stack.length > this.maxUndo) stack.shift();
   }
-  savePrefs() { this.store.savePrefs({ favorites: this.state.favorites }).catch(e => this.emit('error', `偏好保存失败：${e.message}`)); }
+  savePrefs() { this.store.savePrefs({ favorites: this.state.favorites, theme: this.state.theme }).catch(e => this.emit('error', `偏好保存失败：${e.message}`)); }
 
   // ———————————————————— 保存与同步 ————————————————————
 

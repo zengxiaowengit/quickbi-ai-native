@@ -7,7 +7,7 @@
 // 并发：提交时逐个比对 base 版本，UPDATE ... WHERE version = base，任何一个不一致整个事务回滚并返回冲突。
 // 校验：提交前把改动套到当前完整配置上，用 @litebi/core 的同一份规则校验，不信任客户端。
 import {
-  BIError, builtinWidgets, checkConfig, ConflictError, docKey, docsOf, docTitle, fail, fromDocs, parseKey, putDoc,
+  BIError, builtinWidgets, checkConfig, ConflictError, docKey, docsOf, docTitle, fail, fromDocs, parseKey, putDoc, THEME_MODES,
   type Actor, type BIConfig, type CommitMeta, type CommitResult, type ConfigEvent, type ConfigSnapshot, type DeletedDoc, type DocChange,
   type DocKey, type DocKind, type DocMeta, type Prefs, type Release, type User, type VersionInfo, type WidgetType
 } from '@litebi/core';
@@ -179,7 +179,8 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
     },
     async setPrefs(user: User, p: Prefs) {
       if (!p || !Array.isArray(p.favorites) || p.favorites.length > 200 || p.favorites.some(x => typeof x !== 'string')) fail('偏好格式不正确');
-      const body = JSON.stringify({ favorites: p.favorites });
+      if (p.theme != null && !THEME_MODES.includes(p.theme)) fail(`主题只能是 ${THEME_MODES.join('、')}`);
+      const body = JSON.stringify({ favorites: p.favorites, ...(p.theme && { theme: p.theme }) });
       await db.tx(async x => {
         await x.run('DELETE FROM lb_pref WHERE user_id = ?', [user.id]);
         await x.run('INSERT INTO lb_pref (user_id, body, at) VALUES (?, ?, ?)', [user.id, body, now()]);

@@ -2,10 +2,11 @@ import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart, HeatmapChart, LineChart, PieChart, ScatterChart } from 'echarts/charts';
 import { DataZoomSliderComponent, GraphicComponent, GridComponent, LegendComponent, MarkLineComponent, TitleComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
+import { LabelLayout } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
 import { deepMerge, type Box } from './charts';
 
-echarts.use([BarChart, HeatmapChart, LineChart, PieChart, ScatterChart, DataZoomSliderComponent, GraphicComponent, GridComponent, LegendComponent, MarkLineComponent, TitleComponent, TooltipComponent, VisualMapComponent, CanvasRenderer]);
+echarts.use([BarChart, HeatmapChart, LineChart, PieChart, ScatterChart, DataZoomSliderComponent, GraphicComponent, GridComponent, LegendComponent, MarkLineComponent, TitleComponent, TooltipComponent, VisualMapComponent, LabelLayout, CanvasRenderer]);
 
 /** 页面上的图表实例，按组件 id 登记，导出图片时使用 */
 export const chartInstances = new Map<string, echarts.ECharts>();
@@ -29,7 +30,9 @@ export function EChart({ option, fit, onClick, label, regId }: { option: Record<
     let last = '';
     const ro = new ResizeObserver(() => {
       c.resize();
-      const b = box(), x = b && fitRef.current?.(b), s = x ? JSON.stringify(x) : '';
+      const b = box(), x = b && fitRef.current?.(b);
+      // fit 结果里的函数（如按尺寸摆放标签）随尺寸变化，比较时用尺寸代替
+      const s = x ? JSON.stringify(x, (_, v) => (typeof v === 'function' ? `${b!.width}x${b!.height}` : v)) : '';
       if (x && s !== last) c.setOption(x, { replaceMerge: ['dataZoom'] });
       last = s;
     });

@@ -71,6 +71,11 @@ type Call = (name: string, args?: Record<string, unknown>) => Promise<any>;
 
 async function respond(e: Engine, q: string, say: Say, call: Call) {
   if (/撤销|撤回/.test(q)) { await call('undo'); return say('已撤销上一处修改。'); }
+  if (/(深色|暗色|黑色|夜间|浅色|亮色|白色|日间)(主题|模式)?|跟随系统/.test(q) && /主题|模式|切|换|改|跟随/.test(q)) {
+    const theme = /跟随系统/.test(q) ? 'auto' : /深色|暗色|黑色|夜间/.test(q) ? 'dark' : 'light';
+    await call('set_theme', { theme });
+    return say(theme === 'auto' ? '主题已改为跟随系统设置。' : `已切换到${theme === 'dark' ? '深色' : '浅色'}主题，下次打开还是这个主题。`);
+  }
   if (/重置|清空|清除/.test(q)) { await call('reset_query'); return say('已恢复默认时间范围，并清空了筛选、联动和下钻。'); }
   if (/(新建|创建|做|搭|建).{0,8}看板/.test(q)) return build(e, say, call);
   const folder = /(?:新建|创建|建)(?:一个|个)?「?(.{1,12}?)」?(?:目录|文件夹)/.exec(q);

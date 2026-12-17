@@ -242,6 +242,32 @@ describe('散点图', () => {
       expect(s.option.series[0].markLine, id).toBeUndefined();
     }
     expect((await spec('normal', 'scatter')).option.graphic).toHaveLength(4);
+    expect((await spec('single', 'scatter')).option.title).toBeUndefined();
+  });
+  test('平均值写在绘图区上方的说明里，不放在线端；靠近上边的点名称移到点的下方', async () => {
+    const s = await spec('sparse', 'scatter'), o = s.option, top = o.grid.top;
+    expect(o.title.text).toMatch(/^虚线为平均：金额 [\d.]+万 · 利润率 [\d.]+%$/);
+    expect(o.title.top + 11).toBeLessThan(top);
+    expect(o.series[0].markLine.label.show).toBe(false);
+    expect(o.series[0].markLine.data.every((x: any) => !x.label)).toBe(true);
+    // 说明太长时按宽度截断
+    expect(fit(s, 300).title.textStyle.width).toBe(300 - o.grid.left - o.grid.right);
+  });
+  test('点的名称不超出绘图区、不压住四角的象限名称：依次换到下方、右侧、左侧', async () => {
+    const s = await spec('sparse', 'scatter'), g = s.option.grid, lay = fit(s, 560, 300).series[0].labelLayout as (p: any) => any;
+    // 名称框 30×14，点 11×11；labelRect 的位置故意给成上一次偏移后的位置，结果只取决于点的位置
+    const at = (x: number, y: number) => lay({ rect: { x, y, width: 11, height: 11 }, labelRect: { x: -999, y: -999, width: 30, height: 14 } });
+    expect(at(300, 150)).toEqual({ hideOverlap: true, dx: 0, dy: 0 });
+    // 贴着上边：上方放不下，换到下方
+    expect(at(300, g.top + 1)).toEqual({ hideOverlap: true, dx: 0, dy: 11 + 5 + 5 + 14 });
+    // 左上角象限名称的正下方：上方压住象限名称，换到下方
+    expect(at(g.left + 20, g.top + 6 + 14 + 8).dy).toBe(11 + 5 + 5 + 14);
+    // 贴着左边：上方、下方都超出左边，换到右侧
+    expect(at(g.left - 2, 150)).toMatchObject({ dx: 5 + 11 / 2 + 15 });
+    // 点在左上角象限名称上：哪都会压住时，选压得最少的位置，不回到绘图区外面
+    expect(at(g.left + 30, g.top - 5).dy).toBe(11 + 5 + 5 + 14);
+    // 面积很小，哪都放不下：留在上方
+    expect((fit(s, 120, 90).series[0].labelLayout as (p: any) => any)({ rect: { x: 60, y: 40, width: 11, height: 11 }, labelRect: { x: 0, y: 0, width: 30, height: 14 } })).toMatchObject({ dx: 0, dy: 0 });
   });
   test('点多时默认不显示名称，明确打开时显示', async () => {
     expect((await spec('many', 'scatter')).option.series[0].label.show).toBe(false);
@@ -293,7 +319,12 @@ describe('HTML 组件', () => {
     const { d } = await load('negative', 'goal');
     for (const r of d.rows) if (r.goal != null) expect(r.goal).toBeGreaterThan(0);
     expect(d.rows.filter(r => r.done != null).every(r => r.cur > 0)).toBe(true);
-    expect(await html('negative', 'goal')).toMatch(/（\d 项没有目标）/);
+    const out = await html('negative', 'goal');
+    expect(out).toMatch(/（\d 项没有目标）/);
+    // 没有目标的行是中性空轨道，有目标的行是指标颜色的浅色轨道
+    const none = d.rows.filter(r => !(r.goal > 0)).length;
+    expect(out.match(/class="track nogoal"/g)?.length).toBe(none);
+    expect(out.match(/class="track"/g)?.length).toBe(d.rows.length - none);
   });
   test('排行榜名称列按名称长度变宽，长名称从中间省略', async () => {
     expect(await html('normal', 'rank')).toContain('--nw:48px');

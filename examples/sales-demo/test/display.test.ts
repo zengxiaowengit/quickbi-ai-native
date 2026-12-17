@@ -194,4 +194,14 @@ describe('演示助手', () => {
     await agent.send('加平均线');
     expect(e.widget('chan').style).toEqual({ labels: true, ref: { value: 'avg' } });
   });
+
+  test('切换深色、浅色主题，或跟随系统', async () => {
+    const e = await boot(), agent = createDemoAgent(e, { pace: 0 });
+    expect(await agent.send('切换成深色主题')).toMatch(/深色/);
+    expect(e.state.theme).toBe('dark');
+    await agent.send('换回浅色模式');
+    expect(e.state.theme).toBe('light');
+    await agent.send('主题跟随系统');
+    expect(e.state.theme).toBe('auto');
+  });
 });

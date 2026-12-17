@@ -15,7 +15,8 @@ export function readColors(el: Element | null): Colors {
 export function useColors(el: HTMLElement | null, theme?: string): Colors {
   const [c, setC] = useState(() => readColors(el));
   useEffect(() => {
-    const update = () => setC(readColors(el));
+    // 外框的 class、style 变化很频繁（进出编辑模式、全屏等）：颜色没变时沿用原来的对象，图表不用重画
+    const update = () => setC(prev => { const next = readColors(el); return JSON.stringify(next) === JSON.stringify(prev) ? prev : next; });
     update();
     const mq = matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', update);

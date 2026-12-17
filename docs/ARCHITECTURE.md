@@ -25,7 +25,7 @@
 
 | 包 | 内容 | 依赖 |
 |---|---|---|
-| `@litebi/core` | 类型、`Engine`、43 条内置命令、12 种组件类型、配置校验（`checkConfig` 等）、配置文档模型、`createMemoryStore` / `createHttpStore` / `createHttpSource`、SQL 生成、请求校验、`AI_GUIDE` | 无（浏览器和 Node 通用） |
+| `@litebi/core` | 类型、`Engine`、44 条内置命令、12 种组件类型、配置校验（`checkConfig` 等）、配置文档模型、`createMemoryStore` / `createHttpStore` / `createHttpSource`、SQL 生成、请求校验、`AI_GUIDE` | 无（浏览器和 Node 通用） |
 | `@litebi/react` | `<LiteBI>` 外框、查看界面、编辑界面（目录管理、看板设置、组件编辑器、数据集、版本与发布、检查）、渲染器注册表、导出 | core、React、ECharts |
 | `@litebi/ai` | `Agent` 接口、`engineToolset`、系统提示词、`<Assistant>` 面板；`@litebi/ai/claude` 是 Claude 适配器 | core、react；Claude 适配器另依赖 `@anthropic-ai/sdk` |
 | `@litebi/server` | 配置库（SQLite / MySQL）、HTTP 接口、SSE 推送、查询服务、AI 会话、MCP 服务端 | core、Node 内置模块（`node:sqlite`、`node:http`） |
@@ -33,9 +33,9 @@
 ## 引擎和命令
 
 - **状态**：`engine.conf` 是配置（目录、看板、数据集，纯 JSON）；`engine.meta` 是每个文档的版本号和最后修改人；`engine.state` 是查看状态（当前看板、时间、筛选、联动、下钻、页签、排序、分页、界面布局，不保存）。
-- **命令分三类**，共 43 条：
+- **命令分三类**，共 44 条：
   - `read`（12）：`get_state`、`list_dashboards`、`list_datasets`、`describe_data`、`list_columns`、`query_data`、`get_widget_data`、`check_dashboard`、`list_versions`、`get_version`、`list_deleted`、`list_releases`。
-  - `view`（12）：`open_dashboard`、`go_back`、`set_query`、`reset_query`、`link_widget`、`drill_widget`、`set_widget_view`、`refresh`、`set_favorite`，以及只对界面有意义的 `show_widget`、`export_widget`、`set_layout`（`ui: true`，服务端不导出）。
+  - `view`（13）：`open_dashboard`、`go_back`、`set_query`、`reset_query`、`link_widget`、`drill_widget`、`set_widget_view`、`refresh`、`set_favorite`，以及只对界面有意义的 `show_widget`、`export_widget`、`set_layout`、`set_theme`（`ui: true`，服务端不导出）。
   - `edit`（19）：目录 `create_folder` / `update_folder` / `delete_folder`；看板 `create_dashboard` / `update_dashboard` / `copy_dashboard` / `delete_dashboard`；组件 `add_widget` / `update_widget` / `copy_widget` / `move_widget` / `remove_widget`；数据集 `save_dataset` / `delete_dataset`；版本 `restore_version` / `create_release` / `restore_release`；`undo` / `redo`。
 - **`engine.run(name, args, by)`**：按 JSON Schema 校验参数 → 检查编辑权限（`canEdit`）→ 执行 → 发事件 → 写 `engine.log`（谁做的：`user` / `ai` / 自定义）。
 - **edit 命令**在配置副本上修改，用 `checkConfig` 整体校验（组件字段、目录里每个看板恰好出现一次、跳转目标存在、数据集字段没被删掉……），通过后才生效，并记一条文档级的撤销记录。
@@ -83,7 +83,7 @@ React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订�
 | `lb_doc_version` | 每个文档的全部历史版本，外加 `text`（修改说明）和 `revision` |
 | `lb_commit` | 每次提交一行：全局修订号、用户、`actor`、命令、说明、涉及的文档——也是操作审计 |
 | `lb_release` | 发布标签：名称、说明、创建人、时间、`docs`（文档 → 版本号） |
-| `lb_pref` | 个人偏好（收藏） |
+| `lb_pref` | 个人偏好（收藏、主题） |
 
 提交在一个事务里完成：逐个 `SELECT` 当前版本比对 `base` → 套用改动后 `checkConfig` → `UPDATE ... WHERE version = base`（或 `INSERT`）→ 写历史 → 写提交记录。数据库访问只用到参数化的 `SELECT / INSERT / UPDATE` 和事务（`SqlDb` 接口），自带两种实现：
 
@@ -114,7 +114,7 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 | `GET /config`、`POST /config/commit` | 配置快照；提交改动（乐观锁 409、校验 422、无权限 403） |
 | `GET /config/history`、`/config/version`、`/config/deleted`、`GET|POST /config/releases`、`/config/audit` | 历史、某个版本、回收站、发布标签、审计 |
 | `GET /config/events` | SSE 变更推送（每 25 秒心跳） |
-| `GET|PUT /prefs` | 个人偏好 |
+| `GET|PUT /prefs` | 个人偏好：`{ favorites, theme? }`，`theme` 只能是 `auto` / `light` / `dark` |
 | `POST /data/date-range|values|query|detail|columns` | 查询服务（见下） |
 | `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-litebi-session`，同一会话保留查看状态 |
 | `POST /mcp`、`DELETE /mcp` | MCP（Streamable HTTP，JSON 响应模式） |
@@ -203,7 +203,10 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 - 提示信息列在 `WidgetData.cols` 里带 `tip: true`：图表的悬停提示、“查看数据”和导出 CSV 会显示它们，图形本身不画。比率指标的分子分母会一起查，堆积图按类别汇总后重算。
 - 界面入口：编辑模式下组件的 ✎ 打开组件编辑器（数据 / 样式 / 交互 / JSON 四页，右侧实时预览）；⋮ 菜单 →“显示设置”快速切换常用样式。两种方式和 AI 一样调用 `update_widget`，都可以撤销。
 - 看板统一配色（`widgets/palette.ts`）：没有固定颜色时，同一个看板里同一个指标、同一个维度取值在所有图表里颜色相同。指标按在看板上第一次用颜色画出来的顺序取色（柱图的每个指标、趋势线、排行榜和目标完成率的条、交叉表的数据条；指标卡、散点、热力图、明细不占颜色）；维度取值按数据集声明的顺序，没声明的按在这个看板上第一次画出来的顺序记住，筛选后颜色不变，不按名次上色；“其他”是灰色。一个图表里撞色时（看板上超过 8 个指标或取值）后一个顺延到这个图表还没用的颜色。颜色只记主题色的序号，深色、浅色主题各自取值；HTML 组件用 `var(--sN)`，跟着主题变。
-- 和尺寸有关的配置放在图表配置的 `fit(box)` 里：按图表实际宽高计算滚动条、标签宽度、热力图格子大小，改变大小时只合并这部分，不重放动画。`chartOption(spec, colors, box)` 得到和页面上一样的完整配置，测试和导出用它。
+- 和尺寸有关的配置放在图表配置的 `fit(box)` 里：按图表实际宽高计算滚动条、标签宽度、热力图格子大小、环图半径、散点名称的位置，改变大小时只合并这部分，不重放动画。`fit` 结果里有函数（如按尺寸摆放标签）时，尺寸变了就重新合并。`chartOption(spec, colors, box)` 得到和页面上一样的完整配置，测试和导出用它。
+- 深浅色主题：用户在顶栏“主题”里选跟随系统 / 浅色 / 深色（命令 `set_theme`，AI 也能切），存在个人偏好里，换设备登录还是这个主题；不影响别人，不进撤销记录，只读用户也能切。接入方传 `<LiteBI theme="dark">` 时固定主题，不跟随用户的选择，也不显示切换入口。主题只是 `.lb` 上的一组 CSS 变量（`[data-theme=dark]` 和跟随系统时的 `prefers-color-scheme: dark` 是同一组值，测试保证两处一致）；ECharts 图表从这些变量读颜色（`useColors`），切换时重画。深色不是浅色反过来：色板、色阶、状态色、条形底色各有一组在深色背景上校验过的取值。
+- 文字和底色的对比度：热力图格子里的数字按格子的实际颜色选主题文字色或黑 / 白，整条色阶上（深浅主题、单向和双向）都不低于 4.5:1；图例、坐标轴、标签只用主题的文字色，不用系列色。
+- 标签防重叠：ECharts 的标签布局（`LabelLayout`）已注册，散点名称、柱图标签重叠时自动隐藏一部分，悬停仍可看到。散点的名称不超出绘图区，也不压住四角的象限名称，放不下时换到点的下方、右侧或左侧。
 
 ### 边界情况的默认表现
 
@@ -220,15 +223,17 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 | 负数 | 柱子圆角和数据标签朝外（朝下 / 朝左）；排行榜、交叉表的负数标红，交叉表数据条换色；堆积柱图的占比按绝对值之和算，不超过 ±100% |
 | 环图有 0 或负数 | 只画正数，底部注明“另有 N 项为 0 或负数，没有画出”；全部不是正数时显示说明，建议换成柱图 |
 | 环图只有一项 | 不画外侧标签（必然是 100%），名称写在中间 |
+| 环图在窄的组件里 | 圆环按最长的名称收小，保证外侧标签放得下；收小后半径太小或组件太矮时不画外侧标签，悬停查看 |
 | 数值全是 0 | 柱图、堆积柱图在绘图区中间注明“都是 0”；热力图不显示色阶 |
 | 时间上有缺口 | 趋势图、面积图的时间轴按区间补齐（`periods`），没有数据的日 / 周 / 月留空（断开），不跳过也不当成 0；前后都没有数据的孤立点画成实心大圆点 |
 | 只有一个时间点 | 点居中显示并画圆点；有数据的点不超过 12 个时都画圆点 |
 | 没有去年同期 | 趋势图不画同期线和它的图例；同比显示“--”；目标完成率不设目标，说明“没有去年同期数据”。去年同期为 0 或负数时同样不设目标，不会出现“负数达成” |
-| 散点图点太少或数值都一样 | 少于 3 个点，或某个指标全部相同时，不分象限、不画平均线；绘图区位置固定，象限名称放在四个角里 |
+| 散点图点太少或数值都一样 | 少于 3 个点，或某个指标全部相同时，不分象限、不画平均线；绘图区位置固定，象限名称放在四个角里；两个平均值写在绘图区上方的一行说明里（“虚线为平均：…”），不放在线端，免得和点的名称叠在一起 |
 | 比率指标的分母为 0 | 值为空，显示“--”；散点图没有可画的点时说明原因 |
 | 数值很大或很小 | ≥ 1 万亿写成“1.2万亿”；很小的非零值保留两位有效数字（0.0003），不显示成 0；坐标轴刻度最多 2 位小数，间隔小时不重复；格子里用紧凑写法（3229万、56.1%） |
 | 系列很多 | 图例超出一行时分页；系列维度必须声明固定取值且最多 8 个，所以颜色不会重复 |
 | 排行榜、目标完成率条目多 | 列表在组件内滚动，目标完成率的汇总行不跟着滚 |
+| 目标完成率里没有目标的项 | 显示“--”，进度条是中性的空轨道（有目标的项轨道是指标颜色的浅色），不会被看成有进度 |
 
 测试：`packages/react/test/scenarios.ts` 定义了 10 个数据场景（正常、没有数据、只有一条、数值全部相同、有正有负、全部为 0、类别很多名称很长、极大极小、时间有缺口、没有去年同期）和一个按明细现算的内存数据源，每个场景一套看板，放了全部 12 种组件（柱图另有多指标、横向，堆积柱图另有占比）。`edge.test.ts` 把每个场景的每个组件都真正画出来——图表用 ECharts 服务端 SVG 渲染，按卡片、很小的组件、放大弹窗三种尺寸各画一次，HTML 组件用 `react-dom/server` 渲染——检查没有报错、没有 NaN / Infinity / undefined、ECharts 没有告警，再逐项检查上表里的默认表现。同一份场景可以在浏览器里看：`pnpm dev` 后打开 http://localhost:5181/test/gallery.html，左侧切换场景，`?theme=dark` 看深色。
 
@@ -299,7 +304,7 @@ claude mcp add --transport http litebi http://<部署地址>/api/mcp --header "A
 | 命令 | `createEngine({ commands })` / `createApi({ commands })`，会自动出现在工具列表和 MCP 里 |
 | 模型 | 实现 `Agent`（`send` / `reset` / `label`）。工具执行统一用 `engineToolset(engine).run` |
 | 导出 | `<LiteBI download={...}>` 自定义下载方式 |
-| 外观 | 覆盖 `.lb` 上的 CSS 变量（`--pri`、色板 `--s1..--s8`、状态色 `--good` / `--warn` / `--bad` 等），深色模式有一组独立的取值 |
+| 外观 | 覆盖 `.lb` 上的 CSS 变量（`--pri`、色板 `--s1..--s8`、状态色 `--good` / `--warn` / `--bad` 等），深色模式有一组独立的取值；`<LiteBI theme>` 固定主题 |
 
 ### 数据集约定
 

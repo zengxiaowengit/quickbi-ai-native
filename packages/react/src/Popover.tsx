@@ -41,7 +41,7 @@ export function Menu({ anchor, items, onClose }: { anchor: Anchor; items: MenuEn
     <Popover anchor={anchor} onClose={onClose}>
       <div role="menu" onKeyDown={key} style={{ display: 'contents' }}>
         {items.map((it, i) => it === '-' ? <hr key={i} /> : 'caption' in it ? <div key={i} className="cap">{it.caption}</div>
-          : <button key={i} role="menuitem" onClick={() => { onClose(true); it.run(); }}>{it.label}</button>)}
+          : <button key={i} role={it.checked == null ? 'menuitem' : 'menuitemradio'} aria-checked={it.checked} className={it.checked ? 'on' : undefined} onClick={() => { onClose(true); it.run(); }}>{it.label}</button>)}
       </div>
     </Popover>
   );

@@ -206,3 +206,22 @@ describe('空系统和权限', () => {
     await expect(store.commit([{ kind: 'dashboard', id: 'overview', body: seedConfig.dashboards.overview, base: 0 }], { by: 'user', command: 'x', text: 'x' })).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe('主题', () => {
+  test('每个用户自己选主题：存进个人偏好，下次打开还是这个主题，不影响别人', async () => {
+    const { sa, ea, eb } = await two();
+    expect(ea.state.theme).toBe('auto');
+    await ea.run('set_theme', { theme: 'dark' }, 'ai');
+    expect(ea.state.theme).toBe('dark');
+    await tick();
+    expect(await sa.loadPrefs()).toMatchObject({ theme: 'dark' });
+    expect(eb.state.theme).toBe('auto');
+    const again = await createEngine({ store: sa, source, user: A, live: false });
+    expect(again.state.theme).toBe('dark');
+    await expect(ea.run('set_theme', { theme: 'blue' })).rejects.toThrow(/auto、light、dark/);
+    // 只读用户也能换主题；换主题不算修改看板，不进撤销
+    const ro = await boot(seedConfig, { canEdit: false });
+    await ro.run('set_theme', { theme: 'light' });
+    expect([ro.state.theme, ro.undoStack.length]).toEqual(['light', 0]);
+  });
+});

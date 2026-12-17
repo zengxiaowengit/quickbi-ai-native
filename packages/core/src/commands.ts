@@ -4,7 +4,9 @@ import { docKey, DOC_NAMES, MENU_KEY, parseKey } from './docs';
 import type { Engine } from './engine';
 import { patchWidget } from './patch';
 import { A, B, I, N, O, S, type Schema } from './schema';
-import type { BIConfig, CommandKind, Dashboard, Dataset, DialogMode, DocKey, DocKind, Filter, Grain, Range, Row, SortSpec, WidgetDef } from './types';
+import { THEME_MODES, type BIConfig, type CommandKind, type Dashboard, type Dataset, type DialogMode, type DocKey, type DocKind, type Filter, type Grain, type Range, type Row, type SortSpec, type ThemeMode, type WidgetDef } from './types';
+
+const THEME_NAMES: Record<ThemeMode, string> = { auto: '跟随系统', light: '浅色', dark: '深色' };
 import { clone, fail, list, PRESETS } from './util';
 import { checkConfig, checkDataset, ID_RE, isTime, MAX_WIDGETS } from './validate';
 import { hasData } from './widgets';
@@ -384,6 +386,17 @@ export const builtinCommands: Record<string, CommandDef> = {
     run(a: { dashboard: string; on: boolean }, e) {
       e.board(a.dashboard);
       e.state.favorites = [...e.state.favorites.filter(x => x !== a.dashboard), ...(a.on ? [a.dashboard] : [])];
+      e.savePrefs();
+      return 'chrome';
+    }
+  },
+  set_theme: {
+    kind: 'view', ui: true, board: false, title: '切换主题', desc: '切换浅色、深色主题，或跟随系统设置。只影响当前用户，下次打开还是这个主题。',
+    params: O({ theme: S('auto 跟随系统，light 浅色，dark 深色', { enum: THEME_MODES }) }, ['theme']),
+    say: a => THEME_NAMES[a.theme as ThemeMode] ?? a.theme,
+    run(a: { theme: ThemeMode }, e) {
+      if (!THEME_MODES.includes(a.theme)) fail(`主题只能是 ${THEME_MODES.join('、')}`);
+      e.state.theme = a.theme;
       e.savePrefs();
       return 'chrome';
     }

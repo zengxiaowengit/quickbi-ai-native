@@ -5,7 +5,10 @@ import { useEngine, useUI, type MenuEntry } from './context';
 import { deleteBoard } from './edit/Panels';
 import { Icon } from './icons';
 
-export function TopBar({ brand, tag, assistant, extra }: { brand: ReactNode; tag?: ReactNode; assistant: boolean; extra?: ReactNode }) {
+const THEMES = [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const;
+
+/** fixedTheme：接入方固定了主题时不显示切换入口 */
+export function TopBar({ brand, tag, assistant, extra, fixedTheme }: { brand: ReactNode; tag?: ReactNode; assistant: boolean; extra?: ReactNode; fixedTheme?: boolean }) {
   const e = useEngine(), ui = useUI(), l = e.state.layout;
   return (
     <header className="top">
@@ -19,6 +22,7 @@ export function TopBar({ brand, tag, assistant, extra }: { brand: ReactNode; tag
         <button className="icon" aria-label="重做" title="重做" disabled={!e.redoStack.length} onClick={() => ui.act('redo')}><Icon.redo /></button>
         <button className="ai-btn" aria-pressed={l.edit} title="编辑模式：新建、修改、移动、删除看板和组件" onClick={() => ui.act('set_layout', { edit: !l.edit })}><Icon.edit /><span>{l.edit ? '完成编辑' : '编辑'}</span></button>
       </>}
+      {!fixedTheme && <button className="icon" aria-label="主题" title={`主题：${THEMES.find(t => t[0] === e.state.theme)?.[1]}`} onClick={ev => ui.menu(ev.currentTarget, [{ caption: '主题' }, ...THEMES.map(([theme, label]) => ({ label, checked: e.state.theme === theme, run: () => void ui.act('set_theme', { theme }) }))])}><Icon.theme /></button>}
       {assistant && <button className="ai-btn" aria-pressed={l.assistant} onClick={() => ui.act('set_layout', { assistant: !l.assistant })}><Icon.spark /><span>AI 助手</span></button>}
       <span className="user" title={e.user.name}><i aria-hidden="true">{e.user.name.slice(0, 1)}</i><span>{e.user.name}</span></span>
     </header>

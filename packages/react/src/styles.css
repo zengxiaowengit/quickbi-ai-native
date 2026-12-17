@@ -136,7 +136,9 @@
 .lb .rank i.blank{background:none}
 .lb .track u.mute{background:var(--mute)}
 .lb .goal button,.lb .goal .ri{grid-template-columns:var(--nw,44px) 1fr 96px}
-.lb .goal .track{border-radius:5px;overflow:hidden;background:var(--bar)}
+/* 有目标的轨道是指标颜色的浅色，表示离目标还差多少；没有目标的是中性空轨道，不会被看成有进度 */
+.lb .goal .track{border-radius:5px;overflow:hidden;background:color-mix(in srgb,var(--c,var(--s1)) 22%,var(--card))}
+.lb .goal .track.nogoal{background:var(--line2)}
 .lb .goal .track u{border-radius:5px}
 .lb .gsum{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
 .lb .gsum b{font-size:24px;font-weight:600}
@@ -184,8 +186,12 @@
 
 /* 弹出层 */
 .lb .pop{position:fixed;z-index:40;background:var(--card);border:1px solid var(--line);border-radius:6px;box-shadow:var(--shade);padding:6px;min-width:150px;max-width:calc(100vw - 16px);max-height:min(400px,calc(100vh - 16px));overflow:auto}
-.lb .pop .mi,.lb .pop [role=menuitem],.lb .pop .opt{display:flex;width:100%;align-items:center;gap:8px;padding:7px 10px;border-radius:4px;text-align:left;cursor:pointer}
-.lb .pop .mi:hover,.lb .pop [role=menuitem]:hover,.lb .pop .mi:focus-visible,.lb .pop [role=menuitem]:focus-visible,.lb .pop .opt:hover{background:var(--hover);outline:0}
+.lb .pop .mi,.lb .pop [role=menuitem],.lb .pop [role=menuitemradio],.lb .pop .opt{display:flex;width:100%;align-items:center;gap:8px;padding:7px 10px;border-radius:4px;text-align:left;cursor:pointer}
+.lb .pop .mi:hover,.lb .pop [role=menuitem]:hover,.lb .pop [role=menuitemradio]:hover,.lb .pop .mi:focus-visible,.lb .pop [role=menuitem]:focus-visible,.lb .pop [role=menuitemradio]:focus-visible,.lb .pop .opt:hover{background:var(--hover);outline:0}
+/* 单选项：选中的一项右侧打勾 */
+.lb .pop [role=menuitemradio]::after{content:'';margin-left:auto;width:10px;height:5px;border:solid var(--pri);border-width:0 0 2px 2px;transform:translateY(-2px) rotate(-45deg);opacity:0}
+.lb .pop [role=menuitemradio].on{color:var(--pri)}
+.lb .pop [role=menuitemradio].on::after{opacity:1}
 .lb .pop .mi[aria-checked=true]{color:var(--pri);font-weight:600}
 .lb .pop hr{border:0;border-top:1px solid var(--line);margin:6px 0}
 .lb .pop .cap{padding:4px 10px;font-size:12px;color:var(--ink2)}
@@ -337,5 +343,5 @@
 @container(max-width:520px){.lb .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.lb .kpis>div:nth-child(n){border-left:1px solid var(--line2);padding:0 0 0 12px}.lb .kpis>div:nth-child(2n+1){border-left:0;padding-left:0}.lb .kpis b{font-size:22px}.lb .query{position:static}.lb .ctl{flex:1 1 100%}.lb .ctl>span{width:4.5em}.lb .sel{flex:1;max-width:none}.lb .asof{display:none}}
 @media(max-width:1180px){.lb .aside{position:absolute;inset:0 0 0 auto;z-index:30;box-shadow:var(--shade);width:min(380px,100%)}.lb .shell:not(.noai) .veil{display:block;position:absolute;inset:0;z-index:20;background:rgba(10,14,22,.35)}}
 @media(max-width:900px){.lb .editor,.lb .dsp,.lb .fgrid{grid-template-columns:1fr}.lb .editor{height:auto}.lb .editor .form,.lb .dsf{overflow:visible;padding-right:0}.lb .modal.lg .db-body{display:block}.lb .modal .dh{flex-wrap:wrap}.lb .dsl{border-right:0;padding-right:0;max-height:160px}.lb .edit-tools{margin-left:0}.lb .head{flex-wrap:wrap}.lb .side{position:absolute;inset:0 auto 0 0;z-index:30;box-shadow:var(--shade)}.lb .shell:not(.noside) .veil{display:block;position:absolute;inset:0;z-index:20;background:rgba(10,14,22,.35)}.lb .user span,.lb .ai-btn span{display:none}}
-@media(pointer:coarse){.lb .sel,.lb .btn{height:44px;background-position-y:20px}.lb .btn.pri{background:var(--pri)}.lb .side a,.lb .pop .mi,.lb .pop [role=menuitem],.lb .pop .opt{padding-block:12px}.lb .icon,.lb .ch .icon{width:44px;height:44px}.lb .side input,.lb .pop input[type=date],.lb .pop input[type=search],.lb .pager input,.lb .pager select{height:44px;font-size:16px}.lb .pager button{min-width:40px;height:40px}.lb .seg button{padding:10px 12px}}
+@media(pointer:coarse){.lb .sel,.lb .btn{height:44px;background-position-y:20px}.lb .btn.pri{background:var(--pri)}.lb .side a,.lb .pop .mi,.lb .pop [role=menuitem],.lb .pop [role=menuitemradio],.lb .pop .opt{padding-block:12px}.lb .icon,.lb .ch .icon{width:44px;height:44px}.lb .side input,.lb .pop input[type=date],.lb .pop input[type=search],.lb .pager input,.lb .pager select{height:44px;font-size:16px}.lb .pager button{min-width:40px;height:40px}.lb .seg button{padding:10px 12px}}
 @media(prefers-reduced-motion:reduce){.lb *{transition:none!important;animation:none!important}}

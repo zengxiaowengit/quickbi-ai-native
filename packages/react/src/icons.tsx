@@ -2,6 +2,7 @@
 const P = ({ d }: { d: string }) => <svg viewBox="0 0 16 16" aria-hidden="true"><path d={d} /></svg>;
 export const Icon = {
   menu: () => <P d="M2 4h12M2 8h12M2 12h12" />,
+  theme: () => <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" /><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor" /></svg>,
   star: () => <P d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" />,
   reload: () => <P d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 1.8v3h-3" />,
   full: () => <P d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />,

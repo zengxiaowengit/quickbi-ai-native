@@ -12,7 +12,8 @@ export function useEngine(): Engine {
   return e;
 }
 
-export interface MenuItem { label: string; run(): void }
+/** checked 不为 undefined 时是单选项（如主题），显示当前选中的一项 */
+export interface MenuItem { label: string; run(): void; checked?: boolean }
 export type MenuEntry = MenuItem | { caption: string } | '-';
 export type Anchor = HTMLElement | { x: number; y: number };
 
