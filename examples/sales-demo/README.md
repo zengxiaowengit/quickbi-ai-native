@@ -25,7 +25,7 @@ pnpm check      # 类型检查 + 测试
 |---|---|---|
 | `server/app.ts` | 组装服务端：配置库、查询服务、认证（演示用户由请求头 `x-litebi-user` 选择）、授权（只读访客不能改配置） | `mysqlDb(pool)`；`createDataService({ execute })` 以当前用户身份查 StarRocks；`auth` 从登录态取用户；`authorize` 接自己的角色 |
 | `server/seed.ts` | 出厂配置：数据集 `sales`，两个目录，四个看板（经营总览、区域分析、产品分析、订单明细） | 不需要：由管理员、业务人员或 AI 在界面 / 接口上创建 |
-| `server/mock-warehouse.ts` | 模拟数仓（固定随机种子）：订单表 `demo.ads_sales_order_d`，以及和它同一批行的企微私域运营表 `demo.ads_wecom_private_d`（会员、企微好友、入群、新增 / 流失、触达、互动、好友成交；成交金额和订单表一致）。用 core 的 `toSql` 生成 SQL 再在内存里计算 | StarRocks |
+| `server/mock-warehouse.ts` | 模拟数仓（固定随机种子）：订单表 `demo.ads_sales_order_d`，以及和它同一批行的企微私域运营表 `demo.ads_wecom_private_d`（会员、企微好友、入群、新增 / 流失、触达、互动、好友成交；成交金额和订单表一致），客群表 `demo.ads_customer_segment_d`（年龄段、性别、客户分层；成交客户、新客、订单数、成交金额）。用 core 的 `toSql` 生成 SQL 再在内存里计算 | StarRocks |
 | `server/main.ts` | 生产启动：一个 Node 进程同时提供页面和 `/api`，正常退出 | 按公司的部署方式改 |
 | `vite.config.ts` | 开发时把 `server/app.ts` 挂在 `/api` 下 | — |
 | `src/main.tsx` | 前端：`/api/me` 取当前用户，`createHttpStore` / `createHttpSource` 连服务端 | 去掉 `?user=` 演示逻辑 |

@@ -2,11 +2,12 @@
 //   demo.ads_sales_order_d     销售订单日汇总
 //   demo.ads_wecom_private_d   企微私域运营日汇总：和订单表同一批行（日 × 城市 × 渠道 × 客户等级），成交金额与订单表的 amount 一致；
 //                              另有会员、企微好友、在群、新增 / 流失好友、群发触达、互动，以及好友带来的成交
+//   demo.ads_customer_segment_d 客群日汇总：同一批行，另按年龄段、性别、客户分层（RFM）划分；成交客户、新客、订单数、成交金额
 // 它按数据集定义里的 column 映射字段，所以在界面上或由 AI 基于这两张表新建的数据集也能直接查。
 // 生产环境不用它：查询服务配置 execute(sql, user)，以当前用户身份在 StarRocks 上执行 toSql() 生成的 SQL。
 import { isTime, toDetailSql, toSql, type Column, type DataSource, type Dataset, type Filter, type Range, type Row } from '@litebi/core';
 
-export const TABLE = 'demo.ads_sales_order_d', WECOM_TABLE = 'demo.ads_wecom_private_d';
+export const TABLE = 'demo.ads_sales_order_d', WECOM_TABLE = 'demo.ads_wecom_private_d', CUSTOMER_TABLE = 'demo.ads_customer_segment_d';
 const GEO: Record<string, Record<string, string[]>> = {
   华东: { 浙江: ['杭州', '宁波'], 江苏: ['南京', '苏州'], 山东: ['济南', '青岛'] },
   华南: { 广东: ['广州', '深圳'], 广西: ['南宁', '柳州'], 福建: ['福州', '厦门'] },
@@ -19,6 +20,7 @@ const GEO: Record<string, Record<string, string[]>> = {
 const AREAS = ['华东', '华南', '华北', '华中', '西南', '西北', '东北'], TYPES = ['技术产品', '办公用品', '家具产品'];
 const PROD: Record<string, string[]> = { 技术产品: ['手机通信', '办公设备', '电脑配件'], 办公用品: ['纸张本册', '收纳用品', '文具耗材'], 家具产品: ['办公桌椅', '书柜书架', '灯具装饰'] };
 const LEVELS = ['高级', '中级', '低级', '其它'], CHANNELS = ['线上商城', '直营门店', '经销商', '企业直购'];
+const AGES = ['18-24岁', '25-34岁', '35-44岁', '45-54岁', '55岁以上'], GENDERS = ['女', '男'], SEGMENTS = ['高价值', '潜力', '一般', '待唤醒'];
 /** 表结构：给 list_columns 用 */
 export const COLUMNS: Column[] = [
   { name: 'stat_date', type: 'DATE', comment: '统计日期' }, { name: 'order_id', type: 'VARCHAR(32)', comment: '订单编号' },
@@ -43,7 +45,17 @@ export const WECOM_COLUMNS: Column[] = [
   { name: 'gmv', type: 'DECIMAL(18,2)', comment: '成交金额（含税，与订单表 amount 一致）' },
   { name: 'wecom_gmv', type: 'DECIMAL(18,2)', comment: '企微好友的成交金额' }
 ];
-const TABLES: Record<string, Column[]> = { [TABLE]: COLUMNS, [WECOM_TABLE]: WECOM_COLUMNS };
+/** 客群表：成交客户是当日去重，跨天相加为人次 */
+export const CUSTOMER_COLUMNS: Column[] = [
+  ...COLUMNS.filter(c => ['stat_date', 'area', 'province', 'city', 'level', 'channel'].includes(c.name)),
+  { name: 'age_band', type: 'VARCHAR(8)', comment: '年龄段' }, { name: 'gender', type: 'VARCHAR(4)', comment: '性别' },
+  { name: 'segment', type: 'VARCHAR(8)', comment: '客户分层（RFM：高价值 / 潜力 / 一般 / 待唤醒）' },
+  { name: 'customers', type: 'BIGINT', comment: '成交客户数（当日去重）' },
+  { name: 'new_customers', type: 'BIGINT', comment: '新客数：首次成交的客户' },
+  { name: 'orders', type: 'BIGINT', comment: '订单数' },
+  { name: 'gmv', type: 'DECIMAL(18,2)', comment: '成交金额（含税，与订单表 amount 一致）' }
+];
+const TABLES: Record<string, Column[]> = { [TABLE]: COLUMNS, [WECOM_TABLE]: WECOM_COLUMNS, [CUSTOMER_TABLE]: CUSTOMER_COLUMNS };
 
 export interface MockOptions {
   /** 数据从哪天开始，默认 2023-12-01 */
@@ -58,7 +70,7 @@ type Lookup = (id: string) => Dataset | Promise<Dataset>;
 /** datasets：一个数据集，或按 id 查数据集定义的函数（服务端从配置库查） */
 export function createMockSource(datasets: Dataset | Lookup, o: MockOptions = {}): DataSource {
   const lookup: Lookup = typeof datasets === 'function' ? datasets : id => (id === datasets.id ? datasets : Promise.reject(new Error(`没有数据集 ${id}`)));
-  const dict: Record<string, string[]> = { area: AREAS, province: [], city: [], type: TYPES, sub: TYPES.flatMap(t => PROD[t]), level: LEVELS, channel: CHANNELS, day: [], week: [], month: [] };
+  const dict: Record<string, string[]> = { area: AREAS, province: [], city: [], type: TYPES, sub: TYPES.flatMap(t => PROD[t]), level: LEVELS, channel: CHANNELS, age_band: AGES, gender: GENDERS, segment: SEGMENTS, day: [], week: [], month: [] };
   const cityProv: number[] = [], cityArea: number[] = [];
   AREAS.forEach((a, ai) => Object.entries(GEO[a]).forEach(([p, cs]) => {
     const pi = dict.province.push(p) - 1;
@@ -120,10 +132,26 @@ export function createMockSource(datasets: Dataset | Lookup, o: MockOptions = {}
     M.wecom_gmv[i] = Math.round(v * Math.min(0.97, share * noise(1.04, 1.18)) * 100) / 100;
   }
 
+  // 客群表：同一批行，单独的随机种子。客户分层和客户等级相关；客单价按分层、年龄段、性别不同；年轻客群、线上渠道新客多
+  const r3 = rng(20250306), n3 = (a: number, b: number) => a + r3() * (b - a);
+  const pick3 = (ws: number[]) => { let r = r3(); for (let i = 0; i < ws.length; i++) if ((r -= ws[i]) < 0) return i; return ws.length - 1; };
+  const C = { age: new Uint8Array(n), gender: new Uint8Array(n), seg: new Uint8Array(n) };
+  for (const k of ['customers', 'new_customers', 'orders']) M[k] = new Float64Array(n);
+  const segW = [[0.38, 0.28, 0.24, 0.1], [0.18, 0.32, 0.36, 0.14], [0.08, 0.26, 0.42, 0.24], [0.05, 0.18, 0.42, 0.35]];
+  const segAov = [2.2, 1.25, 0.85, 0.62], ageC = [1.4, 1.05, 0.84, 0.9, 1.18], genC = [0.94, 1.08];
+  const segNew = [0.03, 0.26, 0.17, 0.02], ageN = [1.7, 1.25, 0.9, 0.72, 0.55], chN = [1.35, 0.9, 0.75, 0.65], segFreq = [1.85, 1.32, 1.1, 1.02];
+  for (let i = 0; i < n; i++) {
+    const a = (C.age[i] = pick3([0.13, 0.33, 0.28, 0.16, 0.1])), g = (C.gender[i] = pick3([0.57, 0.43])), sg = (C.seg[i] = pick3(segW[F.level[i]]));
+    const cu = Math.max(1, Math.round((M.buyers[i] * ageC[a] * genC[g] / segAov[sg]) * n3(0.9, 1.1)));
+    M.customers[i] = cu;
+    M.new_customers[i] = Math.round(cu * Math.min(0.8, segNew[sg] * ageN[a] * chN[F.channel[i]] * (1 - 0.06 * F.day[i] / 365) * n3(0.85, 1.15)));
+    M.orders[i] = Math.max(cu, Math.round(cu * segFreq[sg] * n3(1, 1.15)));
+  }
+
   /** 物理列 → 第 i 行的取值编号 */
   const get: Record<string, (i: number) => number> = {
     area: i => cityArea[F.city[i]], province: i => cityProv[F.city[i]], city: i => F.city[i], type: i => (F.sub[i] / 3) | 0, sub: i => F.sub[i],
-    level: i => F.level[i], channel: i => F.channel[i], day: i => F.day[i], week: i => dayWeek[F.day[i]], month: i => dayMonth[F.day[i]]
+    level: i => F.level[i], channel: i => F.channel[i], age_band: i => C.age[i], gender: i => C.gender[i], segment: i => C.seg[i], day: i => F.day[i], week: i => dayWeek[F.day[i]], month: i => dayMonth[F.day[i]]
   };
 
   /** 数据集字段 → 物理列，校验表名和列名 */
