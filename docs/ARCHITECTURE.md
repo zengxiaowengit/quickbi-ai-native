@@ -1,0 +1,335 @@
+# 轻看板 架构说明
+
+轻看板是一个只做展示端的 BI：看板、图表、筛选、联动、下钻、跳转、导出。数据存放在 StarRocks（SR），行列权限也由 SR 控制，轻看板本身不做数据权限判断。
+
+设计原则：
+
+1. **一切操作都是命令**。点按钮、改筛选、建目录、建看板、改提示信息、建数据集、回滚版本，最后都调用 `engine.run(命令, 参数)`。同一批命令导出成工具，浏览器里的助手和服务端的 MCP 接口都用它。人和 AI 能做的事完全一样，走同一套校验，进同一份版本历史。
+2. **配置即数据，改完即生效**。目录、看板、组件、数据集都是存在配置库（数据库）里的 JSON 文档，每次修改生成一个新版本。系统跑起来之后，人在界面上、AI 通过接口修改配置，所有打开的页面实时更新，不需要发布上线。迭代靠版本历史、发布标签和回滚兜底。
+3. **产品和接入方分开**。产品包定义接口和默认实现；数据库、取数、登录用户、模型网关由接入方提供。`examples/sales-demo` 是一个接入方。
+
+## 分层
+
+```
+                 浏览器                                              服务端（Node）
+┌──────────────────────────────────────────┐        ┌────────────────────────────────────────────┐
+│ @litebi/react  外框 · 编辑器 · 图表          │        │ @litebi/server                              │
+│ @litebi/ai     助手面板 · Claude 适配器       │  HTTP  │  createApi   /config /data /tools /mcp       │
+│ @litebi/core   Engine（命令 · 校验 · 取数）    │◀──────▶│  createRepo  配置库：文档 · 版本 · 发布 · 审计    │──▶ SQLite / MySQL
+│   createHttpStore（配置） createHttpSource（数据）│  SSE   │  createDataService  数据集白名单 → SQL → SR   │──▶ StarRocks（按用户身份）
+└──────────────────────────────────────────┘        │  createSessions  每个 AI 会话一个无界面 Engine    │
+                                                     └──────────────────▲─────────────────────────┘
+                                                                        │ MCP（Streamable HTTP）/ REST
+                                                         Claude Code、智能体、脚本
+```
+
+| 包 | 内容 | 依赖 |
+|---|---|---|
+| `@litebi/core` | 类型、`Engine`、43 条内置命令、12 种组件类型、配置校验（`checkConfig` 等）、配置文档模型、`createMemoryStore` / `createHttpStore` / `createHttpSource`、SQL 生成、请求校验、`AI_GUIDE` | 无（浏览器和 Node 通用） |
+| `@litebi/react` | `<LiteBI>` 外框、查看界面、编辑界面（目录管理、看板设置、组件编辑器、数据集、版本与发布、检查）、渲染器注册表、导出 | core、React、ECharts |
+| `@litebi/ai` | `Agent` 接口、`engineToolset`、系统提示词、`<Assistant>` 面板；`@litebi/ai/claude` 是 Claude 适配器 | core、react；Claude 适配器另依赖 `@anthropic-ai/sdk` |
+| `@litebi/server` | 配置库（SQLite / MySQL）、HTTP 接口、SSE 推送、查询服务、AI 会话、MCP 服务端 | core、Node 内置模块（`node:sqlite`、`node:http`） |
+
+## 引擎和命令
+
+- **状态**：`engine.conf` 是配置（目录、看板、数据集，纯 JSON）；`engine.meta` 是每个文档的版本号和最后修改人；`engine.state` 是查看状态（当前看板、时间、筛选、联动、下钻、页签、排序、分页、界面布局，不保存）。
+- **命令分三类**，共 43 条：
+  - `read`（12）：`get_state`、`list_dashboards`、`list_datasets`、`describe_data`、`list_columns`、`query_data`、`get_widget_data`、`check_dashboard`、`list_versions`、`get_version`、`list_deleted`、`list_releases`。
+  - `view`（12）：`open_dashboard`、`go_back`、`set_query`、`reset_query`、`link_widget`、`drill_widget`、`set_widget_view`、`refresh`、`set_favorite`，以及只对界面有意义的 `show_widget`、`export_widget`、`set_layout`（`ui: true`，服务端不导出）。
+  - `edit`（19）：目录 `create_folder` / `update_folder` / `delete_folder`；看板 `create_dashboard` / `update_dashboard` / `copy_dashboard` / `delete_dashboard`；组件 `add_widget` / `update_widget` / `copy_widget` / `move_widget` / `remove_widget`；数据集 `save_dataset` / `delete_dataset`；版本 `restore_version` / `create_release` / `restore_release`；`undo` / `redo`。
+- **`engine.run(name, args, by)`**：按 JSON Schema 校验参数 → 检查编辑权限（`canEdit`）→ 执行 → 发事件 → 写 `engine.log`（谁做的：`user` / `ai` / 自定义）。
+- **edit 命令**在配置副本上修改，用 `checkConfig` 整体校验（组件字段、目录里每个看板恰好出现一次、跳转目标存在、数据集字段没被删掉……），通过后才生效，并记一条文档级的撤销记录。
+- **出错时**抛出的 `BIError` 里带可用的取值，例如“没有维度 x。可用：area、province…”，AI 可以据此自己改正。
+- **`engine.tools({ headless })`** 返回 `{ name, description, inputSchema }[]`，可直接用于模型的函数调用或 MCP。`headless` 去掉 `ui` 命令；没有编辑权限的用户拿不到 `edit` 命令。Schema 里不放数据集相关的枚举，工具定义稳定，利于提示词缓存；字段和取值由 `describe_data` 在运行时提供。
+- 规则说明 `AI_GUIDE`（建看板的顺序、选图、布局、版本操作的注意事项）由浏览器助手的系统提示词和 MCP 的 `initialize.instructions` 共用。
+
+React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订阅引擎；`engine.requestKey(widget)` 变化时重新取数。
+
+## 配置库与版本管理
+
+### 文档
+
+配置拆成独立的文档，各自有版本号：
+
+| 文档键 | 内容 |
+|---|---|
+| `menu:main` | 目录：`[{ id, title, items: [看板 id] }]` |
+| `dashboard:<id>` | 一个看板：标题、说明、数据集、查询控件、组件 |
+| `dataset:<id>` | 一个数据集：物理表、日期列、维度、指标（语义层） |
+
+改一个看板只提交这个看板的文档，所以两个人改不同的看板互不影响。
+
+### 保存、冲突和实时同步
+
+- 引擎修改后立即在页面上生效，后台把**变了的文档**提交给配置库（`ConfigStore.commit`），每个改动带上它基于的版本号 `base`。连续的修改排队合并成一次提交。
+- 配置库逐个比对版本号（乐观锁）。有人先改了同一个文档就整体拒绝（409，带上是谁、哪个版本），引擎载入最新内容并提示“XX 刚被谁修改过，你的这次修改没有保存”。网络或服务出错时保留本地修改，15 秒后自动重试；顶栏显示“保存中 / 未保存 · 重试”，关页面前提醒。
+- 配置库在提交时**再校验一次**完整配置（422），不信任客户端。
+- 每次提交得到一个全局修订号。服务端通过 SSE（`/config/events`）推送 `{ revision, keys, by, actor, text }`；其他打开的页面收到后载入最新配置，提示“XX 修改了看板「…」”。涉及这些文档的撤销记录作废（撤销会覆盖别人的修改），其他的保留。
+
+### 历史、回收站、发布标签
+
+- **历史版本**：每个文档的每个版本都保留（谁、人还是 AI、哪条命令、说明、时间）。`list_versions` / `get_version`（看板会给出和当前内容的逐项差别）/ `restore_version`（恢复本身也是一个新版本）。
+- **回收站**：删除看板或数据集时文档内容置空、历史保留。`list_deleted` 列出，`restore_version` 不传版本号时恢复最近一个未删除的版本。
+- **发布标签**：`create_release` 记录此刻所有文档的版本号；`restore_release` 把全部配置一次性恢复到那个状态（标签之后新建的进回收站），整体是一次修改，可以撤销。大改之前打标签，改坏了整体回退。
+- **审计**：每次提交一行（修订号、时间、用户、`actor`、命令、说明、涉及的文档），`GET /config/audit` 分页查询。
+
+### 数据库表
+
+`createRepo(db)` 启动时自动建表；DBA 手工建表可以用 `schemaSql('mysql' | 'sqlite')` 导出语句。
+
+| 表 | 内容 |
+|---|---|
+| `lb_doc` | 每个文档的当前版本：`kind, id, version, body(JSON；NULL 表示已删除), user_id, user_name, actor, at` |
+| `lb_doc_version` | 每个文档的全部历史版本，外加 `text`（修改说明）和 `revision` |
+| `lb_commit` | 每次提交一行：全局修订号、用户、`actor`、命令、说明、涉及的文档——也是操作审计 |
+| `lb_release` | 发布标签：名称、说明、创建人、时间、`docs`（文档 → 版本号） |
+| `lb_pref` | 个人偏好（收藏） |
+
+提交在一个事务里完成：逐个 `SELECT` 当前版本比对 `base` → 套用改动后 `checkConfig` → `UPDATE ... WHERE version = base`（或 `INSERT`）→ 写历史 → 写提交记录。数据库访问只用到参数化的 `SELECT / INSERT / UPDATE` 和事务（`SqlDb` 接口），自带两种实现：
+
+- `openSqlite(file)`：Node 内置 `node:sqlite`，WAL 模式，单进程部署、开发、测试。
+- `mysqlDb(pool)`：传入 `mysql2/promise` 的连接池（`createPool({ ..., multipleStatements: true })`），多实例部署。多实例时每个实例只能推送自己收到的提交，需要用消息队列或轮询 `GET /health` 的 `revision` 把别的实例的提交转发给 `repo.subscribe` 的订阅方（见“已知限制”）。
+
+`ConfigStore` 是引擎和配置库之间的接口：浏览器用 `createHttpStore({ baseUrl })`，服务端会话用 `repoStore(repo, user)`，测试和离线演示用 `createMemoryStore(seed)`。三者语义一致（乐观锁、校验、历史、回收站、发布、订阅）。
+
+## 服务端（@litebi/server）
+
+```ts
+const repo = await createRepo(mysqlDb(pool));             // 或 openSqlite('/data/litebi.db')
+const data = createDataService(repo, { execute: (sql, user) => runOnStarRocksAs(user, sql) });
+const api = createApi({
+  repo, data, settings,
+  auth: req => userFromSession(req),                        // 返回 null → 401
+  authorize: (user, action) => action === 'ai' || isEditor(user)   // 'edit'：改配置；'ai'：用 AI 接口
+});
+http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req.url!.slice(4)) : serveStatic(req, res));
+```
+
+- **认证**：`auth(req)` 由接入方实现（会话 Cookie、网关注入的头、Bearer 令牌……）。**授权**只管两件事：谁能改配置（`edit`）、谁能用 AI 接口（`ai`）。数据权限由 SR 按当前用户的身份控制，不在这里。
+- **接口**（挂在 `/api` 下）：
+
+| 路由 | 用途 |
+|---|---|
+| `GET /health`、`GET /me` | 健康检查（含当前修订号）；当前用户、能否编辑、全局设置 |
+| `GET /config`、`POST /config/commit` | 配置快照；提交改动（乐观锁 409、校验 422、无权限 403） |
+| `GET /config/history`、`/config/version`、`/config/deleted`、`GET|POST /config/releases`、`/config/audit` | 历史、某个版本、回收站、发布标签、审计 |
+| `GET /config/events` | SSE 变更推送（每 25 秒心跳） |
+| `GET|PUT /prefs` | 个人偏好 |
+| `POST /data/date-range|values|query|detail|columns` | 查询服务（见下） |
+| `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-litebi-session`，同一会话保留查看状态 |
+| `POST /mcp`、`DELETE /mcp` | MCP（Streamable HTTP，JSON 响应模式） |
+
+- 请求体上限 2 MB（413），JSON 错误 400，未知路由 404，服务内部错误只返回通用说明（细节交给 `onError` 记日志）。
+
+### 查询服务
+
+前端从不发送 SQL，只发送结构化请求。`createDataService` 的处理步骤：
+
+1. 从配置库读数据集定义（随配置变更自动失效），所以界面上或由 AI 新建、修改数据集后立即可查。
+2. 用 `validateQuery` / `validateDetail` 按数据集白名单校验请求，限制行数。
+3. 用 `toSql` / `toDetailSql` 等生成 SQL。字段名只取自数据集定义，取值经过转义。
+4. 调用接入方的 `execute(sql, user, ds)`，**以当前用户的身份**在 SR 上执行，行列权限由 SR 生效。驱动把 DECIMAL / BIGINT 返回成字符串时统一转数字。
+5. 日期范围、维度取值缓存 5 分钟，缓存键包含用户。`exposeSql: false` 时不把 SQL 返回给前端。
+
+| 路径 | 请求 | 返回 |
+|---|---|---|
+| `/date-range` | `{ dataset }` | `{ from, to }`（YYYY-MM-DD） |
+| `/values` | `{ dataset, field }` | `{ values: string[] }` |
+| `/query` | `{ dataset, dims, measures, range, filters, sort?, limit? }` | `{ rows, sql? }` |
+| `/detail` | 同上 + `{ offset, limit }` | `{ rows, total, sql? }` |
+| `/columns` | `{ table }` | `{ columns: [{ name, type, comment? }] }`（`SHOW FULL COLUMNS`，需要编辑权限，建数据集用） |
+
+## 组件的显示设置和快速计算
+
+组件配置（`WidgetDef`）里有 6 个可选字段，用来调整显示、追加计算列：
+
+| 字段 | 作用 | 例子 |
+|---|---|---|
+| `style` | 只改显示，不重新取数 | `{ labels: true, legend: 'bottom', ref: { value: 'avg' } }` |
+| `calc` | 快速计算：占比 `share`、累计 `cum`、排名 `rank`、同比 `yoy`、环比 `pop` | `[{ fn: 'share', m: 'amount' }, { fn: 'yoy' }]` |
+| `filters` | 只对这个组件生效的筛选，和查询栏的筛选叠加 | `[{ field: 'channel', values: ['线上商城'] }]` |
+| `top` + `other` | 只取前 N 项，其余合并成“其他” | `top: 8, other: true` |
+| `tips` | 提示信息：鼠标悬停时额外显示的指标，和图表同一次查询取回，最多 5 个 | `['profit', 'rate']` |
+
+`style` 的属性：
+
+| 属性 | 含义 |
+|---|---|
+| `note` | 组件说明。标题旁的 ⓘ 会显示它，以及所用指标的口径（数据集里的 `desc`） |
+| `labels` | 数据标签。柱、堆积、趋势默认关；饼图、散点、热力默认开。热力格子放不下数字时自动隐藏，散点超过 30 个点时默认不显示名称，明确设置了 `labels` 时以设置为准 |
+| `legend` | 图例位置：`top`（默认）、`bottom`、`none` |
+| `smooth` | 折线平滑 |
+| `spread` | 排行榜、目标完成率的条目铺满组件高度（均匀分布）；默认从顶部依次排列，条目少时下面留白 |
+| `scroll` | 柱图、堆积柱图、热力图的类别放不下时出现滚动条（默认开启）；`false` 时全部挤在一屏，重叠的标签自动隐藏 |
+| `ref` | 辅助线：固定值或 `'avg'`（平均值，不含“其他”），可加 `label` |
+| `colors` | 固定颜色：维度值 → 色板第几档（1–8）。筛选或排序变化时颜色不跟着变 |
+| `formats` | 数值格式：指标 → `{ decimals: 0–4, scale: 'auto' \| 'none' \| '万' \| '亿' }` |
+| `rules` | 条件格式：`[{ m, op: '>' \| '>=' \| '<' \| '<=', value, tone: 'good' \| 'warn' \| 'bad' }]`。`m` 可以是计算列，例如 `amount:yoy` |
+
+每种组件类型在定义里声明自己支持哪些（`styles`、`calc`、`top`、`tips`），`describe_data` 会把这些列给 AI。不支持的配置由 `checkWidget` 拒绝，并说明可用的值，例如“（cross）不支持样式 legend，支持：note、formats、rules”。
+
+| 组件 | 样式 | 快速计算 | top | tips |
+|---|---|---|---|---|
+| 指标卡 | rules | — | — | — |
+| 趋势 | labels、legend、smooth、ref | cum | — | — |
+| 面积 | legend、smooth、colors | — | — | — |
+| 柱状 | labels、legend、ref、colors、scroll | 全部 5 种 | 支持 | 支持 |
+| 堆积 | labels、legend、colors、scroll | — | — | 支持（按类别汇总） |
+| 饼图 | labels、colors | yoy、pop | — | 支持 |
+| 排行、目标完成率 | spread | 排行：share、cum、yoy、pop | 排行支持 | — |
+| 散点 | labels | — | — | 支持 |
+| 热力 | labels、scroll | — | — | 支持 |
+| 交叉表 | rules | 全部 5 种 | — | — |
+| 明细 | rules | — | — | — |
+
+所有组件都支持 `note`、`formats` 和 `filters`。
+
+计算方式：
+
+- 快速计算在前端完成，SQL 里仍然只有 GROUP BY。占比的分母是同样条件下的合计，也由 SR 按当前用户的权限算出，所以用户看到的占比只基于他能看到的数据。
+- `share` = 本行 ÷ 合计；`cum` 按当前排序逐行累加；`rank` 按数值从大到小。占比和累计跳过比率指标，因为比率不能相加。
+- `yoy` 对比去年同期，`pop` 对比紧挨着的上一段等长时间。为此多查一次对比期。对比期早于数据起始日期时显示“--”。比率指标的同比、环比显示百分点差（pp），而不是变化率。
+- 交叉表按列头分别计算，例如每个产品类型下各自一列“订单金额占比”。趋势只支持 `cum`，显示本期累计、去年同期累计和累计同比。
+- 组件设置了系列（`series`）时不做快速计算。
+- “其他” = 合计 − 前 N 项之和。比率指标用分子、分母重算。“其他”不能点击联动，也不参与排名。
+- 计算列的键是 `指标:函数`（交叉表里是 `列头|指标:函数`），条件格式和 `formats` 都按这个名字引用。
+
+显示相关的实现：
+
+- `engine.formatter(w)` 返回这个组件的格式化函数，图表、表格、提示框和“查看数据”都用它。导出 CSV 保留原始数值，方便再计算。`engine.rule(w, ref, v)` 返回命中的条件格式。
+- 条件格式用独立的状态色 `--good` / `--warn` / `--bad`，不占用图表色板。每种状态都配了符号（✓ ! ✕），色弱用户和打印时也能区分。浅色、深色主题各有一组取值，单元格底色上的对比度都在 5:1 以上。
+- 组件修改的合并规则（`patchWidget`，`update_widget`、组件编辑器、显示设置共用一套）：只改传入的属性，没传的不变，`null` 删除；`style` 按设置项合并，只传要改的那几项，某项为 `null` 表示去掉这项设置，`colors`、`formats` 再按维度取值 / 指标合并；辅助线、条件格式、单个指标的格式和所有数组（维度、指标、快速计算、筛选、提示信息）整体替换，不会留下旧的子字段，也不会按位置错拼。`update_widget` 返回 `updated`：修改后这些属性的完整值，AI 能马上核对结果。组件编辑器用 `widgetPatch(原定义, 新定义)` 只交出改动。
+- `requestKey` 不包含 `style`，所以只改样式不会重新取数。`update_widget` 只改标题、尺寸、样式时，保留组件当前的下钻、页签和排序。
+- 提示信息列在 `WidgetData.cols` 里带 `tip: true`：图表的悬停提示、“查看数据”和导出 CSV 会显示它们，图形本身不画。比率指标的分子分母会一起查，堆积图按类别汇总后重算。
+- 界面入口：编辑模式下组件的 ✎ 打开组件编辑器（数据 / 样式 / 交互 / JSON 四页，右侧实时预览）；⋮ 菜单 →“显示设置”快速切换常用样式。两种方式和 AI 一样调用 `update_widget`，都可以撤销。
+- 和尺寸有关的配置放在图表配置的 `fit(box)` 里：按图表实际宽高计算滚动条、标签宽度、热力图格子大小，改变大小时只合并这部分，不重放动画。`chartOption(spec, colors, box)` 得到和页面上一样的完整配置，测试和导出用它。
+
+### 边界情况的默认表现
+
+数据少、数据多、数值特殊时，各组件的默认表现如下。原则：不让少量数据撑满组件，不让多的数据挤成一团，画不出来时说明原因而不是留一块空白。
+
+| 情况 | 默认表现 |
+|---|---|
+| 区间内没有数据 | 组件显示“当前条件下没有数据”；`check_dashboard` 对每个组件提示没有数据（趋势图的时间轴是补齐的、指标卡没有数据时值为空，按 `hasData` 判断而不是看行数） |
+| 热力图只有一格或很少几格 | 格子高最多 40px、宽最多 120px，从左上角排起；数值直接标在格子里；只有一个值时不显示色阶 |
+| 热力图有正有负 | 双向色阶（负 `--hn` → 0 `--hz` 中性灰 → 正 `--h2`），两端对称，0 在正中间 |
+| 热力图行或列很多 | 每行至少 18px、每列至少 28px，放不下时出现滚动条；色阶紧跟在格子下方 |
+| 柱图类别很多 | 竖向每个类别至少 24px（多指标时更宽）、横向至少 20px，放不下时出现只能拖动的滚动条；滚动时数值轴保持全部数据的刻度 |
+| 类别名很长 | 竖向柱的名称放不下时倾斜 40°；横向柱的名称最多占宽度的 30%；热力图、排行榜、目标完成率、环图标签同样限宽。放不下时从中间省略，保留开头和结尾（“华东…第12营业部”），悬停看完整名称 |
+| 负数 | 柱子圆角和数据标签朝外（朝下 / 朝左）；排行榜、交叉表的负数标红，交叉表数据条换色；堆积柱图的占比按绝对值之和算，不超过 ±100% |
+| 环图有 0 或负数 | 只画正数，底部注明“另有 N 项为 0 或负数，没有画出”；全部不是正数时显示说明，建议换成柱图 |
+| 环图只有一项 | 不画外侧标签（必然是 100%），名称写在中间 |
+| 数值全是 0 | 柱图、堆积柱图在绘图区中间注明“都是 0”；热力图不显示色阶 |
+| 时间上有缺口 | 趋势图、面积图的时间轴按区间补齐（`periods`），没有数据的日 / 周 / 月留空（断开），不跳过也不当成 0；前后都没有数据的孤立点画成实心大圆点 |
+| 只有一个时间点 | 点居中显示并画圆点；有数据的点不超过 12 个时都画圆点 |
+| 没有去年同期 | 趋势图不画同期线和它的图例；同比显示“--”；目标完成率不设目标，说明“没有去年同期数据”。去年同期为 0 或负数时同样不设目标，不会出现“负数达成” |
+| 散点图点太少或数值都一样 | 少于 3 个点，或某个指标全部相同时，不分象限、不画平均线；绘图区位置固定，象限名称放在四个角里 |
+| 比率指标的分母为 0 | 值为空，显示“--”；散点图没有可画的点时说明原因 |
+| 数值很大或很小 | ≥ 1 万亿写成“1.2万亿”；很小的非零值保留两位有效数字（0.0003），不显示成 0；坐标轴刻度最多 2 位小数，间隔小时不重复；格子里用紧凑写法（3229万、56.1%） |
+| 系列很多 | 图例超出一行时分页；系列维度必须声明固定取值且最多 8 个，所以颜色不会重复 |
+| 排行榜、目标完成率条目多 | 列表在组件内滚动，目标完成率的汇总行不跟着滚 |
+
+测试：`packages/react/test/scenarios.ts` 定义了 10 个数据场景（正常、没有数据、只有一条、数值全部相同、有正有负、全部为 0、类别很多名称很长、极大极小、时间有缺口、没有去年同期）和一个按明细现算的内存数据源，每个场景一套看板，放了全部 12 种组件（柱图另有多指标、横向，堆积柱图另有占比）。`edge.test.ts` 把每个场景的每个组件都真正画出来——图表用 ECharts 服务端 SVG 渲染，按卡片、很小的组件、放大弹窗三种尺寸各画一次，HTML 组件用 `react-dom/server` 渲染——检查没有报错、没有 NaN / Infinity / undefined、ECharts 没有告警，再逐项检查上表里的默认表现。同一份场景可以在浏览器里看：`pnpm dev` 后打开 http://localhost:5181/test/gallery.html，左侧切换场景，`?theme=dark` 看深色。
+
+### StarRocks 注意事项
+
+以下问题会让权限失效，接入时必须避开。
+
+- **不要用服务端预编译（PREPARE / EXECUTE）**。[#78176](https://github.com/StarRocks/starrocks/issues/78176)：通过 PREPARE / EXECUTE 执行的语句不会应用 Ranger 的行过滤和列脱敏。所以 `toSql` 直接生成转义后的字面量。JDBC 不要开 `useServerPrepStmts`。
+- **不要用 PIVOT 语法**。[#78174](https://github.com/StarRocks/starrocks/issues/78174)：PIVOT 里的表同样不会应用行过滤和脱敏。交叉表由前端拼列，SQL 里只有 GROUP BY。修复 PR [#86846](https://github.com/StarRocks/starrocks/pull/86846) 合并前，不要改成用 PIVOT。
+- **连接池不要用 `COM_CHANGE_USER` 切换用户**。[#81876](https://github.com/StarRocks/starrocks/issues/81876)：切换失败时服务端仍返回 OK，连接里还是上一个用户。可以按用户分连接池，或者用服务账号连接后执行 `EXECUTE AS <用户> WITH NO REVERT`（需要 IMPERSONATE 权限）。`WITH NO REVERT` 之后该连接不能切回原账号，用完要关闭，不能放回连接池。
+- **缓存键要包含用户**。查询服务如果有结果缓存，缓存键必须包含 SR 用户。否则一个人的查询结果会被另一个人看到。
+
+## AI 接入
+
+### 外部智能体：MCP
+
+系统跑起来之后，任何支持 MCP 的客户端都可以直接连上来查数、建看板、调试、回滚，改完立即对所有人生效：
+
+```bash
+claude mcp add --transport http litebi http://<部署地址>/api/mcp --header "Authorization: Bearer <令牌>"
+```
+
+- 实现了 `initialize`（返回 `AI_GUIDE` 作为 `instructions`，并分配 `Mcp-Session-Id`）、`tools/list`、`tools/call`、`ping`。支持协议版本 2025-11-25、2025-06-18、2025-03-26。
+- 工具就是引擎命令（去掉 `ui` 命令；没有编辑权限的用户只拿到查看类工具）。每个工具带提示：`readOnlyHint`（read 类）、`destructiveHint`（删除、回到发布标签）、`idempotentHint`。
+- 每个 MCP 会话在服务端有一个无界面引擎（`createSessions`）：有自己的当前看板和条件，配置直接读写配置库。同一会话的调用排队执行；修改类调用等到写进配置库才返回，保存冲突作为错误返回给 AI（“XX 刚被谁修改过”），它重新读取后再改。会话空闲 30 分钟回收。
+- 浏览器发起的请求校验 `Origin`（默认只允许同源，`allowedOrigins` 可配置），防 DNS 重绑定。
+- 典型流程（`AI_GUIDE` 里写明了）：`list_datasets` → `describe_data` → `list_dashboards` / `create_folder` → `create_dashboard` → `add_widget` / `update_widget` → `check_dashboard`（逐个运行组件，报告出错、没数据、类别太多、布局留空）→ 按提醒修正。大改前 `create_release`。
+
+脚本和不支持 MCP 的智能体可以用 REST：`POST /api/tools/query_data`，请求体就是命令参数，返回 `{ result }`。
+
+### 页面里的助手
+
+- `@litebi/ai` 的 `<Assistant agent={...}>` 放在 `<LiteBI assistant={...}>` 里。面板列出每一步工具调用；如果这一轮改了配置，会提供“撤销这一轮的修改”。用户之后又手动改过时，这个按钮会消失，免得把用户的修改一起撤掉。
+- **看板和 AI 联动**：`useUI().ask(问题)` 把问题交给助手（打开面板并发送），组件菜单的“AI 解读”和联动标签旁的“让 AI 分析”都用它；AI 反过来通过 `set_query`、`link_widget`、`drill_widget` 等命令改看板。`suggestions` 可以传函数，按当前看板生成示例问题。
+- **跟着看别人（或 AI）改**：配置库推送的修改载入后，提示里写明是谁（AI 代谁改的写作“AI（某人）”），改的是别的看板时提供“打开”；当前看板上新增或改动的组件滚动到可见并闪一下。
+- 系统提示词 = `AI_GUIDE` + 面板里的回答方式；每一轮的用户消息附上当前界面状态（`<current_view>`）。系统提示词和工具列表保持不变，可以命中提示词缓存。
+- **Claude 适配器**（`@litebi/ai/claude` 的 `createClaudeAgent`）：
+  - 默认模型 `claude-opus-5-5`，`effort: 'medium'`，开启自适应思考。
+  - 使用流式输出，工具参数边生成边传输（`eager_input_streaming`），由 `engine.run` 校验参数。
+  - 工具按顺序逐个执行，结果放在同一条消息里返回。
+  - 历史记录只追加不修改。拒答、截断或出错时退回到这一轮开始前。
+  - **默认开启服务端自动换模型**：`betas: ['server-side-fallback-2026-07-01']` + `fallbacks: 'default'`。如果网关不支持 beta 参数，传 `fallbacks: false` 关闭。
+- **浏览器里不放 API Key**。`baseURL` 指向公司的模型网关，由网关校验登录态，再注入 Key 转发给 Anthropic。
+- SDK 约 95 KB（gzip），只在配置了模型时才动态加载。
+
+## 编辑界面
+
+有编辑权限的用户点顶栏“编辑”进入编辑模式（`set_layout { edit: true }`）。所有保存动作都是上面的命令，和 AI 走同一套校验，进同一份历史。
+
+| 入口 | 能做什么 | 命令 |
+|---|---|---|
+| 目录：“+ 看板”“+ 目录”、目录和看板的 ⋮ | 新建、重命名、上移下移、移到其他目录、复制、删除 | `create_folder`、`update_folder`、`delete_folder`、`create_dashboard`、`update_dashboard`、`copy_dashboard`、`delete_dashboard` |
+| 看板标题栏：添加组件、看板设置、数据集、检查、历史 | 组件编辑器；标题 / 说明 / 目录 / 数据集 / 查询控件；逐个运行组件找问题；版本 | `add_widget`、`update_dashboard`、`check_dashboard`、`list_versions` |
+| 组件 ✎ 和 ⋮ | 组件编辑器（数据 / 样式 / 交互 / JSON，右侧按当前条件实时预览）、显示设置、复制、前移后移、移除 | `update_widget`、`copy_widget`、`move_widget`、`remove_widget` |
+| 目录底部“配置 · 数据集”；看板标题栏“数据集 · 名称”；看板设置和组件编辑器里的“修改数据集”链接（叠一层打开，原表单不丢） | 选 SR 表 → 读字段 → 标出维度、指标、日期列、比率指标 → 保存；或直接编辑 JSON | `list_columns`、`save_dataset`、`delete_dataset` |
+| 目录底部“配置 · 版本与发布” | 历史版本（和当前对比、恢复）、回收站、发布标签 | `list_versions`、`get_version`、`restore_version`、`list_deleted`、`create_release`、`restore_release` |
+
+组件编辑器的预览用草稿定义直接取数（`engine.widgetData(draft)`），不写配置；草稿每次变化都用 `checkWidget` 校验，错误直接显示在底部。没有看板时页面显示空状态，引导新建数据集或看板。
+
+## 扩展点
+
+| 扩展什么 | 怎么做 |
+|---|---|
+| 数据库 | 实现 `SqlDb`（参数化 `all` / `run`、`tx`、`exec`、`close`），或直接用 `openSqlite` / `mysqlDb` |
+| 取数 | `createDataService(repo, { execute })` 接 SR；前端用 `createHttpSource`。也可以自己实现 `DataSource` |
+| 认证、授权 | `createApi({ auth, authorize })` |
+| 组件类型 | `createEngine({ widgetTypes })` 定义取数和校验，`registerRenderer` 定义渲染；服务端 `createRepo(db, { types })`、`createApi({ widgetTypes })` 传同一份，校验才一致 |
+| 命令 | `createEngine({ commands })` / `createApi({ commands })`，会自动出现在工具列表和 MCP 里 |
+| 模型 | 实现 `Agent`（`send` / `reset` / `label`）。工具执行统一用 `engineToolset(engine).run` |
+| 导出 | `<LiteBI download={...}>` 自定义下载方式 |
+| 外观 | 覆盖 `.lb` 上的 CSS 变量（`--pri`、色板 `--s1..--s8`、状态色 `--good` / `--warn` / `--bad` 等），深色模式有一组独立的取值 |
+
+### 数据集约定
+
+- 一个看板绑定一个数据集（`dashboard.dataset`）。时间维度 `day` / `week` / `month` 由 `dateField` 自动生成，不需要在数据集里声明。
+- 维度用作系列（`series`）或交叉表列（`cols`）时，必须声明固定取值 `values`，最多 8 个。分类色只有 8 档，超过 8 个就分辨不清。
+- 指标支持 `sum` / `count`，以及比率 `ratio: [分子, 分母]`。比率先分别汇总再相除，所以小计和总计都正确。
+- 字段 key 是语义名，`column` 指向物理列（不填表示同名）。修改数据集时会检查所有用到它的看板，被组件用到的字段不能删。
+
+## 部署
+
+一个 Node 进程同时提供页面和接口（示例见 `examples/sales-demo/server/main.ts`）：
+
+```bash
+pnpm build                                        # 页面 → dist/，服务端 → dist-server/main.js
+PORT=8080 LITEBI_DB=/data/litebi.db node examples/sales-demo/dist-server/main.js
+```
+
+- `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块（接 MySQL 时另装 `mysql2`）。页面默认取它旁边的 `dist/`，可以用 `LITEBI_STATIC` 指定；`LITEBI_FRAME` 控制 `X-Frame-Options`（默认 `SAMEORIGIN`，要嵌进别的系统时改掉）。
+- 静态资源：`/assets/*` 长缓存（文件名带哈希），其余 `no-cache`，单页应用回退到 `index.html`，防目录穿越，带 `nosniff`、`Referrer-Policy`、`X-Frame-Options`。
+- 收到 SIGTERM / SIGINT 时停止接收请求、关闭会话和数据库后退出。
+- 首次启动库是空的时候写入初始配置（`repo.seed`），之后的修改都在库里。生产环境通常不需要出厂看板：由管理员、业务人员或 AI 在界面 / 接口上创建。
+- Node 24 的 `node:sqlite` 会打印一条 ExperimentalWarning，不影响使用；多实例部署用 MySQL。
+
+## 已知限制和后续工作
+
+- 多实例部署时，SSE 推送只覆盖本实例收到的提交，需要接消息队列（或轮询修订号）把其他实例的提交转给 `repo.subscribe`。
+- 没有审批流：编辑权限内的修改立即生效，依靠版本历史、发布标签和回滚兜底。需要“改完先审核再生效”时，可以在 `authorize` 之外加草稿空间（另一组文档键）。
+- 只支持可加总的聚合（sum / count / 比率）。去重计数、中位数等需要服务端单独实现，计算总计时不能简单相加。
+- ECharts 打包后约 214 KB（gzip），已经单独成块，可以按图表类型进一步拆分。
+- 交叉表和明细表没有做虚拟滚动，大数据量依赖服务端分页。
+- 还没有计算字段（在数据集之外新建指标）、维度分组（把几个取值合成一组）和季度 / 年粒度。
+- 快速计算没有覆盖面积、堆积、指标卡和明细；趋势只支持累计。
+- 文字宽度按字号估算（中文一个字号宽，其他字符 0.6 倍，再留 6% 余量），没有用浏览器实测，特殊字体下截断位置可能略有偏差。
+- 组件编辑器里固定颜色、条件格式、页签只能在 JSON 页编辑。

@@ -1,0 +1,82 @@
+// 与模型无关的部分：把引擎命令变成工具、系统提示词、每轮附带的界面状态，以及 Agent 接口。
+// 接入任何模型，只要实现 Agent 接口；工具执行一律走 engine.run(..., 'ai')，和界面操作同一条路径、同一份日志。
+import { AI_GUIDE, type CommandKind, type Engine, type Tool } from '@litebi/core';
+
+export interface AgentStep {
+  name: string;
+  /** 一句话描述，例如“设置查询条件：区域=华东” */
+  text: string;
+  kind: CommandKind | 'unknown';
+  ok: boolean;
+  error?: string;
+}
+
+export interface SendOptions {
+  /** 模型输出的文字增量 */
+  onText?(delta: string): void;
+  /** 每执行完一个工具调用 */
+  onStep?(step: AgentStep): void;
+  signal?: AbortSignal;
+}
+
+export interface Agent {
+  /** 显示在助手面板上的模型名称 */
+  readonly label: string;
+  /** 发送一条用户消息，执行完所有工具调用后返回最终回答 */
+  send(text: string, o?: SendOptions): Promise<string>;
+  /** 清空对话 */
+  reset(): void;
+}
+
+const MAX_RESULT = 30_000;
+
+/** 引擎命令 → 工具定义 + 执行函数 */
+export function engineToolset(engine: Engine) {
+  return {
+    tools: (): Tool[] => engine.tools(),
+    async run(name: string, input: unknown): Promise<{ content: string; isError: boolean; step: AgentStep }> {
+      const kind = Object.hasOwn(engine.commands, name) ? engine.commands[name].kind : 'unknown';
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        const error = '工具参数不是 JSON 对象，请重新生成完整参数';
+        return { content: error, isError: true, step: { name, text: name, kind, ok: false, error } };
+      }
+      const args = input as Record<string, unknown>, text = engine.describe(name, args);
+      try {
+        const r = await engine.run(name, args, 'ai');
+        let content = JSON.stringify(r ?? { ok: true });
+        if (content.length > MAX_RESULT) content = content.slice(0, MAX_RESULT) + '…（结果过长已截断，请缩小查询范围）';
+        return { content, isError: false, step: { name, text, kind, ok: true } };
+      } catch (e) {
+        const error = (e as Error).message;
+        return { content: error, isError: true, step: { name, text, kind, ok: false, error } };
+      }
+    }
+  };
+}
+
+/** 系统提示词：通用工作规则（和 MCP 服务端给外部智能体的说明是同一份）+ 面板里的回答方式。不含随时间变化的内容，便于缓存 */
+export const SYSTEM_PROMPT = `${AI_GUIDE}
+
+你在用户正在看的页面里工作：用户能看到你的每一步操作，你做的配置修改都可以撤销（顶栏的撤销按钮）。
+
+回答
+- 用中文，简洁，先给结论再给关键数字；金额用“万”“亿”。
+- 面板只显示纯文本：不要用 Markdown 标题、表格和加粗；需要列举时每行一项，用“·”开头。
+- 操作完成后用一两句话说明结果。界面已经列出了每一步工具调用，不要逐条复述。`;
+
+/** 每轮附带的当前界面状态（用户可能在两轮之间手动改过） */
+export function turnContext(engine: Engine): string {
+  const s = engine.state, d = engine.hasBoard() ? engine.board() : null;
+  const ctx = {
+    user: engine.user.name,
+    canEdit: engine.canEdit,
+    dashboard: d ? { id: s.dash, title: d.title, dataset: d.dataset } : null,
+    range: s.range,
+    filters: s.filters,
+    link: s.link && { widget: s.link.widget, field: s.link.field, value: s.link.value },
+    widgets: d?.widgets.map(w => `${w.id}:${w.type}:${w.title}`) ?? [],
+    datasets: Object.values(engine.conf.datasets).map(x => `${x.id}:${x.title}`),
+    dashboards: engine.conf.menu.flatMap(g => g.items.map(id => `${id}:${engine.conf.dashboards[id]?.title}（${g.title}）`))
+  };
+  return `<current_view>\n${JSON.stringify(ctx)}\n</current_view>`;
+}

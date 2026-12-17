@@ -1,0 +1,19 @@
+{
+  "name": "@litebi/ai",
+  "version": "0.1.0",
+  "description": "轻看板 AI：把命令导出成工具，跑模型调用循环，提供助手面板；模型通过适配器接入",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./claude": "./src/claude.ts",
+    "./styles.css": "./src/styles.css"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@litebi/core": "workspace:*",
+    "@litebi/react": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  }
+}

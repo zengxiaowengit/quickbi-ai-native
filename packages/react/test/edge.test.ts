@@ -1,0 +1,343 @@
+// 边界场景测试：10 个数据场景 × 15 个组件（12 种类型），每个组合都真正画出来——
+// 图表用 ECharts 的服务端 SVG 渲染（三种尺寸），HTML 组件用 react-dom/server 渲染，
+// 检查不报错、没有 NaN / Infinity / undefined、ECharts 没有告警；再逐个检查各图表在边界上的默认表现。
+import { describe, expect, test, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
+import { hasData, num, periods, type Engine, type WidgetData, type WidgetDef } from '@litebi/core';
+import { charts, clip, type Box, type ChartSpec } from '../src/widgets/charts';
+import { chartOption, renderers } from '../src/widgets/registry';
+import { UIContext, type UI } from '../src/context';
+import { bootScenario, LIGHT, SCENARIOS, WIDGETS } from './scenarios';
+
+echarts.use([SVGRenderer]);
+
+/** 卡片里（6 栅格）、很小的组件、放大弹窗里 */
+const SIZES: Box[] = [{ width: 560, height: 300 }, { width: 240, height: 170 }, { width: 1180, height: 560 }];
+const BAD = /NaN|Infinity|undefined/;
+
+const engines = new Map<string, Promise<Engine>>();
+const engine = (id: string) => { let p = engines.get(id); if (!p) engines.set(id, p = bootScenario(id)); return p; };
+async function load(id: string, wid: string, patch: Partial<WidgetDef> = {}) {
+  const e = await engine(id), w = { ...e.widget(wid), ...patch }, x = e.eff(w), d = await e.widgetData(w);
+  return { e, w: x, d, f: e.formatter(x) };
+}
+async function spec(id: string, wid: string, patch: Partial<WidgetDef> = {}): Promise<ChartSpec & { d: WidgetData }> {
+  const { e, w, d, f } = await load(id, wid, patch);
+  return { ...charts[w.type]({ e, w, d, sel: null, C: LIGHT, f }), d };
+}
+const fit = (s: ChartSpec, width = 560, height = 300) => s.fit!({ width, height });
+
+/** 用 ECharts 服务端渲染画成 SVG，收集期间的告警 */
+function draw(option: Record<string, any>, { width, height }: Box) {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {}), err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const c = echarts.init(null as unknown as HTMLElement, undefined, { renderer: 'svg', ssr: true, width, height });
+  try {
+    c.setOption(option);
+    return { svg: c.renderToSVGString(), warnings: [...warn.mock.calls, ...err.mock.calls].map(a => a.join(' ')) };
+  } finally { c.dispose(); warn.mockRestore(); err.mockRestore(); }
+}
+const ui: UI = { act: async () => undefined, toast() {}, menu() {}, panel() {}, confirm: async () => true, root: null, colors: LIGHT };
+async function html(id: string, wid: string, patch: Partial<WidgetDef> = {}) {
+  const { e, w, d, f } = await load(id, wid, patch);
+  const C = renderers[w.type].component;
+  return renderToStaticMarkup(createElement(UIContext.Provider, { value: ui }, createElement(C, { e, w, d, sel: null, clickable: false, pick() {}, C: LIGHT, f })));
+}
+
+describe.each(SCENARIOS)('$title：每个组件都能正常画出来', s => {
+  test.each(WIDGETS.map(w => [w.title, w.id]))('%s', async (_t, wid) => {
+    const { e, w, d, f } = await load(s.id, wid);
+    expect(d.error).toBeUndefined();
+    if (!d.rows.length) return; // 外框显示“当前条件下没有数据”
+    const r = renderers[w.type];
+    if (r.kind !== 'chart') {
+      const out = await html(s.id, wid);
+      expect(out.length).toBeGreaterThan(0);
+      expect(out).not.toMatch(BAD);
+      return;
+    }
+    const sp = charts[w.type]({ e, w, d, sel: null, C: LIGHT, f });
+    if (sp.empty) { expect(sp.empty.length).toBeGreaterThan(4); return; }
+    for (const box of SIZES) {
+      const { svg, warnings } = draw(chartOption(sp, LIGHT, box), box);
+      expect(warnings).toEqual([]);
+      expect(svg).toMatch(/^<svg/);
+      expect(svg).not.toMatch(BAD);
+    }
+  });
+});
+
+describe('热力图', () => {
+  test('只有一个格子：格子不撑满组件（高 ≤ 40、宽 ≤ 120），数值直接标在格子里，不显示只有一个值的色阶', async () => {
+    const s = await spec('single', 'heat');
+    for (const [w, h] of [[560, 300], [1180, 560]]) {
+      const x = fit(s, w, h);
+      expect(x.grid.height).toBeLessThanOrEqual(40);
+      expect(x.grid.width).toBeLessThanOrEqual(120);
+      expect(x.grid.top).toBe(8);
+      expect(x.series[0].label.show).toBe(true);
+    }
+    expect(s.option.visualMap.show).toBe(false);
+    expect(s.option.series[0].data).toHaveLength(1);
+  });
+
+  test('正常数据：7 行 × 12 月放得下，不出滚动条；色阶紧跟在格子下方', async () => {
+    const s = await spec('normal', 'heat'), x = fit(s, 560, 320);
+    expect(x.dataZoom).toEqual([]);
+    expect(x.grid.height).toBeLessThanOrEqual(7 * 40);
+    expect(x.visualMap.top).toBeGreaterThan(x.grid.top + x.grid.height);
+    expect(x.visualMap.top).toBeLessThan(320 - 20);
+    expect(s.option.visualMap.show).toBe(true);
+    expect(s.option.visualMap.inRange.color).toEqual(LIGHT.heat);
+  });
+
+  test('数值全部相同：不显示色阶；全是 0 时也一样', async () => {
+    expect((await spec('flat', 'heat')).option.visualMap.show).toBe(false);
+    expect((await spec('zeros', 'heat')).option.visualMap.show).toBe(false);
+  });
+
+  test('有正有负：双向色阶，0 在正中间（中性灰）', async () => {
+    const v = (await spec('negative', 'heat')).option.visualMap;
+    expect(v.inRange.color).toEqual(LIGHT.div);
+    expect(v.min).toBe(-v.max);
+  });
+
+  test('40 行放不下：出现竖向滚动条，每行至少 18px；style.scroll=false 时挤在一屏', async () => {
+    const x = fit(await spec('many', 'heat'));
+    expect(x.dataZoom).toHaveLength(1);
+    expect(x.dataZoom[0].yAxisIndex).toBe(0);
+    expect(x.dataZoom[0].endValue + 1).toBeLessThan(40);
+    expect(x.grid.height / (x.dataZoom[0].endValue + 1)).toBeGreaterThanOrEqual(18);
+    expect(x.yAxis.axisLabel.formatter('华东大区·上海浦东新区第12营业部')).toMatch(/….*12营业部$/);
+    const y = fit(await spec('many', 'heat', { style: { scroll: false } }));
+    expect(y.dataZoom).toEqual([]);
+    expect(y.grid.top + y.grid.height).toBeLessThanOrEqual(300);
+  });
+
+  test('格子放不下数字时自动隐藏数据标签；style.labels=false 时始终不显示', async () => {
+    expect(fit(await spec('normal', 'heat'), 300, 300).series[0].label.show).toBe(false);
+    expect(fit(await spec('normal', 'heat'), 1180, 560).series[0].label.show).toBe(true);
+    expect(fit(await spec('single', 'heat', { style: { labels: false } })).series[0].label.show).toBe(false);
+  });
+});
+
+describe('趋势图和面积图', () => {
+  test('时间轴按区间补齐：只有 12 月有数据时也显示 1–12 月，孤立的点画圆点；没有去年同期时不画那条线', async () => {
+    const s = await spec('single', 'trend');
+    expect(s.d.rows.map(r => r.month)).toEqual(periods({ from: '2026-01-01', to: '2026-12-15' }, 'month'));
+    expect(s.d.rows.filter(r => r.cur != null)).toHaveLength(1);
+    expect(s.option.series).toHaveLength(1);
+    expect(s.option.series[0].showSymbol).toBe(true);
+    expect(s.option.legend.data).toEqual(['本期']);
+  });
+
+  test('有缺口：缺的月份为空（断开），不跳过也不当成 0', async () => {
+    const s = await spec('sparse', 'trend'), now = s.option.series[0].data as (number | null)[];
+    expect(now).toHaveLength(12);
+    expect([3, 4, 6, 7, 11].map(m => now[m - 1])).toEqual([null, null, null, null, null]);
+    expect(now.filter(v => v != null)).toHaveLength(7);
+    expect(s.option.series[0].showSymbol).toBe(true);
+    const a = await spec('sparse', 'area');
+    expect(a.option.series[0].data[2]).toBeNull();
+    expect(a.option.series[0].data[0]).toBeGreaterThan(0);
+    expect(a.option.series[0].showSymbol).toBe(true);
+  });
+
+  test('没有数据：趋势图显示空状态，检查看板也会提示', async () => {
+    expect((await spec('empty', 'trend')).empty).toBeTruthy();
+    const e = await engine('empty'), r = await e.run('check_dashboard', {});
+    for (const w of r.widgets) expect(w.warnings, w.id).toContain('当前条件下没有数据');
+  });
+
+  test('没有去年同期：只画本期；有同期时两条线都有', async () => {
+    expect((await spec('noprev', 'trend')).option.series).toHaveLength(1);
+    expect((await spec('normal', 'trend')).option.series).toHaveLength(2);
+  });
+});
+
+describe('柱图', () => {
+  test('40 个类别：出现滚动条，名称倾斜并截断；style.scroll=false 时全部挤在一屏', async () => {
+    const x = fit(await spec('many', 'bar'));
+    expect(x.dataZoom).toHaveLength(1);
+    // 只能拖动不能缩放；滚动时数值轴保持全部数据的刻度
+    expect(x.dataZoom[0]).toMatchObject({ xAxisIndex: 0, startValue: 0, zoomLock: true, filterMode: 'empty' });
+    expect(x.dataZoom[0].endValue).toBeLessThan(39);
+    expect(x.xAxis.axisLabel).toMatchObject({ rotate: 40, overflow: 'truncate', interval: 0 });
+    // 名称有相同的长前缀：从中间省略，保留能区分各项的结尾
+    expect(x.xAxis.axisLabel.formatter('华东大区·上海浦东新区第12营业部')).toMatch(/^华.*….*营业部$/);
+    expect(fit(await spec('many', 'bar', { style: { scroll: false } })).dataZoom).toEqual([]);
+  });
+
+  test('横向柱图：竖向滚动条，类别名最多占宽度的 30%', async () => {
+    const x = fit(await spec('many', 'barh'));
+    expect(x.dataZoom[0].yAxisIndex).toBe(0);
+    expect(x.yAxis.axisLabel.width).toBeLessThanOrEqual(560 * 0.3 + 8);
+  });
+
+  test('类别少时不滚动、不倾斜', async () => {
+    for (const id of ['normal', 'single', 'flat']) {
+      const x = fit(await spec(id, 'bar'));
+      expect(x.dataZoom, id).toEqual([]);
+      expect(x.xAxis.axisLabel.rotate, id).toBe(0);
+    }
+  });
+
+  test('负值：圆角朝下，数据标签在柱子下方', async () => {
+    const data = (await spec('negative', 'bar')).option.series[0].data as any[];
+    const neg = data.find(x => x.value < 0), pos = data.find(x => x.value > 0);
+    expect(neg.itemStyle.borderRadius).toEqual([0, 0, 4, 4]);
+    expect(neg.label.position).toBe('bottom');
+    expect(pos.itemStyle.borderRadius).toEqual([4, 4, 0, 0]);
+    const h = (await spec('negative', 'barh')).option.series[0].data as any[];
+    expect(h.find(x => x.value < 0).itemStyle.borderRadius).toEqual([4, 0, 0, 4]);
+  });
+});
+
+describe('堆积柱图', () => {
+  test('占比：合计为 0 时占比为 0；有负数时按绝对值算，不超过 ±100%', async () => {
+    for (const v of (await spec('zeros', 'stackp')).option.series.flatMap((x: any) => x.data.map((y: any) => y.value))) expect(v).toBe(0);
+    const ser = (await spec('negative', 'stackp')).option.series as any[];
+    for (let i = 0; i < ser[0].data.length; i++) {
+      const vs = ser.map(x => x.data[i].value as number);
+      for (const v of vs) expect(Math.abs(v)).toBeLessThanOrEqual(1);
+      const t = vs.reduce((a, b) => a + Math.abs(b), 0);
+      expect(t === 0 || Math.abs(t - 1) < 1e-9).toBe(true);
+    }
+  });
+});
+
+describe('环图', () => {
+  test('有负数：只画正数，底部注明有几项没画出', async () => {
+    const s = await spec('negative', 'pie');
+    expect(s.option.series[0].data.every((x: any) => x.value > 0)).toBe(true);
+    expect(s.option.title[0].subtext).toBe('金额合计');
+    expect(s.option.title[1]).toMatchObject({ text: '另有 3 项为 0 或负数，没有画出', bottom: 0 });
+  });
+  test('全是 0：显示说明，建议换成柱图', async () => {
+    expect((await spec('zeros', 'pie')).empty).toMatch(/都是 0 或负数.*柱图/);
+  });
+  test('只有一项：不画分隔线和外侧标签（必然是 100%），名称写在中间；组件很小时不显示外侧标签', async () => {
+    const s = await spec('single', 'pie');
+    expect(s.option.series[0].itemStyle.borderWidth).toBe(0);
+    expect(fit(s, 560, 300).series[0].label.show).toBe(false);
+    expect(s.option.title[0].subtext).toBe('华东');
+    const n = await spec('normal', 'pie');
+    expect(fit(n, 240, 170).series[0].label.show).toBe(false);
+    expect(fit(n, 560, 300).series[0].label.show).toBe(true);
+  });
+  test('类别多：前 3 项 + 其他', async () => {
+    const data = (await spec('many', 'pie')).option.series[0].data as any[];
+    expect(data).toHaveLength(4);
+    expect(data.at(-1)).toMatchObject({ name: '其他', other: true });
+  });
+});
+
+describe('散点图', () => {
+  test('点太少或数值都一样：不分象限、不画平均线', async () => {
+    for (const id of ['single', 'flat']) {
+      const s = await spec(id, 'scatter');
+      expect(s.option.graphic, id).toEqual([]);
+      expect(s.option.series[0].markLine, id).toBeUndefined();
+    }
+    expect((await spec('normal', 'scatter')).option.graphic).toHaveLength(4);
+  });
+  test('点多时默认不显示名称，明确打开时显示', async () => {
+    expect((await spec('many', 'scatter')).option.series[0].label.show).toBe(false);
+    expect((await spec('many', 'scatter', { style: { labels: true } })).option.series[0].label.show).toBe(true);
+    expect((await spec('normal', 'scatter')).option.series[0].label.show).toBe(true);
+  });
+  test('比率指标全部为空（分母为 0）：显示空状态', async () => {
+    expect((await spec('zeros', 'scatter')).empty).toBeTruthy();
+  });
+});
+
+describe('标签宽度', () => {
+  test('短名称不截断（估算留了余量）；长名称从中间省略', async () => {
+    const x = fit(await spec('normal', 'barh')), h = fit(await spec('normal', 'heat'));
+    for (const n of ['华东', '东北']) { expect(x.yAxis.axisLabel.formatter(n)).toBe(n); expect(h.yAxis.axisLabel.formatter(n)).toBe(n); }
+    expect(x.yAxis.axisLabel.width).toBeGreaterThan(24 + 4);
+    expect(clip('华东大区·上海浦东新区第12营业部', 96)).toMatch(/^华东?…/);
+    expect(clip('华东', 96)).toBe('华东');
+  });
+  test('柱子都是 0 时，绘图区中间注明', async () => {
+    expect((await spec('zeros', 'bar')).option.graphic[0].style.text).toBe('金额都是 0');
+    expect((await spec('zeros', 'stack')).option.graphic[0].style.text).toBe('金额都是 0');
+    expect((await spec('normal', 'bar')).option.graphic).toEqual([]);
+  });
+  test('孤立的点画成实心大圆点', async () => {
+    const now = (await spec('sparse', 'trend')).option.series[0].data as any[];
+    expect(now[4]).toMatchObject({ symbol: 'circle', symbolSize: 8 });
+    expect(typeof now[0]).toBe('number');
+  });
+});
+
+describe('HTML 组件', () => {
+  test('指标卡没有数据：显示 --，检查看板提示没有数据', async () => {
+    const { d } = await load('empty', 'kpi');
+    expect(hasData(d)).toBe(false);
+    expect(await html('empty', 'kpi')).toContain('--');
+  });
+  test('排行榜和交叉表：负数标红，数据条用另一种颜色', async () => {
+    expect(await html('negative', 'rank')).toMatch(/<em class="neg">-/);
+    expect(await html('negative', 'cross')).toMatch(/<u class="neg"/);
+  });
+  test('目标完成率没有去年同期：说明原因，不显示“目标 0”', async () => {
+    const out = await html('noprev', 'goal');
+    expect(out).toContain('没有去年同期数据');
+    expect(out).toContain('没有可用的目标');
+    expect(out).not.toContain('目标 0');
+  });
+  test('目标完成率：去年同期为负数或 0 时不设目标，不会出现“负数达成”', async () => {
+    const { d } = await load('negative', 'goal');
+    for (const r of d.rows) if (r.goal != null) expect(r.goal).toBeGreaterThan(0);
+    expect(d.rows.filter(r => r.done != null).every(r => r.cur > 0)).toBe(true);
+    expect(await html('negative', 'goal')).toMatch(/（\d 项没有目标）/);
+  });
+  test('排行榜名称列按名称长度变宽，长名称从中间省略', async () => {
+    expect(await html('normal', 'rank')).toContain('--nw:48px');
+    const out = await html('many', 'rank');
+    expect(out).toContain('--nw:120px');
+    expect(out).toMatch(/>华[^<]*…[^<]*营业部</);
+  });
+});
+
+describe('配置校验', () => {
+  test('style.scroll 只接受 true / false，只对柱图、堆积柱图、热力图开放', async () => {
+    const e = await engine('normal'), w = e.widget('bar');
+    expect(() => e.checkWidget({ ...w, style: { scroll: false } })).not.toThrow();
+    expect(() => e.checkWidget({ ...w, style: { scroll: 'no' as unknown as boolean } })).toThrow(/style\.scroll/);
+    expect(e.types.heat.styles).toContain('scroll');
+    expect(e.types.pie.styles).not.toContain('scroll');
+  });
+});
+
+describe('数值格式', () => {
+  test('万亿和很小的数', () => {
+    expect(num(1.2e12)).toBe('1.2万亿');
+    expect(num(3.4e11)).toBe('3400亿');
+    expect(num(0.0003)).toBe('0.0003');
+    expect(num(-0.001)).toBe('-0.001');
+    expect(num(0)).toBe('0');
+    expect(num(0.004, 1)).toBe('0.004');
+    expect(num(12.5)).toBe('12.5');
+  });
+  test('坐标轴刻度最多 2 位小数，刻度间隔小时不重复；格子里用 1 位小数', async () => {
+    const { f } = await load('normal', 'scatter');
+    expect([0.1025, 0.105, 0.1075, 0.11].map(v => f(v, 'rate', 'axis'))).toEqual(['10.25%', '10.5%', '10.75%', '11%']);
+    expect(f(12500, 'amt', 'axis')).toBe('1.25万');
+    expect(f(3114000, 'amt', 'short')).toBe('311万');
+    expect(f(32287700, 'amt', 'short')).toBe('3229万');
+    expect(f(123400, 'amt', 'short')).toBe('12.3万');
+    expect(f(1234, 'amt', 'short')).toBe('1,234');
+    expect(f(0.5612, 'rate', 'short')).toBe('56.1%');
+    expect(f(0.51, 'rate', 'short')).toBe('51.0%');
+    expect(f(0.10789, 'rate', 'short')).toBe('10.8%');
+  });
+  test('时间点：月跨年、周从周一开始', () => {
+    expect(periods({ from: '2025-11-20', to: '2026-02-03' }, 'month')).toEqual(['2025-11', '2025-12', '2026-01', '2026-02']);
+    expect(periods({ from: '2026-12-02', to: '2026-12-15' }, 'week')).toEqual(['2026-11-30', '2026-12-07', '2026-12-14']);
+    expect(periods({ from: '2026-02-27', to: '2026-03-01' }, 'day')).toEqual(['2026-02-27', '2026-02-28', '2026-03-01']);
+  });
+});

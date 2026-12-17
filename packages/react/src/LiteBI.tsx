@@ -1,0 +1,150 @@
+// 展示端入口组件。接入方只需要：createEngine(...) 得到引擎，然后 <LiteBI engine={engine} />。
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Engine } from '@litebi/core';
+import { docTitle, docOf } from '@litebi/core';
+import { EngineContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type MenuEntry, type Panel, type UI } from './context';
+import { WidgetDialog } from './Dialog';
+import { Confirm } from './edit/kit';
+import { Panels } from './edit/Panels';
+import { createHost, type Download } from './exporter';
+import { Menu } from './Popover';
+import { QueryBar } from './QueryBar';
+import { Chips, Empty, Grid, Head, Sidebar, TopBar } from './parts';
+import { useColors } from './theme';
+
+export interface LiteBIProps {
+  engine: Engine;
+  /** 顶栏产品名 */
+  brand?: ReactNode;
+  /** 顶栏标签，如“示例数据”“测试环境” */
+  tag?: ReactNode;
+  /** 右侧助手面板，通常是 @litebi/ai 的 <Assistant /> */
+  assistant?: ReactNode;
+  /** 顶栏右侧的自定义内容 */
+  topExtra?: ReactNode;
+  theme?: 'auto' | 'light' | 'dark';
+  /** 地址栏 #看板id 与当前看板同步，默认开启；嵌入其他系统时可关闭 */
+  hash?: boolean;
+  /** 自定义下载方式 */
+  download?: Download;
+}
+
+export function LiteBI(p: LiteBIProps) {
+  return <EngineContext.Provider value={p.engine}><Shell {...p} /></EngineContext.Provider>;
+}
+
+type Toast = { msg: string; action?: { label: string; run(): void }; n: number };
+
+function Shell(p: LiteBIProps) {
+  const e = useEngine(), s = e.state, [root, setRoot] = useState<HTMLDivElement | null>(null), colors = useColors(root, p.theme);
+  const [toast, setToast] = useState<Toast | null>(null), [menu, setMenu] = useState<{ anchor: Anchor; items: MenuEntry[] } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [panel, setPanel] = useState<Panel | null>(null), [ask, setAsk] = useState<{ o: ConfirmRequest; done(ok: boolean): void } | null>(null);
+  const confirm = useCallback((o: ConfirmRequest) => new Promise<boolean>(resolve => setAsk({ o, done: ok => { setAsk(null); resolve(ok); } })), []);
+  const showToast = useCallback<UI['toast']>((msg, action) => {
+    setToast({ msg, action, n: Date.now() });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setToast(null), action ? 6000 : 3500);
+  }, []);
+  const act = useCallback<UI['act']>((name, args = {}) => e.run(name, args, 'user').catch(err => { showToast(err.message); return null; }), [e, showToast]);
+  // 界面把问题交给 AI 助手：打开面板并发送；面板还没订阅时先排队
+  const askers = useRef(new Set<(q: string) => void>()), queued = useRef<string[]>([]), hasAI = !!p.assistant;
+  const askAI = useCallback((q: string) => {
+    if (!e.state.layout.assistant) void act('set_layout', { assistant: true });
+    if (askers.current.size) askers.current.forEach(f => f(q)); else queued.current.push(q);
+  }, [e, act]);
+  const onAsk = useCallback((fn: (q: string) => void) => { askers.current.add(fn); for (const q of queued.current.splice(0)) fn(q); return () => { askers.current.delete(fn); }; }, []);
+  const ui = useMemo<UI>(() => ({ act, toast: showToast, menu: (anchor, items) => setMenu({ anchor, items }), panel: setPanel, confirm, root, colors, ...(hasAI && { ask: askAI, onAsk }) }), [act, showToast, confirm, root, colors, hasAI, askAI, onAsk]);
+
+  useEffect(() => { e.host = createHost(e, { toast: showToast, download: p.download, root }); }, [e, p.download, showToast, root]);
+
+  useEffect(() => e.on((type, d) => {
+    if (type === 'error') showToast(String(d));
+    if (type === 'page' || type === 'query') setMenu(null);
+    if (type === 'edited') {
+      if (d.name === 'undo' || d.name === 'redo') showToast(d.name === 'undo' ? '已撤销' : '已重做');
+      else if (d.by !== 'ai' || !e.state.layout.assistant) showToast(`${d.by === 'ai' ? 'AI ' : ''}已${d.text}`, d.undoable ? { label: '撤销', run: () => act('undo') } : undefined);
+    }
+    // 别人（或 AI 服务）刚保存的修改已经载入
+    if (type === 'synced' && d.keys.length) {
+      const names = (d.keys as string[]).slice(0, 2).map(k => docTitle(k, docOf(e.conf, k))).join('、') + (d.keys.length > 2 ? ` 等 ${d.keys.length} 项` : '');
+      // 改的是别的看板：给一个“打开”，方便跟着看
+      const other = (d.keys as string[]).find(k => k.startsWith('dashboard:') && k.slice(10) !== e.state.dash && e.conf.dashboards[k.slice(10)]);
+      showToast(`${(d.by as string[]).join('、') || '其他人'} 修改了${names}，已载入最新内容`, other ? { label: '打开', run: () => act('open_dashboard', { dashboard: other.slice(10) }) } : undefined);
+    }
+    if (type === 'page' && d?.focus) requestAnimationFrame(() => {
+      const el = document.getElementById(`lb-w-${d.focus}`);
+      if (!el) return;
+      el.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 1800);
+    });
+  }), [e, showToast, act]);
+
+  // 还有修改没保存到配置库时，关页面前提醒
+  useEffect(() => {
+    const warn = (ev: BeforeUnloadEvent) => { if (e.dirty() || e.saveState === 'saving') ev.preventDefault(); };
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  }, [e]);
+
+  // 地址栏同步：#看板id
+  useEffect(() => {
+    if (p.hash === false) return;
+    const sync = () => { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 非法编码忽略 */ } if (id && id !== e.state.dash && Object.hasOwn(e.conf.dashboards, id)) act('open_dashboard', { dashboard: id }); };
+    sync();
+    addEventListener('hashchange', sync);
+    return () => removeEventListener('hashchange', sync);
+  }, [e, act, p.hash]);
+  const first = useRef(true);
+  useEffect(() => {
+    if (p.hash === false) return;
+    if (!s.dash) return;
+    const want = '#' + encodeURIComponent(s.dash);
+    // 嵌在沙箱 iframe 里时改地址可能被拒，忽略即可
+    try { if (location.hash !== want) first.current ? history.replaceState(null, '', want) : (location.hash = want); } catch { /* 忽略 */ }
+    first.current = false;
+  }, [s.dash, p.hash]);
+
+  // 全屏：浏览器支持时用原生全屏，否则只隐藏外框
+  useEffect(() => {
+    const on = s.layout.fullscreen;
+    if (on && !document.fullscreenElement) root?.requestFullscreen?.().catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }, [s.layout.fullscreen, root]);
+  useEffect(() => {
+    const fs = () => { if (!document.fullscreenElement && e.state.layout.fullscreen) act('set_layout', { fullscreen: false }); };
+    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && e.state.layout.fullscreen && !e.state.dialog) act('set_layout', { fullscreen: false }); };
+    document.addEventListener('fullscreenchange', fs);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('fullscreenchange', fs); document.removeEventListener('keydown', key); };
+  }, [e, act]);
+
+  const l = s.layout, ai = !!p.assistant;
+  return (
+    <div ref={setRoot} className={`lb${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}`} data-theme={p.theme && p.theme !== 'auto' ? p.theme : undefined}>
+      <UIContext.Provider value={ui}>
+        <TopBar brand={p.brand ?? '轻看板'} tag={p.tag} assistant={ai} extra={p.topExtra} />
+        <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
+          <Sidebar />
+          <div className="veil" onClick={() => act('set_layout', { sidebar: innerWidth > 900 && l.sidebar, assistant: innerWidth > 1180 && l.assistant })} />
+          <main>
+            {e.hasBoard() ? <>
+              <Head />
+              <QueryBar />
+              <Chips />
+              <Grid />
+            </> : <Empty />}
+          </main>
+          {ai && <aside className="aside" aria-label="AI 助手">{p.assistant}</aside>}
+        </div>
+        {e.hasBoard() && <WidgetDialog />}
+        <Panels panel={panel} />
+        {ask && <Confirm o={ask.o} done={ask.done} />}
+        {menu && <Menu anchor={menu.anchor} items={menu.items} onClose={() => setMenu(null)} />}
+        <div role="status" aria-live="polite">
+          {toast && <div className="toast" key={toast.n}><span>{toast.msg}</span>{toast.action && <button onClick={() => { setToast(null); toast.action!.run(); }}>{toast.action.label}</button>}</div>}
+        </div>
+      </UIContext.Provider>
+    </div>
+  );
+}

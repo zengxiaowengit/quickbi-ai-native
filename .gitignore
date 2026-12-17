@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-server
+.data
+*.log
+.DS_Store
+*.db
+*.db-wal
+*.db-shm
+.env.local
+.env.*.local
+coverage
+.claude/settings.local.json
