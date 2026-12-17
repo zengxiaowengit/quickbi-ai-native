@@ -17,10 +17,17 @@ export const USERS: Record<string, User & { edit: boolean }> = {
 };
 export const settings: Partial<Settings> = { controls: ['date', 'area', 'type', 'channel', 'level'], trendColor: 'cn', defaultRange: 'year' };
 
-/** 从环境变量读模型转发的配置；没有设置 DCBI_LLM_URL 时不启用 */
+/**
+ * 从环境变量读模型转发的配置；没有设置 DCBI_LLM_URL 时不启用。
+ * 接口格式不写时按地址判断：api.anthropic.com 用 anthropic，其余按 OpenAI 兼容（通义、DeepSeek、GLM、公司网关等）。
+ */
 export function llmFromEnv(env: Record<string, string | undefined> = process.env): LlmProxy | undefined {
-  if (!env.DCBI_LLM_URL) return undefined;
-  return { upstream: env.DCBI_LLM_URL, apiKey: env.DCBI_LLM_KEY || undefined, model: env.DCBI_LLM_MODEL || undefined, fallbacks: env.DCBI_LLM_FALLBACKS !== 'off' };
+  const url = env.DCBI_LLM_URL, p = env.DCBI_LLM_PROTOCOL, model = env.DCBI_LLM_MODEL || undefined;
+  if (!url) return undefined;
+  if (p && p !== 'openai' && p !== 'anthropic') throw new Error(`DCBI_LLM_PROTOCOL 只能是 openai 或 anthropic，现在是 ${p}`);
+  const protocol: LlmProxy['protocol'] = p === 'openai' || p === 'anthropic' ? p : /anthropic\.com/.test(url) ? 'anthropic' : 'openai';
+  if (protocol === 'openai' && !model) throw new Error('OpenAI 兼容接口要写模型名：设置 DCBI_LLM_MODEL，如 qwen-plus、deepseek-chat、glm-4.6');
+  return { protocol, upstream: url, apiKey: env.DCBI_LLM_KEY || undefined, model, fallbacks: env.DCBI_LLM_FALLBACKS !== 'off' };
 }
 
 export async function createDemoApp(o: { db?: string; latency?: number; llm?: LlmProxy | null } = {}) {

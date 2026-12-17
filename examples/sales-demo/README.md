@@ -29,7 +29,7 @@ pnpm check      # 类型检查 + 测试
 | `server/main.ts` | 生产启动：一个 Node 进程同时提供页面和 `/api`，正常退出 | 按公司的部署方式改 |
 | `vite.config.ts` | 开发时把 `server/app.ts` 挂在 `/api` 下 | — |
 | `src/main.tsx` | 前端：`/api/me` 取当前用户，`createHttpStore` / `createHttpSource` 连服务端 | 去掉 `?user=` 演示逻辑 |
-| `src/demo-agent.ts` | 演示助手：不接模型，只认几类说法 | 配置模型网关后自动改用 Claude |
+| `src/demo-agent.ts` | 演示助手：不接模型，只认几类说法 | 服务端配置模型后自动改用真模型（OpenAI 兼容或 Claude） |
 
 ## 看数
 
@@ -89,24 +89,25 @@ pnpm check      # 类型检查 + 测试
 - 切换到深色主题、改成浅色、跟随系统
 - 撤销、重置条件
 
-**接入 Claude**：服务端设环境变量即可，前端不用重新打包。把 `.env.example` 复制成 `examples/sales-demo/.env.local` 再改，或者直接写在启动命令前：
+**接入真模型**：服务端设环境变量即可，前端不用重新打包。通义千问、DeepSeek、智谱 GLM、Kimi、vLLM / Ollama、公司模型网关等 OpenAI 兼容接口，和 Claude 都能接。把 `.env.example` 复制成 `examples/sales-demo/.env.local` 再改，或者直接写在启动命令前：
 
 ```bash
-DCBI_LLM_URL=https://llm-gateway.example.com   # 公司模型网关，或 https://api.anthropic.com
-# DCBI_LLM_KEY=...                             # 上游要的 Key，只留在服务端；网关自己注入 Key 时不填
-# DCBI_LLM_MODEL=claude-opus-5-5               # 默认值
-# DCBI_LLM_FALLBACKS=off                       # 网关不支持 beta 参数时关闭服务端自动换模型
+DCBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1   # OpenAI 兼容接口写到版本号为止；Claude 写 https://api.anthropic.com
+DCBI_LLM_MODEL=qwen-plus                                         # OpenAI 兼容接口必填；Claude 不填默认 claude-opus-5-5
+# DCBI_LLM_KEY=...                                               # 上游要的 Key，只留在服务端；网关自己注入 Key 时不填
+# DCBI_LLM_PROTOCOL=openai                                       # 不填按地址判断：api.anthropic.com 是 anthropic，其余是 openai
+# DCBI_LLM_FALLBACKS=off                                         # 只对 anthropic：网关不支持 beta 参数时关闭服务端自动换模型
 ```
 
-浏览器把请求发到 `/api/llm/v1/messages`，服务端加上 Key 转发给上游，浏览器里没有 Key。页面从 `/api/me` 的 `assistant` 知道服务端配了模型，自动换成模型助手。
+浏览器把请求发到 `/api/llm/...`，服务端加上 Key 转发给上游，浏览器里没有 Key。页面从 `/api/me` 的 `assistant` 知道服务端配了模型和接口格式，自动换成对应的模型助手。模型要支持函数调用（tools）。
 
 ## 外部 AI 通过接口搭建看板
 
 服务跑起来之后，AI 不需要改代码、不需要发布，直接连接口就能建目录、建看板、加组件、调提示信息、检查、回滚。修改实时出现在所有打开的页面上，历史里记作“AI”。
 
-页面左下角“配置 · AI 接入”里有下面这些地址和命令，已经按当前地址填好，可以直接复制。用 Claude Code 打开本仓库时，根目录的 `.mcp.json` 已经配好了本地服务。
+页面左下角“配置 · AI 接入”里有下面这些地址和命令，已经按当前地址填好，可以直接复制。根目录的 `.mcp.json` 已经配好了本地服务，支持项目级 MCP 配置的客户端（如 Claude Code）打开本仓库就能连上。
 
-**MCP**（Claude Code 等支持 MCP 的客户端）：
+**MCP**（任何支持 MCP 的客户端填 `http://localhost:5181/api/mcp`；Claude Code 用下面一条命令）：
 
 ```bash
 claude mcp add --transport http --scope user dc-bi http://localhost:5181/api/mcp
@@ -133,7 +134,7 @@ curl -s -X POST localhost:5181/api/tools/check_dashboard -H 'content-type: appli
 
 ```bash
 curl -s localhost:5181/api/openapi.json | head -c 300                # OpenAPI 文档，Agent 平台“从 URL 导入”
-curl -s "localhost:5181/api/tools?format=anthropic" | head -c 300     # 函数调用格式的工具定义（也可以 format=openai），guide 是规则说明
+curl -s "localhost:5181/api/tools?format=openai" | head -c 300        # 函数调用格式的工具定义（Claude 用 format=anthropic），guide 是规则说明
 ```
 
 完整步骤见 [从 0 开始](../../docs/GETTING-STARTED.md)。

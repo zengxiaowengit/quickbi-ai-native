@@ -14,20 +14,20 @@
                  浏览器                                              服务端（Node）
 ┌──────────────────────────────────────────┐        ┌────────────────────────────────────────────┐
 │ @dc-bi/react  外框 · 编辑器 · 图表          │        │ @dc-bi/server                              │
-│ @dc-bi/ai     助手面板 · Claude 适配器       │  HTTP  │  createApi   /config /data /tools /mcp       │
+│ @dc-bi/ai     助手面板 · 模型适配器          │  HTTP  │  createApi   /config /data /tools /mcp       │
 │ @dc-bi/core   Engine（命令 · 校验 · 取数）    │◀──────▶│  createRepo  配置库：文档 · 版本 · 发布 · 审计    │──▶ SQLite / MySQL
 │   createHttpStore（配置） createHttpSource（数据）│  SSE   │  createDataService  数据集白名单 → SQL → SR   │──▶ StarRocks（按用户身份）
 └──────────────────────────────────────────┘        │  createSessions  每个 AI 会话一个无界面 Engine    │
                                                      └──────────────────▲─────────────────────────┘
                                                                         │ MCP（Streamable HTTP）/ REST
-                                                         Claude Code、智能体、脚本
+                                                    MCP 客户端、Agent 平台、智能体、脚本
 ```
 
 | 包 | 内容 | 依赖 |
 |---|---|---|
 | `@dc-bi/core` | 类型、`Engine`、44 条内置命令、12 种组件类型、配置校验（`checkConfig` 等）、配置文档模型、`createMemoryStore` / `createHttpStore` / `createHttpSource`、SQL 生成、请求校验、`AI_GUIDE` | 无（浏览器和 Node 通用） |
 | `@dc-bi/react` | `<DcBI>` 外框、查看界面、编辑界面（目录管理、看板设置、组件编辑器、数据集、版本与发布、检查）、渲染器注册表、导出 | core、React、ECharts |
-| `@dc-bi/ai` | `Agent` 接口、`engineToolset`、系统提示词、`<Assistant>` 面板；`@dc-bi/ai/claude` 是 Claude 适配器 | core、react；Claude 适配器另依赖 `@anthropic-ai/sdk` |
+| `@dc-bi/ai` | `Agent` 接口、`engineToolset`、系统提示词、`<Assistant>` 面板；模型适配器 `@dc-bi/ai/openai`（OpenAI 兼容）和 `@dc-bi/ai/claude` | core、react；OpenAI 兼容适配器只用 `fetch`，Claude 适配器另依赖 `@anthropic-ai/sdk` |
 | `@dc-bi/server` | 配置库（SQLite / MySQL）、HTTP 接口、SSE 推送、查询服务、AI 会话、MCP 服务端 | core、Node 内置模块（`node:sqlite`、`node:http`） |
 
 ## 引擎和命令
@@ -101,7 +101,7 @@ const api = createApi({
   repo, data, settings,
   auth: req => userFromSession(req),                        // 返回 null → 401
   authorize: (user, action) => action === 'ai' || isEditor(user),  // 'edit'：改配置；'ai'：用 AI 接口
-  llm: { upstream: 'https://llm-gateway.example.com', apiKey: process.env.LLM_KEY }   // 可选：页面助手的模型转发
+  llm: { protocol: 'openai', upstream: 'https://llm-gateway.example.com/v1', apiKey: process.env.LLM_KEY, model: 'qwen-plus' }   // 可选：页面助手的模型转发
 });
 http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req.url!.slice(4)) : serveStatic(req, res));
 ```
@@ -117,10 +117,10 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 | `GET /config/events` | SSE 变更推送（每 25 秒心跳） |
 | `GET|PUT /prefs` | 个人偏好：`{ favorites, theme? }`，`theme` 只能是 `auto` / `light` / `dark` |
 | `POST /data/date-range|values|query|detail|columns` | 查询服务（见下） |
-| `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-dcbi-session`，同一会话保留查看状态。`GET /tools?format=anthropic|openai` 直接给出两家函数调用的工具格式，返回里的 `guide` 是规则说明 `AI_GUIDE` |
+| `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-dcbi-session`，同一会话保留查看状态。`GET /tools?format=openai|anthropic` 直接给出两种函数调用的工具格式，返回里的 `guide` 是规则说明 `AI_GUIDE` |
 | `GET /openapi.json` | 同一批命令的 OpenAPI 3.0 文档（每条命令一个 `POST /tools/<命令>`，说明里带 `AI_GUIDE`），Agent 平台从 URL 导入。地址按 `X-Forwarded-Host` / `X-Forwarded-Proto` 和挂载前缀推算，`publicUrl` 可以固定 |
 | `POST /mcp`、`DELETE /mcp` | MCP（Streamable HTTP，JSON 响应模式） |
-| `POST /llm/v1/messages` | 页面助手的模型转发（配置了 `llm` 时）：请求体原样转给上游，加上服务端的 Key，流式结果原样返回；需要 `ai` 权限，只接受同源请求，上游连不上时返回 502 |
+| `POST /llm/chat/completions`、`POST /llm/v1/messages` | 页面助手的模型转发（配置了 `llm` 时，按 `protocol` 只开其中一个：openai 转到 `<upstream>/chat/completions`，Key 以 `Authorization: Bearer` 发送；anthropic 转到 `<upstream>/v1/messages`，Key 以 `x-api-key` 发送）：请求体原样转给上游，流式结果原样返回；需要 `ai` 权限，只接受同源请求，上游连不上时返回 502 |
 
 - 请求体上限 2 MB（413），JSON 错误 400，未知路由 404，服务内部错误只返回通用说明（细节交给 `onError` 记日志）。
 
@@ -268,9 +268,9 @@ claude mcp add --transport http dc-bi http://<部署地址>/api/mcp --header "Au
 - 浏览器发起的请求校验 `Origin`（默认只允许同源，`allowedOrigins` 可配置），防 DNS 重绑定。
 - 典型流程（`AI_GUIDE` 里写明了）：`list_datasets` → `describe_data` → `list_dashboards` / `create_folder` → `create_dashboard` → `add_widget` / `update_widget` → `check_dashboard`（逐个运行组件，报告出错、没数据、类别太多、布局留空）→ 按提醒修正。大改前 `create_release`。
 
-脚本和不支持 MCP 的智能体可以用 REST：`POST /api/tools/query_data`，请求体就是命令参数，返回 `{ result }`。自己写的 Agent 用 `GET /api/tools?format=anthropic`（或 `openai`）拿到现成的工具定义和 `guide`；Agent 平台导入 `/api/openapi.json`。
+脚本和不支持 MCP 的智能体可以用 REST：`POST /api/tools/query_data`，请求体就是命令参数，返回 `{ result }`。自己写的 Agent 用 `GET /api/tools?format=openai`（或 `anthropic`）拿到现成的工具定义和 `guide`；Agent 平台导入 `/api/openapi.json`。
 
-`<DcBI connect={{ api: './api', header?, name? }}>` 时目录底部出现“AI 接入”：按当前地址给出 Claude Code 命令、`.mcp.json`、MCP 地址、OpenAPI 地址和 REST 示例，一键复制（`connectSnippets` 也可以单独用）。外部 AI 没有浏览器里的登录态，接口要认证时由接入方用 `header` 把认证头写进这些命令。仓库根目录的 `.mcp.json` 指向本地开发服务，用 Claude Code 打开仓库即可连上。
+`<DcBI connect={{ api: './api', header?, name? }}>` 时目录底部出现“AI 接入”：按当前地址给出 MCP 地址、Claude Code 命令、`.mcp.json`、OpenAPI 地址和 REST 示例，一键复制（`connectSnippets` 也可以单独用）。外部 AI 没有浏览器里的登录态，接口要认证时由接入方用 `header` 把认证头写进这些命令。仓库根目录的 `.mcp.json` 指向本地开发服务，支持项目级 MCP 配置的客户端（如 Claude Code）打开仓库即可连上。
 
 ### 页面里的助手
 
@@ -278,14 +278,22 @@ claude mcp add --transport http dc-bi http://<部署地址>/api/mcp --header "Au
 - **看板和 AI 联动**：`useUI().ask(问题)` 把问题交给助手（打开面板并发送），组件菜单的“AI 解读”和联动标签旁的“让 AI 分析”都用它；AI 反过来通过 `set_query`、`link_widget`、`drill_widget` 等命令改看板。`suggestions` 可以传函数，按当前看板生成示例问题。
 - **跟着看别人（或 AI）改**：配置库推送的修改载入后，提示里写明是谁（AI 代谁改的写作“AI（某人）”），改的是别的看板时提供“打开”；当前看板上新增或改动的组件滚动到可见并闪一下。
 - 系统提示词 = `AI_GUIDE` + 面板里的回答方式；每一轮的用户消息附上当前界面状态（`<current_view>`）。系统提示词和工具列表保持不变，可以命中提示词缓存。
+- **模型不绑定厂商**。适配器只负责“调模型 → 执行工具 → 再调模型”的循环，工具、系统提示词、每轮的界面状态都在 `agent.ts` 里共用。两种适配器的共同点：流式输出；工具按顺序逐个执行（看板状态有先后依赖），每一步走 `engine.run(..., 'ai')`；历史只追加不修改，拦截、截断或出错时退回到这一轮开始前；中途停止时没执行的调用回“用户已停止”。
+- **OpenAI 兼容适配器**（`@dc-bi/ai/openai` 的 `createOpenAIAgent`）：通义千问、DeepSeek、智谱 GLM、Kimi、豆包、vLLM、Ollama 以及大多数公司模型网关都用这个格式。
+  - 只用 `fetch` 调 `<baseURL>/chat/completions`（`stream: true`），不依赖 SDK，几 KB。
+  - 工具调用的参数按 `index` 分片拼接；参数不是合法 JSON 时不执行，把错误交给模型重新生成。
+  - 模型返回的 `reasoning_content`（思考内容）原样带回：DeepSeek 的思考模式配合工具调用时要求这样做，其他家忽略。
+  - 各家特有的开关（如通义的 `enable_thinking`、`max_tokens`）用 `extraBody` 并进请求体。
+  - `finish_reason: content_filter` 当作拒答；`length` 且有工具调用时当作截断，都退回本轮。
 - **Claude 适配器**（`@dc-bi/ai/claude` 的 `createClaudeAgent`）：
   - 默认模型 `claude-opus-5-5`，`effort: 'medium'`，开启自适应思考。
   - 使用流式输出，工具参数边生成边传输（`eager_input_streaming`），由 `engine.run` 校验参数。
   - 工具按顺序逐个执行，结果放在同一条消息里返回。
   - 历史记录只追加不修改。拒答、截断或出错时退回到这一轮开始前。
   - **默认开启服务端自动换模型**：`betas: ['server-side-fallback-2026-07-01']` + `fallbacks: 'default'`。如果网关不支持 beta 参数，传 `fallbacks: false` 关闭。
-- **浏览器里不放 API Key**。服务端 `createApi({ llm })` 提供 `/llm/v1/messages`，加上 Key 转发给公司模型网关或 Anthropic；`GET /me` 的 `assistant` 不为空时页面换成模型助手（示例里由 `DCBI_LLM_URL` 等环境变量控制，不用重新打包前端）。也可以让 `baseURL` 直接指向自己的模型网关。
-- SDK 约 95 KB（gzip），只在配置了模型时才动态加载。
+- **浏览器里不放 API Key**。服务端 `createApi({ llm: { protocol, upstream, apiKey, model } })` 提供 `/llm/...`，加上 Key 转发给上游；`GET /me` 的 `assistant`（`{ protocol, path, model, fallbacks }`）不为空时页面按 `protocol` 选适配器，换成模型助手（示例里由 `DCBI_LLM_URL` 等环境变量控制，不用重新打包前端）。也可以让 `baseURL` 直接指向自己的模型网关。
+- 适配器各自一个入口，只在配置了模型时动态加载用到的那个；Claude 适配器带的 SDK 约 95 KB（gzip）。
+- **别的接口格式**：实现 `Agent` 接口（`send` / `reset` / `label`），工具定义用 `engineToolset(engine).tools()`，执行用 `engineToolset(engine).run`，系统提示词用 `SYSTEM_PROMPT`，每轮附上 `turnContext(engine)`。
 
 ## 编辑界面
 
@@ -310,7 +318,7 @@ claude mcp add --transport http dc-bi http://<部署地址>/api/mcp --header "Au
 | 认证、授权 | `createApi({ auth, authorize })` |
 | 组件类型 | `createEngine({ widgetTypes })` 定义取数和校验（`grain: true` 表示按时间粒度取数，卡片上出现日 / 周 / 月切换，取数时用 `c.grain()`），`registerRenderer` 定义渲染；服务端 `createRepo(db, { types })`、`createApi({ widgetTypes })` 传同一份，校验才一致 |
 | 命令 | `createEngine({ commands })` / `createApi({ commands })`，会自动出现在工具列表和 MCP 里 |
-| 模型 | 服务端 `createApi({ llm: { upstream, apiKey?, model?, fallbacks?, headers?(user, req) } })` 转发模型请求；页面用 `@dc-bi/ai/claude`，或实现 `Agent`（`send` / `reset` / `label`），工具执行统一用 `engineToolset(engine).run` |
+| 模型 | 服务端 `createApi({ llm: { protocol, upstream, apiKey?, model?, fallbacks?, headers?(user, req) } })` 转发模型请求；页面用 `@dc-bi/ai/openai` 或 `@dc-bi/ai/claude`，或实现 `Agent`（`send` / `reset` / `label`），工具执行统一用 `engineToolset(engine).run` |
 | AI 接入入口 | `<DcBI connect>` 显示“AI 接入”面板 |
 | 导出 | `<DcBI download={...}>` 自定义下载方式 |
 | 外观 | 覆盖 `.dcbi` 上的 CSS 变量（`--pri`、色板 `--s1..--s8`、状态色 `--good` / `--warn` / `--bad` 等），深色模式有一组独立的取值；`<DcBI theme>` 固定主题 |
@@ -331,7 +339,7 @@ pnpm build                                        # 页面 → dist/，服务端
 PORT=8080 DCBI_DB=/data/dc-bi.db node examples/sales-demo/dist-server/main.js
 ```
 
-- `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块（接 MySQL 时另装 `mysql2`）。页面默认取它旁边的 `dist/`，可以用 `DCBI_STATIC` 指定；`DCBI_FRAME` 填允许用 iframe 嵌入的站点（空格分隔），输出 CSP `frame-ancestors`，不填时 `X-Frame-Options: SAMEORIGIN`。`DCBI_PUBLIC_URL` 固定对外的接口地址（OpenAPI 文档用），`DCBI_LLM_URL` / `DCBI_LLM_KEY` / `DCBI_LLM_MODEL` / `DCBI_LLM_FALLBACKS` 配置页面助手的模型。启动目录下有 `.env.local` 时读进来（已经设置的环境变量优先），模板见 `examples/sales-demo/.env.example`。完整步骤见 [从 0 开始](GETTING-STARTED.md)。
+- `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块（接 MySQL 时另装 `mysql2`）。页面默认取它旁边的 `dist/`，可以用 `DCBI_STATIC` 指定；`DCBI_FRAME` 填允许用 iframe 嵌入的站点（空格分隔），输出 CSP `frame-ancestors`，不填时 `X-Frame-Options: SAMEORIGIN`。`DCBI_PUBLIC_URL` 固定对外的接口地址（OpenAPI 文档用），`DCBI_LLM_URL` / `DCBI_LLM_MODEL` / `DCBI_LLM_KEY` / `DCBI_LLM_PROTOCOL` / `DCBI_LLM_FALLBACKS` 配置页面助手的模型（OpenAI 兼容或 Anthropic，见 [从 0 开始](GETTING-STARTED.md) 第 4 步）。启动目录下有 `.env.local` 时读进来（已经设置的环境变量优先），模板见 `examples/sales-demo/.env.example`。完整步骤见 [从 0 开始](GETTING-STARTED.md)。
 - 静态资源：`/assets/*` 长缓存（文件名带哈希），其余 `no-cache`，单页应用回退到 `index.html`，防目录穿越，带 `nosniff`、`Referrer-Policy`、`X-Frame-Options`。
 - 收到 SIGTERM / SIGINT 时停止接收请求、关闭会话和数据库后退出。
 - 首次启动库是空的时候写入初始配置（`repo.seed`），之后的修改都在库里。生产环境通常不需要出厂看板：由管理员、业务人员或 AI 在界面 / 接口上创建。

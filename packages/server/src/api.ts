@@ -10,7 +10,7 @@
 //   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-dcbi-session）；format=anthropic|openai 直接给出函数调用格式
 //   GET  /openapi.json                         同一批命令的 OpenAPI 文档，Agent 平台一键导入
 //   POST /mcp                                  MCP（Streamable HTTP），给 Claude Code 等客户端用
-//   POST /llm/v1/messages                      页面助手的模型转发（配置了 llm 时），Key 只在服务端
+//   POST /llm/chat/completions | /llm/v1/messages  页面助手的模型转发（配置了 llm 时，按上游格式二选一），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, type CommandDef, type ConfigEvent, type DocKind, type Settings, type User, type WidgetType } from '@dc-bi/core';
@@ -33,7 +33,7 @@ export interface ApiOptions {
   sessions?: Sessions;
   /** 允许跨域调用 MCP 的来源（浏览器发起时校验 Origin，防 DNS 重绑定）。默认只允许同源 */
   allowedOrigins?: string[];
-  /** 页面助手的模型转发：浏览器请求 /llm/v1/messages，服务端转发给公司模型网关或 Anthropic。配置后页面自动启用模型助手 */
+  /** 页面助手的模型转发：浏览器请求 /llm/...，服务端转发给公司模型网关或模型厂商。配置后页面自动启用模型助手 */
   llm?: LlmProxy;
   /** 对外地址（如 https://bi.example.com/api），生成 OpenAPI 文档时用；不填按请求的 Host 推算 */
   publicUrl?: string;
@@ -44,13 +44,19 @@ export interface ApiOptions {
 }
 
 export interface LlmProxy {
-  /** 上游地址，转发到 <upstream>/v1/messages。公司模型网关，或 https://api.anthropic.com */
+  /**
+   * 上游接口格式。
+   * openai：Chat Completions，通义千问、DeepSeek、智谱 GLM、Kimi、豆包、vLLM、Ollama 和大多数模型网关都支持；浏览器请求 /llm/chat/completions，转发到 <upstream>/chat/completions。
+   * anthropic：Messages API（Claude）；浏览器请求 /llm/v1/messages，转发到 <upstream>/v1/messages。
+   */
+  protocol: 'openai' | 'anthropic';
+  /** 上游地址。openai 写到版本号为止，如 https://dashscope.aliyuncs.com/compatible-mode/v1；anthropic 如 https://api.anthropic.com */
   upstream: string;
-  /** 上游要的 Key（以 x-api-key 发送）。网关自己注入 Key 时不填 */
+  /** 上游要的 Key（openai 以 Authorization: Bearer 发送，anthropic 以 x-api-key 发送）。网关自己注入 Key 时不填 */
   apiKey?: string;
-  /** 页面助手用的模型，不填用适配器的默认模型 */
+  /** 页面助手用的模型。openai 必填（各家模型名不同）；anthropic 不填用适配器的默认模型 */
   model?: string;
-  /** 上游不支持 beta 参数（服务端自动换模型）时设为 false */
+  /** 只对 anthropic：上游不支持 beta 参数（服务端自动换模型）时设为 false */
   fallbacks?: boolean;
   /** 附加请求头：网关要识别用户时，从这里传身份或转发登录 Cookie */
   headers?(user: User, req: IncomingMessage): Record<string, string>;
@@ -150,7 +156,7 @@ export function createApi(o: ApiOptions) {
       case 'GET /me': {
         const canAi = await can(user, 'ai', req);
         // assistant 不为空表示服务端配置了模型转发，页面据此启用模型助手（不需要重新打包前端）
-        return send(res, 200, { user, canEdit: await can(user, 'edit', req), canAi, settings: o.settings ?? {}, assistant: o.llm && canAi ? { path: '/llm', model: o.llm.model ?? null, fallbacks: o.llm.fallbacks !== false } : null });
+        return send(res, 200, { user, canEdit: await can(user, 'edit', req), canAi, settings: o.settings ?? {}, assistant: o.llm && canAi ? { protocol: o.llm.protocol, path: '/llm', model: o.llm.model ?? null, fallbacks: o.llm.protocol === 'anthropic' && o.llm.fallbacks !== false } : null });
       }
       case 'GET /config': return send(res, 200, await r.load());
       case 'POST /config/commit': {
@@ -180,7 +186,8 @@ export function createApi(o: ApiOptions) {
       // guide 是给 AI 的规则说明（和 MCP 的 instructions 同一份），放进自己 Agent 的系统提示词
       case 'GET /tools': await need('ai'); return send(res, 200, { tools: toolFormat(await sessions.tools(user), q.get('format')), guide: AI_GUIDE });
       case 'GET /openapi.json': await need('ai'); return send(res, 200, openapi(await sessions.tools(user), titles, o.publicUrl ?? publicBase(req, path), version));
-      case 'POST /llm/v1/messages': await need('ai'); return llm(req, res, user, q);
+      case 'POST /llm/v1/messages': await need('ai'); return llm(req, res, user, q, 'anthropic');
+      case 'POST /llm/chat/completions': await need('ai'); return llm(req, res, user, q, 'openai');
       case 'POST /mcp': return mcp(req, res, user, await body());
       case 'GET /mcp': return send(res, 405, { message: '本服务只支持 POST（JSON 响应模式）' }, { allow: 'POST, DELETE' });
       case 'DELETE /mcp': { const sid = req.headers['mcp-session-id']; if (typeof sid === 'string') sessions.end(sid); return send(res, 200, { ok: true }); }
@@ -206,19 +213,23 @@ export function createApi(o: ApiOptions) {
   }
 
   /** 模型转发：请求体原样转给上游，流式结果原样写回。浏览器的假 Key 不转发，真 Key 只在服务端 */
-  async function llm(req: IncomingMessage, res: ServerResponse, user: User, q: URLSearchParams) {
+  async function llm(req: IncomingMessage, res: ServerResponse, user: User, q: URLSearchParams, protocol: LlmProxy['protocol']) {
     const x = o.llm;
     if (!x) throw new HttpError(404, '服务端没有配置模型（llm）');
+    if (x.protocol !== protocol) throw new HttpError(404, `服务端配置的模型接口是 ${x.protocol} 格式`);
     if (!sameOrigin(req)) throw new HttpError(403, `不允许来自 ${req.headers.origin} 的模型请求`);
     const body = await readBody(req, llmLimit), ctrl = new AbortController(), beta = first(req.headers['anthropic-beta']);
     res.on('close', () => ctrl.abort());
-    const headers: Record<string, string> = {
-      'content-type': 'application/json', 'anthropic-version': first(req.headers['anthropic-version']) || '2023-06-01',
-      ...(beta && { 'anthropic-beta': String(req.headers['anthropic-beta']) }), ...(x.apiKey && { 'x-api-key': x.apiKey }), ...x.headers?.(user, req)
-    };
-    const qs = q.toString(), up = await fetch(`${x.upstream.replace(/\/+$/, '')}/v1/messages${qs ? `?${qs}` : ''}`, { method: 'POST', headers, body: new Uint8Array(body), signal: ctrl.signal })
+    const headers: Record<string, string> = protocol === 'openai'
+      ? { 'content-type': 'application/json', accept: 'text/event-stream, application/json', ...(x.apiKey && { authorization: `Bearer ${x.apiKey}` }), ...x.headers?.(user, req) }
+      : {
+          'content-type': 'application/json', 'anthropic-version': first(req.headers['anthropic-version']) || '2023-06-01',
+          ...(beta && { 'anthropic-beta': String(req.headers['anthropic-beta']) }), ...(x.apiKey && { 'x-api-key': x.apiKey }), ...x.headers?.(user, req)
+        };
+    const qs = q.toString(), target = `${x.upstream.replace(/\/+$/, '')}${protocol === 'openai' ? '/chat/completions' : '/v1/messages'}${qs ? `?${qs}` : ''}`;
+    const up = await fetch(target, { method: 'POST', headers, body: new Uint8Array(body), signal: ctrl.signal })
       .catch((e: Error) => { if (!ctrl.signal.aborted) o.onError?.(e, req); throw new HttpError(502, '连不上模型服务，请检查服务端配置的模型地址'); });
-    res.writeHead(up.status, { 'content-type': up.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store', 'x-accel-buffering': 'no', ...(up.headers.get('request-id') && { 'request-id': up.headers.get('request-id')! }) });
+    res.writeHead(up.status, { 'content-type': up.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store', 'x-accel-buffering': 'no', ...Object.fromEntries(['request-id', 'x-request-id'].flatMap(h => up.headers.get(h) ? [[h, up.headers.get(h)!]] : [])) });
     try { if (up.body) for await (const c of up.body) res.write(c); } catch (e) { if (!ctrl.signal.aborted) o.onError?.(e, req); }
     res.end();
   }

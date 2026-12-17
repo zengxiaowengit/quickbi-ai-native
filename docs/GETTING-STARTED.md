@@ -7,8 +7,8 @@
 | 先看看效果 | `pnpm install && pnpm dev` | [1](#1-本地跑起来) |
 | 接我们自己的 StarRocks、配置库和登录 | 改示例服务端里的三处 | [2](#2-接自己的环境) |
 | 建数据集和看板 | 在界面上点，或者让 AI 建 | [3](#3-建数据集和看板) |
-| 页面里的 AI 助手用真模型 | 设一个环境变量 | [4](#4-页面里的-ai-助手) |
-| 让 Claude Code 等 AI 客户端操作 BI | 复制一条命令 | [5](#5-让外部-ai-操作-bimcp) |
+| 页面里的 AI 助手用真模型（通义、DeepSeek、GLM、Claude 等） | 设两三个环境变量 | [4](#4-页面里的-ai-助手) |
+| 让支持 MCP 的 AI 客户端操作 BI | 复制一个地址或一条命令 | [5](#5-让外部-ai-操作-bimcp) |
 | 接到 Agent 平台或自己写的 Agent | 导入一个地址，或调两个接口 | [6](#6-接到-agent-平台或自己的-agenttools) |
 | 嵌到别的系统里 | iframe 或 React 组件 | [7](#7-嵌到别的系统里) |
 | 上线 | `pnpm build`，再用 node 启动 | [8](#8-上线) |
@@ -26,7 +26,7 @@ pnpm dev          # http://localhost:5181
 
 - 自带模拟数仓和几个示例看板，不需要连 StarRocks。
 - 地址加 `?user=viewer` 是只读用户，加 `?user=analyst` 是另一个能编辑的用户，可以开两个窗口看实时同步。
-- 用 Claude Code 打开这个仓库时，根目录的 `.mcp.json` 已经配好了本地服务（`dc-bi`），确认启用后就能让 Claude Code 直接查数、改本地看板（要先 `pnpm dev`）。
+- 根目录的 `.mcp.json` 已经配好了本地服务（`dc-bi`）：用支持项目级 MCP 配置的客户端（如 Claude Code）打开这个仓库，确认启用后就能直接查数、改本地看板（要先 `pnpm dev`）。
 
 ## 2. 接自己的环境
 
@@ -67,35 +67,50 @@ const api = createApi({
 
 ## 4. 页面里的 AI 助手
 
-不配置时用的是演示助手，只认几类固定说法。接真模型只需要在启动服务端时设环境变量，**前端不用重新打包，浏览器里也没有 Key**：
+不配置时用的是演示助手，只认几类固定说法。接真模型只需要在启动服务端时设环境变量，**前端不用重新打包，浏览器里也没有 Key**。不绑定哪一家：OpenAI 兼容接口（通义千问、DeepSeek、智谱 GLM、Kimi、豆包、vLLM / Ollama 私有部署，以及大多数公司模型网关）和 Anthropic 接口（Claude）都能接。
 
 ```bash
 cp examples/sales-demo/.env.example examples/sales-demo/.env.local    # 然后编辑 .env.local
-# 或者直接在启动命令前设置：
-DCBI_LLM_URL=https://llm-gateway.example.com pnpm dev
+# 或者直接在启动命令前设置，例如：
+DCBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 DCBI_LLM_MODEL=qwen-plus DCBI_LLM_KEY=sk-... pnpm dev
 ```
 
 | 变量 | 说明 |
 |---|---|
-| `DCBI_LLM_URL` | 公司模型网关地址，或 `https://api.anthropic.com`。设置了就启用模型助手 |
+| `DCBI_LLM_URL` | 模型接口地址。设置了就启用模型助手 |
+| `DCBI_LLM_MODEL` | 模型名。OpenAI 兼容接口必填（如 `qwen-plus`、`deepseek-chat`、`glm-4.6`）；Anthropic 不填默认 `claude-opus-5-5` |
 | `DCBI_LLM_KEY` | 上游要的 Key，只留在服务端。网关自己注入 Key 时不填 |
-| `DCBI_LLM_MODEL` | 可选，默认 `claude-opus-5-5` |
-| `DCBI_LLM_FALLBACKS` | 网关不支持 beta 参数时设为 `off`，关闭拒答后自动换模型 |
+| `DCBI_LLM_PROTOCOL` | 接口格式 `openai` 或 `anthropic`。不填时按地址判断：`api.anthropic.com` 是 anthropic，其余都按 openai |
+| `DCBI_LLM_FALLBACKS` | 只对 anthropic：网关不支持 beta 参数时设为 `off`，关闭拒答后自动换模型 |
 
-原理：浏览器把请求发到本系统的 `/api/llm/v1/messages`，服务端加上 Key 转发给上游，流式结果原样返回。只有能用 AI 接口的用户能调用，别的网站发来的请求会被拒绝。页面启动时读 `/api/me` 里的 `assistant`，不为空就自动换成模型助手（顶栏助手标题旁显示模型名）。
+常见地址（OpenAI 兼容接口写到版本号为止，系统会在后面接 `/chat/completions`）：
 
-自己写服务端时，对应的是 `createApi({ llm: { upstream, apiKey, model } })`。业务口径（如“毛利指利润金额”）写在 `createClaudeAgent` 的 `instructions` 里，见 `examples/sales-demo/src/main.tsx`。
+| 模型 | `DCBI_LLM_URL` |
+|---|---|
+| 公司模型网关 | 网关给的地址，如 `https://llm-gateway.example.com/v1` |
+| 通义千问 | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| DeepSeek | `https://api.deepseek.com` |
+| 智谱 GLM | `https://open.bigmodel.cn/api/paas/v4` |
+| vLLM / Ollama 私有部署 | `http://<主机>:8000/v1`、`http://<主机>:11434/v1` |
+| Claude | `https://api.anthropic.com` |
+
+模型要支持函数调用（tools）。助手每一步都靠调用工具完成，不支持的模型只能聊天，查不了数也改不了看板。
+
+原理：浏览器把请求发到本系统的 `/api/llm/...`（OpenAI 兼容是 `/api/llm/chat/completions`，Anthropic 是 `/api/llm/v1/messages`），服务端加上 Key 转发给上游，流式结果原样返回。只有能用 AI 接口的用户能调用，别的网站发来的请求会被拒绝。页面启动时读 `/api/me` 里的 `assistant`，按其中的 `protocol` 选适配器，自动换成模型助手（助手标题旁显示模型名）。
+
+自己写服务端时，对应的是 `createApi({ llm: { protocol, upstream, apiKey, model } })`。页面上用 `@dc-bi/ai/openai` 的 `createOpenAIAgent` 或 `@dc-bi/ai/claude` 的 `createClaudeAgent`；业务口径（如“毛利指利润金额”）写在它们的 `instructions` 里，见 `examples/sales-demo/src/main.tsx`。别的接口格式：实现 `Agent` 接口（`send` / `reset` / `label`），工具执行用 `engineToolset(engine).run`。
 
 ## 5. 让外部 AI 操作 BI（MCP）
 
-打开页面，左下角“配置 · AI 接入”，里面的地址已经按当前部署填好，点“复制”就行：
+打开页面，左下角“配置 · AI 接入”，里面的地址已经按当前部署填好，点“复制”就行。
 
-```bash
-claude mcp add --transport http --scope user dc-bi https://<部署地址>/api/mcp
-```
+- **任何支持 MCP 的客户端或 Agent 平台**：填 `https://<部署地址>/api/mcp`（Streamable HTTP）。
+- **Claude Code**：一条命令，之后所有项目都能用：
 
-- **团队共享**：把面板里的 `.mcp.json` 放进代码仓库根目录，团队成员用 Claude Code 打开项目时会提示启用。
-- **其他 MCP 客户端**：填 `https://<部署地址>/api/mcp`（Streamable HTTP）。
+  ```bash
+  claude mcp add --transport http --scope user dc-bi https://<部署地址>/api/mcp
+  ```
+- **团队共享**：把面板里的 `.mcp.json` 放进代码仓库根目录，支持项目级 MCP 配置的客户端（如 Claude Code）打开项目时会提示启用。
 - **身份**：MCP 请求和页面请求一样经过 `auth`。部署在登录网关后面、要在系统外带认证头时，接入方给 `<DcBI connect={{ api: './api', header: 'Authorization: Bearer <令牌>' }}>`，面板给出的命令里就会带上这个头。
 - 连上之后可以直接说：“列出所有看板”“经营总览的销售趋势改成按周”“检查一下区域分析”。只读用户只拿到查看类工具。
 
@@ -105,12 +120,12 @@ claude mcp add --transport http --scope user dc-bi https://<部署地址>/api/mc
 
 **自己写的 Agent**：两个接口。
 
-1. `GET /api/tools?format=anthropic`（或 `openai`；不填是 MCP 的写法）拿到工具定义，直接放进模型请求的 `tools`。返回里的 `guide` 是规则说明，放进系统提示词。
+1. `GET /api/tools?format=openai` 拿到工具定义，直接放进模型请求的 `tools`。`openai` 适用于通义千问、DeepSeek、GLM 等 OpenAI 兼容模型，`anthropic` 适用于 Claude，不填是 MCP 的写法。返回里的 `guide` 是规则说明，放进系统提示词。
 2. 模型要调用工具时，`POST /api/tools/<工具名>`，请求体就是工具参数：成功返回 `{ result }`，出错返回 `{ message }`。出错信息里带着可用的取值，原样交给模型，它会自己改正。
 3. 同一段对话用同一个请求头 `x-dcbi-session`，服务端会保留当前看板和查询条件。
 
 ```bash
-curl "https://<部署地址>/api/tools?format=anthropic"
+curl "https://<部署地址>/api/tools?format=openai"
 curl -X POST "https://<部署地址>/api/tools/query_data" -H "content-type: application/json" \
   -H "x-dcbi-session: my-agent" -d '{"dims":["area"],"measures":["amount"],"sort":"amount","limit":5}'
 ```
@@ -118,7 +133,7 @@ curl -X POST "https://<部署地址>/api/tools/query_data" -H "content-type: app
 循环的写法：
 
 ```
-tools, guide ← GET /api/tools?format=anthropic
+tools, guide ← GET /api/tools?format=openai（或 anthropic）
 loop:
   回复 ← 模型(system = guide, tools, 对话)
   回复里没有工具调用 → 结束
@@ -164,5 +179,8 @@ PORT=8080 DCBI_DB=/data/dc-bi.db node examples/sales-demo/dist-server/main.js
 | 修改返回 409 | 别人先改了同一个看板。页面会自动载入最新内容并提示；AI 会重新读取后再改 |
 | 助手标题旁显示“演示（无模型）” | 服务端没有设置 `DCBI_LLM_URL`（`/api/me` 里 `assistant` 是 null） |
 | 助手提示“连不上模型服务” | `DCBI_LLM_URL` 写错，或服务端访问不到网关 |
+| 启动时报“要写模型名” | OpenAI 兼容接口没有设 `DCBI_LLM_MODEL` |
+| 助手提示“模型服务出错（404）” | 地址多写或少写了 `/v1`：OpenAI 兼容接口写到版本号为止；也可能是 `DCBI_LLM_PROTOCOL` 和上游格式不一致 |
+| 助手只聊天，不查数也不改看板 | 模型不支持函数调用（tools），换一个支持的模型 |
 | Agent 平台导入 OpenAPI 后地址不对 | 反向代理没有传转发头，设置 `DCBI_PUBLIC_URL` |
 | 启动时打印 SQLite ExperimentalWarning | Node 24 的 `node:sqlite` 的提示，不影响使用 |

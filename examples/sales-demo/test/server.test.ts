@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { BIError, ConflictError, clone, createEngine, createHttpSource, createHttpStore, type Engine } from '@dc-bi/core';
 import { createApi, createDataService, createRepo, openSqlite, schemaSql, starrocks } from '@dc-bi/server';
-import { createDemoApp } from '../server/app';
+import { createDemoApp, llmFromEnv } from '../server/app';
 import { seedConfig } from '../server/seed';
 
 const U = { id: 'u1', name: '张三' };
@@ -403,13 +403,15 @@ test('页面助手接模型：服务端转发到上游，真 Key 只在服务端
     });
   });
   await new Promise<void>(r => upstream.listen(0, '127.0.0.1', r));
-  const app = await createDemoApp({ latency: 0, llm: { upstream: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/`, apiKey: 'sk-server', model: 'claude-opus-5-5' } });
+  const app = await createDemoApp({ latency: 0, llm: { protocol: 'anthropic', upstream: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/`, apiKey: 'sk-server', model: 'claude-opus-5-5' } });
   const server = createServer((req, res) => void app.api(req, res, (req.url ?? '/').slice(4)));
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   try {
     const me = await (await fetch(`${base}/me`)).json();
-    expect(me.assistant).toEqual({ path: '/llm', model: 'claude-opus-5-5', fallbacks: true });
+    expect(me.assistant).toEqual({ protocol: 'anthropic', path: '/llm', model: 'claude-opus-5-5', fallbacks: true });
+    // 另一种格式的地址不转发
+    expect((await fetch(`${base}/llm/chat/completions`, { method: 'POST', body: '{}' })).status).toBe(404);
     const body = JSON.stringify({ model: 'claude-opus-5-5', max_tokens: 10, stream: true, messages: [{ role: 'user', content: '你好' }] });
     const res = await fetch(`${base}/llm/v1/messages?beta=true`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-api-key': 'via-gateway', 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01' } });
     expect(res.status).toBe(200);
@@ -431,4 +433,50 @@ test('页面助手接模型：服务端转发到上游，真 Key 只在服务端
     await Promise.all([new Promise(r => server.close(r)), new Promise(r => upstream.close(r))]);
     await app.repo.db.close();
   }
+});
+
+test('页面助手接 OpenAI 兼容模型（通义、DeepSeek、GLM 等）：转发到 <上游>/chat/completions，Key 以 Bearer 发送', async () => {
+  const got: { url?: string; headers?: Record<string, unknown>; body?: string }[] = [];
+  const upstream = createServer((req, res) => {
+    let b = '';
+    req.on('data', c => (b += c));
+    req.on('end', () => {
+      got.push({ url: req.url, headers: req.headers, body: b });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'x-request-id': 'r-9' });
+      res.write('data: {"choices":[{"index":0,"delta":{"content":"你好"}}]}\n\n');
+      setTimeout(() => res.end('data: [DONE]\n\n'), 20);
+    });
+  });
+  await new Promise<void>(r => upstream.listen(0, '127.0.0.1', r));
+  const app = await createDemoApp({ latency: 0, llm: { protocol: 'openai', upstream: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/compatible-mode/v1/`, apiKey: 'sk-server', model: 'qwen-plus' } });
+  const server = createServer((req, res) => void app.api(req, res, (req.url ?? '/').slice(4)));
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+  try {
+    expect((await (await fetch(`${base}/me`)).json()).assistant).toEqual({ protocol: 'openai', path: '/llm', model: 'qwen-plus', fallbacks: false });
+    const body = JSON.stringify({ model: 'qwen-plus', stream: true, messages: [{ role: 'user', content: '你好' }] });
+    const res = await fetch(`${base}/llm/chat/completions`, { method: 'POST', body, headers: { 'content-type': 'application/json', authorization: 'Bearer from-browser' } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-request-id')).toBe('r-9');
+    expect(await res.text()).toBe('data: {"choices":[{"index":0,"delta":{"content":"你好"}}]}\n\ndata: [DONE]\n\n');
+    // 浏览器带来的 Authorization 不转发，换成服务端的 Key
+    expect(got[0]).toMatchObject({ url: '/compatible-mode/v1/chat/completions', body, headers: { authorization: 'Bearer sk-server' } });
+    expect(got[0].headers!['x-api-key']).toBeUndefined();
+    expect((await fetch(`${base}/llm/v1/messages`, { method: 'POST', body })).status).toBe(404);
+    expect(got).toHaveLength(1);
+  } finally {
+    app.api.close();
+    server.closeAllConnections(); upstream.closeAllConnections();
+    await Promise.all([new Promise(r => server.close(r)), new Promise(r => upstream.close(r))]);
+    await app.repo.db.close();
+  }
+});
+
+test('环境变量配置模型：按地址判断接口格式，OpenAI 兼容必须写模型名', () => {
+  expect(llmFromEnv({})).toBeUndefined();
+  expect(llmFromEnv({ DCBI_LLM_URL: 'https://api.anthropic.com' })).toMatchObject({ protocol: 'anthropic', model: undefined, fallbacks: true });
+  expect(llmFromEnv({ DCBI_LLM_URL: 'https://api.deepseek.com', DCBI_LLM_MODEL: 'deepseek-chat', DCBI_LLM_KEY: 'k' })).toMatchObject({ protocol: 'openai', model: 'deepseek-chat', apiKey: 'k' });
+  expect(llmFromEnv({ DCBI_LLM_URL: 'https://gw.example.com', DCBI_LLM_PROTOCOL: 'anthropic', DCBI_LLM_FALLBACKS: 'off' })).toMatchObject({ protocol: 'anthropic', fallbacks: false });
+  expect(() => llmFromEnv({ DCBI_LLM_URL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' })).toThrow(/DCBI_LLM_MODEL/);
+  expect(() => llmFromEnv({ DCBI_LLM_URL: 'https://gw.example.com', DCBI_LLM_PROTOCOL: 'gemini', DCBI_LLM_MODEL: 'x' })).toThrow(/openai 或 anthropic/);
 });

@@ -11,19 +11,21 @@ import { createDemoAgent } from './demo-agent';
 const who = new URLSearchParams(location.search).get('user');
 const headers = (): Record<string, string> => (who ? { 'x-dcbi-user': who } : {});
 
-type AssistantInfo = { path: string; model: string | null; fallbacks: boolean } | null;
+type AssistantInfo = { protocol: 'openai' | 'anthropic'; path: string; model: string | null; fallbacks: boolean } | null;
+const INSTRUCTIONS = '“销售额”指订单金额（amount），“毛利”指利润金额（profit），“毛利率”指利润率（rate）。';
 /**
- * 选助手：服务端配置了模型（/api/me 的 assistant 不为空）就用 Claude，请求经 /api/llm 转发，浏览器里没有 Key；
- * 没配置时用只认关键词的演示助手。SDK 按需加载。
+ * 选助手：服务端配置了模型（/api/me 的 assistant 不为空）就按上游格式选适配器，请求经 /api/llm 转发，浏览器里没有 Key；
+ * 没配置时用只认关键词的演示助手。适配器按需加载。
  */
 async function makeAgent(engine: Engine, info: AssistantInfo): Promise<Agent> {
   if (!info) return createDemoAgent(engine);
+  const baseURL = new URL(`./api${info.path}`, location.href).href;
+  if (info.protocol === 'openai') {
+    const { createOpenAIAgent } = await import('@dc-bi/ai/openai');
+    return createOpenAIAgent(engine, { baseURL, model: info.model ?? '', headers: headers(), instructions: INSTRUCTIONS });
+  }
   const { createClaudeAgent } = await import('@dc-bi/ai/claude');
-  return createClaudeAgent(engine, {
-    baseURL: new URL(`./api${info.path}`, location.href).href, defaultHeaders: headers(),
-    model: info.model ?? undefined, fallbacks: info.fallbacks,
-    instructions: '“销售额”指订单金额（amount），“毛利”指利润金额（profit），“毛利率”指利润率（rate）。'
-  });
+  return createClaudeAgent(engine, { baseURL, defaultHeaders: headers(), model: info.model ?? undefined, fallbacks: info.fallbacks, instructions: INSTRUCTIONS });
 }
 
 /** 助手的示例问题：按当前看板的数据集和组件生成，换看板就跟着变 */

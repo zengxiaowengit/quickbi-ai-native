@@ -13,13 +13,13 @@ export function connectSnippets(o: ConnectOptions, href = location.href): Snippe
   const at = h?.indexOf(':') ?? -1, hk = h && at > 0 ? h.slice(0, at).trim() : '', hv = h && at > 0 ? h.slice(at + 1).trim() : '';
   const H = h ? ` -H "${h}"` : '';
   return [
+    { id: 'mcp', title: 'MCP 地址', note: '任何支持 MCP（Streamable HTTP）的 AI 客户端或 Agent 平台，填这个地址就能用。', text: mcp },
     { id: 'claude', title: 'Claude Code', note: '在终端执行一次，之后在所有项目里都能用。', text: `claude mcp add --transport http --scope user ${name} ${mcp}${h ? ` --header "${h}"` : ''}` },
-    { id: 'project', title: '团队共享（.mcp.json）', note: '放在代码仓库根目录，团队成员用 Claude Code 打开项目时会提示启用。', text: JSON.stringify({ mcpServers: { [name]: { type: 'http', url: mcp, ...(hk && { headers: { [hk]: hv } }) } } }, null, 2) },
-    { id: 'mcp', title: '其他 MCP 客户端', note: '支持 Streamable HTTP 的客户端填这个地址。', text: mcp },
+    { id: 'project', title: '团队共享（.mcp.json）', note: '放在代码仓库根目录，支持项目级 MCP 配置的客户端（如 Claude Code）打开项目时会提示启用。', text: JSON.stringify({ mcpServers: { [name]: { type: 'http', url: mcp, ...(hk && { headers: { [hk]: hv } }) } } }, null, 2) },
     { id: 'openapi', title: 'Agent 平台', note: '在平台里选“从 URL 导入 OpenAPI”，每条命令是一个工具。', text: `${api}/openapi.json` },
     {
-      id: 'tools', title: '自己写的 Agent', note: '第一行拿到工具定义，直接放进模型请求的 tools（format 可选 anthropic、openai，不填是 MCP 的写法）；模型要调用某个工具时，按第二行 POST 到对应的命令，请求体就是工具参数。同一个 x-dcbi-session 保留当前看板和条件。',
-      text: `curl${H} "${api}/tools?format=anthropic"\ncurl${H} -X POST "${api}/tools/list_datasets" -H "content-type: application/json" -H "x-dcbi-session: my-agent" -d '{}'`
+      id: 'tools', title: '自己写的 Agent', note: '第一行拿到工具定义，直接放进模型请求的 tools：format=openai 适用于通义千问、DeepSeek、GLM 等 OpenAI 兼容模型，format=anthropic 适用于 Claude，不填是 MCP 的写法。模型要调用某个工具时，按第二行 POST 到对应的命令，请求体就是工具参数。同一个 x-dcbi-session 保留当前看板和条件。',
+      text: `curl${H} "${api}/tools?format=openai"\ncurl${H} -X POST "${api}/tools/list_datasets" -H "content-type: application/json" -H "x-dcbi-session: my-agent" -d '{}'`
     }
   ];
 }

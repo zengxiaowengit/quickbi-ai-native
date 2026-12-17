@@ -11,7 +11,8 @@ describe('AI 接入', () => {
     expect(s.mcp).toBe('https://bi.example.com/api/mcp');
     expect(s.openapi).toBe('https://bi.example.com/api/openapi.json');
     expect(JSON.parse(s.project)).toEqual({ mcpServers: { 'dc-bi': { type: 'http', url: 'https://bi.example.com/api/mcp' } } });
-    expect(s.tools).toContain('"https://bi.example.com/api/tools?format=anthropic"');
+    expect(s.tools).toContain('"https://bi.example.com/api/tools?format=openai"');
+    expect(connectSnippets({ api: '/api' }, 'https://bi.example.com/').map(x => x.id)).toEqual(['mcp', 'claude', 'project', 'openapi', 'tools']);
   });
 
   test('需要认证头时写进每一种配置', () => {

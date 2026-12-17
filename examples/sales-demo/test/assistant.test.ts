@@ -1,8 +1,9 @@
-// AI 助手：Claude 适配器的工具循环（用假客户端，不发真实请求）和示例里的演示助手。
+// AI 助手：Claude 和 OpenAI 兼容两种适配器的工具循环（用假客户端 / 假接口，不发真实请求）和示例里的演示助手。
 import { describe, expect, test } from 'vitest';
 import { builtinWidgets, createEngine, createMemoryStore, type BIConfig, type Dataset } from '@dc-bi/core';
 import type { AgentStep } from '@dc-bi/ai';
 import { createClaudeAgent, type ClaudeAgentOptions } from '@dc-bi/ai/claude';
+import { createOpenAIAgent } from '@dc-bi/ai/openai';
 import { sales, seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 import { createDemoAgent } from '../src/demo-agent';
@@ -95,6 +96,92 @@ describe('Claude 适配器', () => {
     expect(calls[0].betas).toBeUndefined();
     expect(calls[0].fallbacks).toBeUndefined();
     expect(calls[0].output_config).toEqual({ effort: 'high' });
+  });
+});
+
+/** 假的 Chat Completions 接口：每次请求按顺序取一个回复，流式回复按 7 字节切片发出（测试跨片拼接） */
+type Chunk = Record<string, unknown>;
+function fakeOpenAI(replies: ({ status: number; body: string } | Chunk[])[]) {
+  const calls: { url: string; headers: Record<string, string>; body: any }[] = [];
+  const fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(init.body as string) });
+    const r = replies.shift() ?? [{ choices: [{ delta: { content: '（没有更多回复）' }, finish_reason: 'stop' }] }];
+    if (!Array.isArray(r)) return new Response(r.body, { status: r.status });
+    const text = r.map(c => `data: ${JSON.stringify(c)}\r\n\r\n`).join('') + 'data: [DONE]\n\n', bytes = new TextEncoder().encode(text);
+    return new Response(new ReadableStream({
+      start(ctl) { for (let i = 0; i < bytes.length; i += 7) ctl.enqueue(bytes.slice(i, i + 7)); ctl.close(); }
+    }), { headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof globalThis.fetch;
+  return { fetch, calls };
+}
+const say = (content: string, finish_reason?: string): Chunk => ({ choices: [{ index: 0, delta: { content }, finish_reason: finish_reason ?? null }] });
+const call = (index: number, id: string | undefined, name: string | undefined, args: string): Chunk =>
+  ({ choices: [{ index: 0, delta: { tool_calls: [{ index, ...(id && { id, type: 'function' }), function: { ...(name && { name }), arguments: args } }] } }] });
+const finish = (finish_reason: string): Chunk => ({ choices: [{ index: 0, delta: {}, finish_reason }] });
+
+describe('OpenAI 兼容适配器（通义、DeepSeek、GLM 等）', () => {
+  test('工具循环：参数分片拼接、按顺序执行、错误回传、思考内容原样带回', async () => {
+    const e = await boot(), steps: AgentStep[] = [];
+    let streamed = '';
+    const { fetch, calls } = fakeOpenAI([
+      [{ choices: [{ index: 0, delta: { reasoning_content: '先查区域' } }] }, say('我查一下。'),
+        call(0, 'c1', 'query_data', '{"dims":["area"],'), call(0, undefined, undefined, '"measures":["amount"],"sort":"amount","limit":3}'), finish('tool_calls')],
+      [call(0, 'c2', 'no_such_tool', '{}'), call(1, 'c3', 'set_query', '{"filters":[{"field":"area",'), call(1, undefined, undefined, '"values":["华东"]}]}'),
+        call(2, 'c4', 'refresh', '{坏的'), finish('tool_calls')],
+      [say('华东'), say('最高。', 'stop')]
+    ]);
+    const agent = createOpenAIAgent(e, { baseURL: '/api/llm/', model: 'qwen-plus', apiKey: 'k', extraBody: { enable_thinking: false }, fetch });
+    const answer = await agent.send('哪个区域最高？只看它', { onText: d => { streamed += d; }, onStep: s => steps.push(s) });
+
+    expect(agent.label).toBe('qwen-plus');
+    expect(answer).toBe('华东最高。');
+    expect(streamed).toBe('我查一下。华东最高。');
+    expect(steps.map(s => [s.name, s.ok])).toEqual([['query_data', true], ['no_such_tool', false], ['set_query', true], ['refresh', false]]);
+    expect(steps[3].error).toMatch(/不是 JSON 对象/);
+    expect(e.state.filters).toEqual([{ field: 'area', values: ['华东'] }]);
+    expect(e.log.filter(l => l.by === 'ai').map(l => l.name)).toEqual(['query_data', 'set_query']);
+
+    const first = calls[0];
+    expect(first.url).toBe('/api/llm/chat/completions');
+    expect(first.headers.authorization).toBe('Bearer k');
+    expect(first.body).toMatchObject({ model: 'qwen-plus', stream: true, enable_thinking: false });
+    expect(first.body.tools.every((t: any) => t.type === 'function' && t.function.parameters.type === 'object')).toBe(true);
+    expect(first.body.messages[0].role).toBe('system');
+    expect(first.body.messages[1]).toMatchObject({ role: 'user', content: expect.stringContaining('<current_view>') });
+
+    const m1 = calls[1].body.messages;
+    expect(m1.at(-2)).toEqual({ role: 'assistant', content: '我查一下。', reasoning_content: '先查区域',
+      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'query_data', arguments: '{"dims":["area"],"measures":["amount"],"sort":"amount","limit":3}' } }] });
+    expect(m1.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'c1' });
+    expect(JSON.parse(m1.at(-1).content).rows).toHaveLength(3);
+    // 一次返回多个调用：一条 assistant 消息带全部 tool_calls，后面按顺序各跟一条 tool 结果
+    const m2 = calls[2].body.messages.slice(-4);
+    expect(m2[0].tool_calls.map((c: any) => c.id)).toEqual(['c2', 'c3', 'c4']);
+    expect(m2.slice(1).map((x: any) => [x.role, x.tool_call_id, x.content.startsWith('出错')])).toEqual([['tool', 'c2', true], ['tool', 'c3', false], ['tool', 'c4', true]]);
+    // 历史只追加：第 3 次请求的前缀就是第 2 次请求的全部消息
+    expect(calls[2].body.messages.slice(0, m1.length)).toEqual(m1);
+  });
+
+  test('拦截和截断时退回本轮；接口报错给出能看懂的提示', async () => {
+    const e = await boot();
+    const { fetch, calls } = fakeOpenAI([
+      [say('', 'content_filter')],
+      [call(0, 'c1', 'refresh', '{}'), finish('length')],
+      { status: 401, body: '{"error":{"message":"Incorrect API key"}}' },
+      { status: 400, body: '{"error":{"message":"model not found","code":"model_not_found"}}' },
+      [{ error: { message: 'quota exceeded' } }],
+      [say('好的', 'stop')]
+    ]);
+    const agent = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'deepseek-chat', fetch });
+    expect(await agent.send('a')).toMatch(/无法处理/);
+    await expect(agent.send('b')).rejects.toThrow(/截断/);
+    await expect(agent.send('c')).rejects.toThrow(/认证失败/);
+    await expect(agent.send('d')).rejects.toThrow('模型服务出错（400）：model not found');
+    await expect(agent.send('e')).rejects.toThrow(/quota exceeded/);
+    expect(await agent.send('f')).toBe('好的');
+    expect(calls[5].body.messages).toHaveLength(2);
+    expect(calls[0].headers.authorization).toBeUndefined();
+    expect(e.log.some(l => l.name === 'refresh')).toBe(false);
   });
 });
 
