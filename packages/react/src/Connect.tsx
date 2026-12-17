@@ -17,6 +17,11 @@ export function connectSnippets(o: ConnectOptions, href = location.href): Snippe
     { id: 'claude', title: 'Claude Code', note: '在终端执行一次，之后在所有项目里都能用。', text: `claude mcp add --transport http --scope user ${name} ${mcp}${h ? ` --header "${h}"` : ''}` },
     { id: 'project', title: '团队共享（.mcp.json）', note: '放在代码仓库根目录，支持项目级 MCP 配置的客户端（如 Claude Code）打开项目时会提示启用。', text: JSON.stringify({ mcpServers: { [name]: { type: 'http', url: mcp, ...(hk && { headers: { [hk]: hv } }) } } }, null, 2) },
     { id: 'openapi', title: 'Agent 平台', note: '在平台里选“从 URL 导入 OpenAPI”，每条命令是一个工具。', text: `${api}/openapi.json` },
+    ...(o.ask ? [{
+      id: 'ask', title: '问数（手机 App、其他系统）',
+      note: '把问题交给本系统的 AI 回答：返回结论 text 和结果页 shares（url 用浏览器或 WebView 打开，embed 是 iframe 嵌入代码；打开时按打开人的权限实时查数）。MCP 客户端直接调 ask 工具。追问时带上返回的 conversation；expires_days 设链接有效天数，不传为永久。',
+      text: `curl${H} -X POST "${api}/tools/ask" -H "content-type: application/json" -d '{"question":"今年华东各省销售额怎么样"}'`
+    }] : []),
     {
       id: 'tools', title: '自己写的 Agent', note: '第一行拿到工具定义，直接放进模型请求的 tools：format=openai 适用于通义千问、DeepSeek、GLM 等 OpenAI 兼容模型，format=anthropic 适用于 Claude，不填是 MCP 的写法。模型要调用某个工具时，按第二行 POST 到对应的命令，请求体就是工具参数。同一个 x-dcbi-session 保留当前看板和条件。',
       text: `curl${H} "${api}/tools?format=openai"\ncurl${H} -X POST "${api}/tools/list_datasets" -H "content-type: application/json" -H "x-dcbi-session: my-agent" -d '{}'`

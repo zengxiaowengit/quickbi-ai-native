@@ -100,7 +100,7 @@ async function main() {
     />
   );
   // connect：目录底部“AI 接入”里给出 MCP、OpenAPI、工具接口的地址和一键复制的命令
-  createRoot(document.getElementById('root')!).render(<DcBI engine={engine} brand="数据可视化" tag="示例数据" assistant={assistant} connect={me.canAi ? { api: './api' } : undefined} />);
+  createRoot(document.getElementById('root')!).render(<DcBI engine={engine} brand="数据可视化" tag="示例数据" assistant={assistant} connect={me.canAi ? { api: './api', ask: !!me.assistant } : undefined} />);
 }
 
 main().catch(e => {

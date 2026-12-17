@@ -10,10 +10,10 @@
 | 页面里的 AI 助手用真模型（通义、DeepSeek、GLM、Claude 等） | 设两三个环境变量 | [4](#4-页面里的-ai-助手) |
 | 让支持 MCP 的 AI 客户端操作 BI | 复制一个地址或一条命令 | [5](#5-让外部-ai-操作-bimcp) |
 | 接到 Agent 平台或自己写的 Agent | 导入一个地址，或调两个接口 | [6](#6-接到-agent-平台或自己的-agenttools) |
-| 嵌到别的系统里 | iframe 或 React 组件 | [7](#7-嵌到别的系统里) |
+| 手机 App、其他系统里问数并看图 | 调一个 ask 工具，拿到链接 | [7](#7-手机和其他系统问数分享嵌入) |
 | 上线 | `pnpm build`，再用 node 启动 | [8](#8-上线) |
 
-后面三种 AI 接入方式（第 4–6 步）走的是同一批命令：和界面上的按钮一样校验，修改进同一份版本历史（标为 AI），所有打开的页面实时更新，改坏了可以回滚。
+后面几种 AI 接入方式（第 4–7 步）走的是同一批命令：和界面上的按钮一样校验，修改进同一份版本历史（标为 AI），所有打开的页面实时更新，改坏了可以回滚。
 
 ## 1. 本地跑起来
 
@@ -143,11 +143,61 @@ loop:
 
 页面左下角“配置 · AI 接入”里也有这几个地址和命令。
 
-## 7. 嵌到别的系统里
+## 7. 手机和其他系统：问数、分享、嵌入
 
-- **iframe**：地址是 `https://<部署地址>/#<看板 id>`。默认只允许同源页面嵌入，要嵌进别的网站时设置 `DCBI_FRAME`（允许嵌入的站点，空格分隔）。
-- **React 组件**：自己就是 React 的系统直接用 `<DcBI engine={engine} theme="light" hash={false} />`，写法见 `examples/sales-demo/src/main.tsx`。
-- 嵌入地址参数、单个组件嵌入、和宿主页面通信在规划中，见 [产品形态](PRODUCT-FORMS.md#b-嵌入整个看板或单个组件)。
+典型场景：用户在手机 App 里问“今年华东各省销售额怎么样”，App 显示结论，下面是可以点、可以筛选的图。分两步：**问数由我们来答（MCP 的 `ask`）**，**结果页由 App 自己选怎么显示（链接或 iframe）**。
+
+```
+手机 App ──MCP 调 ask──→ dc-bi：我们的 AI 查数（只读，按提问人的权限）→ 生成结果页
+         ←── text（结论）+ shares[]（url、embed）+ conversation（追问用）
+显示：url 用浏览器或 WebView 打开；或者把 embed（iframe）放进 App 的页面
+```
+
+**1. 问数**（服务端要先配好模型，见第 4 步）
+
+- MCP 客户端直接调 `ask` 工具；不用 MCP 的系统调 REST，效果一样：
+
+  ```bash
+  curl -X POST "https://<部署地址>/api/tools/ask" -H "content-type: application/json" \
+    -d '{"question":"今年华东各省销售额怎么样","expires_days":7}'
+  ```
+- 返回：
+
+  ```json
+  { "result": {
+      "text": "今年华东销售额 … 浙江最高 …\n查看图表：https://<部署地址>/?s=Xq3…",
+      "conversation": "6f0c…",
+      "shares": [{ "title": "华东各省销售额", "url": "https://<部署地址>/?s=Xq3…", "embed": "<iframe …>", "expires_at": "…" }] } }
+  ```
+  MCP 调用时，`text` 在 `content` 里，整个对象在 `structuredContent` 里。
+- 追问（“那华南呢”）时把 `conversation` 传回来，上下文还在；30 分钟不用会回收。
+- `expires_days` 设结果页链接的有效天数，不传为永久有效。
+- 问数会话是只读的，改不了看板；数据按提问人的身份查，StarRocks 权限照常生效。业务口径写在 `createApi({ llm: { instructions } })`。
+
+**2. 显示结果页**（下游自己选）
+
+| 方式 | 做法 | 适合 |
+|---|---|---|
+| 链接 | 用浏览器或 App 的 WebView 打开 `url` | 最快接入、原生 App、发到群里 |
+| iframe 嵌入 | 把 `embed` 放进页面。嵌入模式不显示顶栏；内容高度变化时向宿主发 `{ type: 'dc-bi:height', height }`，宿主据此调整 iframe 高度 | 自己的 H5 问数界面，图和对话排在一起 |
+
+结果页在手机上自动是手机布局；能筛选、联动、下钻、看数据。地址加 `theme=dark` 或 `theme=light` 固定主题。打开链接的人要能登录本系统（嵌进别的网站时把那个站点加进 `DCBI_FRAME`），看到的数据按打开人自己的权限实时查，不是截图。
+
+```js
+// 宿主页面：按嵌入页的内容调整 iframe 高度
+addEventListener('message', e => {
+  if (e.origin === 'https://<部署地址的域名>' && e.data?.type === 'dc-bi:height') iframe.style.height = e.data.height + 'px';
+});
+```
+
+**3. 人在页面上分享**
+
+看板标题栏的“分享”按钮、组件菜单里的“分享”：选有效期，复制链接或嵌入代码。和 AI 用的是同一条 `share` 命令；AI 助手里说“把这个看板分享出去，三天有效”也可以。分享看板和组件时链接引用看板本身，看板改了分享页跟着变；看板删了链接就打不开了。
+
+**整个系统嵌进别的系统**
+
+- iframe：地址是 `https://<部署地址>/#<看板 id>`。默认只允许同源页面嵌入，要嵌进别的网站时设置 `DCBI_FRAME`（允许嵌入的站点，空格分隔）。
+- React 组件：自己就是 React 的系统直接用 `<DcBI engine={engine} theme="light" hash={false} />`，写法见 `examples/sales-demo/src/main.tsx`。
 
 ## 8. 上线
 
@@ -163,7 +213,7 @@ PORT=8080 DCBI_DB=/data/dc-bi.db node examples/sales-demo/dist-server/main.js
 | `PORT` | 端口，默认 8080 |
 | `DCBI_DB` | 配置库文件，默认 `.data/dc-bi.db` |
 | `DCBI_STATIC` | 页面目录，默认 `dist-server` 旁边的 `dist` |
-| `DCBI_PUBLIC_URL` | 对外的接口地址，如 `https://bi.example.com/api`。反向代理没有传 `X-Forwarded-Host` / `X-Forwarded-Proto` 时要填，OpenAPI 文档里的地址用它 |
+| `DCBI_PUBLIC_URL` | 对外的接口地址，如 `https://bi.example.com/api`。反向代理没有传 `X-Forwarded-Host` / `X-Forwarded-Proto` 时要填，OpenAPI 文档和分享链接里的地址用它（分享链接是它的上一级加 `?s=<id>`） |
 | `DCBI_FRAME` | 允许用 iframe 嵌入的站点 |
 | `DCBI_LLM_*` | 页面助手的模型，见第 4 步 |
 
@@ -183,4 +233,8 @@ PORT=8080 DCBI_DB=/data/dc-bi.db node examples/sales-demo/dist-server/main.js
 | 助手提示“模型服务出错（404）” | 地址多写或少写了 `/v1`：OpenAI 兼容接口写到版本号为止；也可能是 `DCBI_LLM_PROTOCOL` 和上游格式不一致 |
 | 助手只聊天，不查数也不改看板 | 模型不支持函数调用（tools），换一个支持的模型 |
 | Agent 平台导入 OpenAPI 后地址不对 | 反向代理没有传转发头，设置 `DCBI_PUBLIC_URL` |
+| 分享链接的地址不对（内网地址、少了路径） | 同上，设置 `DCBI_PUBLIC_URL`；页面不在接口的上一级时，自己写服务端用 `createApi({ pageUrl })` |
+| 分享链接打开提示“链接已过期” | 分享时设了有效期，请分享人重新分享 |
+| 嵌入的 iframe 显示空白或拒绝连接 | 嵌入方的站点没有加进 `DCBI_FRAME` |
+| MCP 里没有 `ask` 工具 | 服务端没有配置模型（`DCBI_LLM_URL`） |
 | 启动时打印 SQLite ExperimentalWarning | Node 24 的 `node:sqlite` 的提示，不影响使用 |

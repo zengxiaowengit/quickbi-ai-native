@@ -49,6 +49,8 @@ export interface ConnectOptions {
   header?: string;
   /** MCP 服务名，默认 dc-bi */
   name?: string;
+  /** 服务端配置了模型、提供问数（ask）时为 true，面板里多一项“问数” */
+  ask?: boolean;
 }
 export interface ConfirmRequest { title: string; text: ReactNode; ok?: string; danger?: boolean }
 

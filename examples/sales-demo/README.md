@@ -37,7 +37,8 @@ pnpm check      # 类型检查 + 测试
 - **联动**：点击饼图扇区、柱子、表格行，其他组件按这个值筛选。查询栏下方会出现联动标签，点击标签取消联动。
 - **下钻**：“区域订单销售情况”可以从区域下钻到省份、城市，用面包屑返回。
 - **跳转**：点击带跳转的组件会打开“订单明细”并带上条件，用“返回”回到原看板。
-- **组件菜单（⋮）**：查看数据、查看 SQL、放大、导出 CSV、导出图片。
+- **组件菜单（⋮）**：查看数据、查看 SQL、放大、导出 CSV、导出图片、分享。
+- **分享**：看板标题栏的分享按钮或组件菜单的“分享”，选有效期后复制链接或嵌入代码。打开链接（`?s=<id>`）看到的是实时数据，手机上是手机布局；地址加 `embed=1` 是嵌入模式（没有顶栏，把高度告诉宿主页面）。只读访客也能分享。
 - **组件说明**：标题旁有 ⓘ 的组件，点开可以看说明和指标口径。
 - **主题**：顶栏的“主题”按钮选跟随系统、浅色或深色，按用户保存，下次打开还是这个主题；只读访客也能切。
 - **示例里已经配好的效果**：经营总览的柱图有平均线，交叉表有占比、同比和条件格式（利润率低于 10% 标 ✕，同比下降标 !）；区域分析的排行带同比；产品分析的子类排行取前 8 项，其余合并成“其他”。
@@ -136,6 +137,21 @@ curl -s -X POST localhost:5181/api/tools/check_dashboard -H 'content-type: appli
 curl -s localhost:5181/api/openapi.json | head -c 300                # OpenAPI 文档，Agent 平台“从 URL 导入”
 curl -s "localhost:5181/api/tools?format=openai" | head -c 300        # 函数调用格式的工具定义（Claude 用 format=anthropic），guide 是规则说明
 ```
+
+## 手机 App、别的系统问数
+
+服务端配置了模型（见上面“AI 助手”）后，MCP 里多一个 `ask` 工具，REST 是 `POST /api/tools/ask`：我们的 AI 在只读会话里查数作答，结果页做成分享链接。
+
+```bash
+curl -s -X POST localhost:5181/api/tools/ask -H 'content-type: application/json' \
+  -d '{"question":"今年华东各省销售额怎么样","expires_days":7}'
+# 返回 { result: { text, conversation, shares: [{ title, url, embed, expires_at }] } }
+# 追问：带上上一次的 conversation
+curl -s -X POST localhost:5181/api/tools/ask -H 'content-type: application/json' \
+  -d '{"question":"那华南呢","conversation":"<上一次返回的 conversation>"}'
+```
+
+`url` 用浏览器或 WebView 打开，`embed` 是 iframe 代码。不传 `expires_days` 时链接永久有效。
 
 完整步骤见 [从 0 开始](../../docs/GETTING-STARTED.md)。
 

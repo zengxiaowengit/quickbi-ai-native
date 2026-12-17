@@ -13,6 +13,9 @@ describe('AI 接入', () => {
     expect(JSON.parse(s.project)).toEqual({ mcpServers: { 'dc-bi': { type: 'http', url: 'https://bi.example.com/api/mcp' } } });
     expect(s.tools).toContain('"https://bi.example.com/api/tools?format=openai"');
     expect(connectSnippets({ api: '/api' }, 'https://bi.example.com/').map(x => x.id)).toEqual(['mcp', 'claude', 'project', 'openapi', 'tools']);
+    // 服务端配置了模型时多一项问数
+    const ask = connectSnippets({ api: '/api', ask: true }, 'https://bi.example.com/').find(x => x.id === 'ask')!;
+    expect(ask.text).toBe(`curl -X POST "https://bi.example.com/api/tools/ask" -H "content-type: application/json" -d '{"question":"今年华东各省销售额怎么样"}'`);
   });
 
   test('需要认证头时写进每一种配置', () => {
