@@ -6,13 +6,13 @@ import { Assistant, type Agent } from '@dc-bi/ai';
 import '@dc-bi/react/styles.css';
 import '@dc-bi/ai/styles.css';
 import { createDemoAgent } from './demo-agent';
+import { INSTRUCTIONS } from './instructions';
 
 /** 演示用：地址加 ?user=viewer（只读）或 ?user=analyst 切换身份。生产环境由登录态决定，不需要这个头 */
 const who = new URLSearchParams(location.search).get('user');
 const headers = (): Record<string, string> => (who ? { 'x-dcbi-user': who } : {});
 
 type AssistantInfo = { protocol: 'openai' | 'anthropic'; path: string; model: string | null; fallbacks: boolean } | null;
-const INSTRUCTIONS = '“销售额”指订单金额（amount），“毛利”指利润金额（profit），“毛利率”指利润率（rate）。';
 /**
  * 选助手：服务端配置了模型（/api/me 的 assistant 不为空）就按上游格式选适配器，请求经 /api/llm 转发，浏览器里没有 Key；
  * 没配置时用只认关键词的演示助手。适配器按需加载。

@@ -7,8 +7,11 @@ import type { Repo } from './repo';
 /** 页面地址 + ?s=<id>。page 不知道时给相对地址 */
 export const shareUrl = (id: string, page?: string) => (page ? new URL(`?s=${encodeURIComponent(id)}`, page).href : `?s=${encodeURIComponent(id)}`);
 
-/** 把配置库包装成某个用户身份的 ConfigStore。page() 返回页面地址，用来生成分享链接 */
-export function repoStore(repo: Repo, user: User, page?: () => string | undefined): ConfigStore {
+/** 会话里分享时用的上下文：页面地址（生成链接）、强制的有效期（服务端问数时由调用方指定）、记下生成过的链接 */
+export interface ShareContext { page?: string; shareDays?: number | null; shared?: (ShareLink & { title: string })[] }
+
+/** 把配置库包装成某个用户身份的 ConfigStore */
+export function repoStore(repo: Repo, user: User, ctx: () => ShareContext = () => ({})): ConfigStore {
   return {
     load: () => repo.load(),
     commit: (changes, meta) => repo.commit(user, changes, meta),
@@ -20,7 +23,12 @@ export function repoStore(repo: Repo, user: User, page?: () => string | undefine
     subscribe: fn => repo.subscribe(fn),
     loadPrefs: () => repo.getPrefs(user),
     savePrefs: p => repo.setPrefs(user, p),
-    createShare: async (body, days): Promise<ShareLink> => { const s = await repo.createShare(user, body, days); return { id: s.id, url: shareUrl(s.id, page?.()), expiresAt: s.expiresAt }; }
+    createShare: async (body, days): Promise<ShareLink> => {
+      const c = ctx(), s = await repo.createShare(user, body, c.shareDays !== undefined ? c.shareDays : days);
+      const link = { id: s.id, url: shareUrl(s.id, c.page), expiresAt: s.expiresAt };
+      c.shared?.push({ ...link, title: s.title });
+      return link;
+    }
   };
 }
 
@@ -37,12 +45,14 @@ export interface SessionOptions {
   /** 最多同时保留多少个会话，默认 500 */
   max?: number;
 }
-interface Session { id: string; user: User; engine: Engine; last: number; queue: Promise<unknown>; page?: string }
+export interface Session extends ShareContext { id: string; user: User; engine: Engine; last: number; queue: Promise<unknown>; shared: (ShareLink & { title: string })[] }
 export interface OpenOptions {
   /** 只读会话：不给修改类命令（服务端问数用） */
   readonly?: boolean;
   /** 页面地址（如 https://bi.example.com/），生成分享链接用；每次调用都可以更新 */
   page?: string;
+  /** 这次调用里分享的有效期，覆盖命令参数（服务端问数时由调用方指定）。undefined 表示不覆盖 */
+  shareDays?: number | null;
 }
 
 export function createSessions(o: SessionOptions) {
@@ -57,12 +67,13 @@ export function createSessions(o: SessionOptions) {
       if (hit.user.id !== user.id) throw Object.assign(new Error('这个会话属于其他用户'), { status: 403 });
       hit.last = Date.now();
       if (oo.page) hit.page = oo.page;
+      hit.shareDays = oo.shareDays;
       return hit;
     }
     if (map.size >= max) end([...map.values()].sort((a, b) => a.last - b.last)[0].id);
-    const s = { id, user, last: Date.now(), queue: Promise.resolve(), page: oo.page } as Session;
+    const s = { id, user, last: Date.now(), queue: Promise.resolve(), page: oo.page, shareDays: oo.shareDays, shared: [] } as unknown as Session;
     s.engine = await createEngine({
-      store: repoStore(o.repo, user, () => s.page), source: o.data.forUser(user), user, widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings,
+      store: repoStore(o.repo, user, () => s), source: o.data.forUser(user), user, widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings,
       canEdit: !oo.readonly && (o.canEdit ? await o.canEdit(user) : true)
     });
     map.set(id, s);

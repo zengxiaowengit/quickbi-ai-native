@@ -28,6 +28,10 @@ export interface ClaudeAgentOptions {
   fallbacks?: boolean;
   /** 追加到系统提示词后面的业务说明（如口径约定） */
   instructions?: string;
+  /** 替换默认的系统提示词（页面助手用的 SYSTEM_PROMPT），如服务端问数用 ASK_PROMPT */
+  system?: string;
+  /** 服务端用：去掉只在界面上有意义的命令 */
+  headless?: boolean;
 }
 
 export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): Agent {
@@ -39,8 +43,8 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
     defaultHeaders: o.defaultHeaders,
     dangerouslyAllowBrowser: true
   });
-  const model = o.model ?? 'claude-opus-5-5', toolset = engineToolset(engine), maxSteps = o.maxSteps ?? 16;
-  const system = SYSTEM_PROMPT + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
+  const model = o.model ?? 'claude-opus-5-5', toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
+  const system = (o.system ?? SYSTEM_PROMPT) + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
   let history: Message[] = [];
 
   return {

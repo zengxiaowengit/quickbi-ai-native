@@ -18,6 +18,10 @@ export interface OpenAIAgentOptions {
   extraBody?: Record<string, unknown>;
   /** 追加到系统提示词后面的业务说明（如口径约定） */
   instructions?: string;
+  /** 替换默认的系统提示词（页面助手用的 SYSTEM_PROMPT），如服务端问数用 ASK_PROMPT */
+  system?: string;
+  /** 服务端用：去掉只在界面上有意义的命令 */
+  headless?: boolean;
   /** 测试或自定义网络层时替换 */
   fetch?: typeof fetch;
 }
@@ -34,8 +38,8 @@ class LlmError extends Error { constructor(readonly status: number, message: str
 
 export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent {
   const url = `${o.baseURL.replace(/\/+$/, '')}/chat/completions`, doFetch = o.fetch ?? globalThis.fetch.bind(globalThis);
-  const toolset = engineToolset(engine), maxSteps = o.maxSteps ?? 16;
-  const system = SYSTEM_PROMPT + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
+  const toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
+  const system = (o.system ?? SYSTEM_PROMPT) + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
   let history: Message[] = [];
 
   /** 调一次模型：流式读回文字和工具调用 */

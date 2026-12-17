@@ -10,12 +10,14 @@
 //   POST /data/date-range|values|query|detail|columns              查询服务
 //   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-dcbi-session）；format=anthropic|openai 直接给出函数调用格式
 //   GET  /openapi.json                         同一批命令的 OpenAPI 文档，Agent 平台一键导入
-//   POST /mcp                                  MCP（Streamable HTTP），给 Claude Code 等客户端用
+//   POST /mcp                                  MCP（Streamable HTTP），给支持 MCP 的客户端用
+//   ask（MCP 工具，也是 POST /tools/ask）        服务端问数：配置了 llm 时提供，回答 + 结果页链接
 //   POST /llm/chat/completions | /llm/v1/messages  页面助手的模型转发（配置了 llm 时，按上游格式二选一），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type User, type WidgetType } from '@dc-bi/core';
 import type { DataService } from './data';
+import { ASK_TOOL, createAsk } from './ask';
 import { handleMcp } from './mcp';
 import type { Repo } from './repo';
 import { createSessions, shareUrl, type Sessions } from './sessions';
@@ -63,6 +65,8 @@ export interface LlmProxy {
   fallbacks?: boolean;
   /** 附加请求头：网关要识别用户时，从这里传身份或转发登录 Cookie */
   headers?(user: User, req: IncomingMessage): Record<string, string>;
+  /** 服务端问数（MCP 的 ask）追加到系统提示词后面的业务说明，如口径约定 */
+  instructions?: string;
 }
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
@@ -144,11 +148,15 @@ function send(res: ServerResponse, status: number, body: unknown, headers: Recor
 
 export function createApi(o: ApiOptions) {
   const limit = o.maxBody ?? 2 * 1024 * 1024, version = o.version ?? '0.1.0', llmLimit = Math.max(limit, 16 * 1024 * 1024);
-  const commands = { ...builtinCommands, ...o.commands }, titles = Object.fromEntries(Object.entries(commands).map(([k, c]) => [k, { kind: c.kind, title: c.title }]));
+  const commands = { ...builtinCommands, ...o.commands }, titles: Record<string, { kind: string; title: string }> = Object.fromEntries(Object.entries(commands).map(([k, c]) => [k, { kind: c.kind, title: c.title }]));
   const can = async (u: User, a: Action, req: IncomingMessage) => (o.authorize ? o.authorize(u, a, req) : true);
   /** 浏览器发起的请求只接受同源或 allowedOrigins（防 DNS 重绑定和跨站调用） */
   const sameOrigin = (req: IncomingMessage) => { const origin = req.headers.origin; return !origin || (o.allowedOrigins ?? []).includes(origin) || hostOf(origin) === req.headers.host; };
   const sessions = o.sessions ?? createSessions({ repo: o.repo, data: o.data, widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings, canEdit: u => (o.authorize ? o.authorize(u, 'edit') : true) });
+  // 服务端问数：配置了模型才提供 ask 工具
+  const asker = o.llm ? createAsk({ llm: o.llm, sessions, repo: o.repo }) : null;
+  if (asker) titles.ask = { kind: 'read', title: ASK_TOOL.title };
+  const toolsFor = async (user: User) => [...(await sessions.tools(user)), ...(asker ? [{ name: ASK_TOOL.name, description: ASK_TOOL.description, inputSchema: ASK_TOOL.inputSchema }] : [])];
   const pageOf = (req: IncomingMessage, path: string) => o.pageUrl ?? pageFrom(o.publicUrl ?? publicBase(req, path));
   const clients = new Set<ServerResponse>();
   o.repo.subscribe((ev: ConfigEvent) => { const line = `data: ${JSON.stringify(ev)}\n\n`; for (const c of clients) c.write(line); });
@@ -194,8 +202,8 @@ export function createApi(o: ApiOptions) {
         return send(res, 200, { id: s.id, url: shareUrl(s.id, pageOf(req, path)), expiresAt: s.expiresAt });
       }
       // guide 是给 AI 的规则说明（和 MCP 的 instructions 同一份），放进自己 Agent 的系统提示词
-      case 'GET /tools': await need('ai'); return send(res, 200, { tools: toolFormat(await sessions.tools(user), q.get('format')), guide: AI_GUIDE });
-      case 'GET /openapi.json': await need('ai'); return send(res, 200, openapi(await sessions.tools(user), titles, o.publicUrl ?? publicBase(req, path), version));
+      case 'GET /tools': await need('ai'); return send(res, 200, { tools: toolFormat(await toolsFor(user), q.get('format')), guide: AI_GUIDE });
+      case 'GET /openapi.json': await need('ai'); return send(res, 200, openapi(await toolsFor(user), titles, o.publicUrl ?? publicBase(req, path), version));
       case 'POST /llm/v1/messages': await need('ai'); return llm(req, res, user, q, 'anthropic');
       case 'POST /llm/chat/completions': await need('ai'); return llm(req, res, user, q, 'openai');
       case 'POST /mcp': return mcp(req, res, user, await body());
@@ -222,6 +230,7 @@ export function createApi(o: ApiOptions) {
       await need('ai');
       const name = decodeURIComponent(path.slice(7)), sid = String(req.headers['x-dcbi-session'] ?? `api:${user.id}`);
       if (!Object.hasOwn(titles, name)) throw new HttpError(404, `没有命令 ${name}`);
+      if (name === 'ask' && asker) return send(res, 200, { result: await asker.ask(user, await body(), { req, page: pageOf(req, path) }) });
       const result = await sessions.call(sid, user, name, await body(), String(req.headers['x-dcbi-actor'] ?? 'ai'), { page: pageOf(req, path) });
       return send(res, 200, { result }, { 'x-dcbi-session': sid });
     }
@@ -255,7 +264,7 @@ export function createApi(o: ApiOptions) {
     if (!sameOrigin(req)) throw new HttpError(403, `不允许来自 ${req.headers.origin} 的 MCP 请求`);
     const given = req.headers['mcp-session-id'], init = !Array.isArray(msg) && msg?.method === 'initialize';
     const sid = init ? randomUUID() : typeof given === 'string' && given ? given : `mcp:${user.id}`;
-    const ctx = { user, session: sid, sessions, titles, version, page: pageOf(req, '/mcp') };
+    const page = pageOf(req, '/mcp'), ctx = { user, session: sid, sessions, titles, version, page, ...(asker && { ask: { tool: ASK_TOOL, run: (args: Record<string, unknown>) => asker.ask(user, args, { req, page }) } }) };
     const out = Array.isArray(msg) ? (await Promise.all(msg.map(x => handleMcp(x, ctx)))).filter(Boolean) : await handleMcp(msg, ctx);
     const headers = init ? { 'mcp-session-id': sid } : ({} as Record<string, string>);
     if (out == null || (Array.isArray(out) && !out.length)) { res.writeHead(202, headers); res.end(); return; }
@@ -279,5 +288,5 @@ export function createApi(o: ApiOptions) {
       send(res, status, { message: status >= 500 && !(e instanceof BIError || e instanceof HttpError) ? '服务出错了，请稍后重试' : err.message, ...(e instanceof ConflictError && { docs: err.docs }) });
     }
   }
-  return Object.assign(handle, { sessions, close() { clearInterval(beat); for (const c of clients) c.end(); clients.clear(); sessions.close(); } });
+  return Object.assign(handle, { sessions, close() { clearInterval(beat); for (const c of clients) c.end(); clients.clear(); sessions.close(); asker?.close(); } });
 }

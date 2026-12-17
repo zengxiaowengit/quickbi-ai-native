@@ -347,6 +347,9 @@ describe('HTTP 接口', () => {
     // 没配置模型时页面用演示助手，模型转发返回 404
     expect((await call('GET', '/me')).body.assistant).toBeNull();
     expect((await call('POST', '/llm/v1/messages', {})).status).toBe(404);
+    // 没配置模型时也没有服务端问数
+    expect((await rpc('tools/list')).rpc.result.tools.some((t: any) => t.name === 'ask')).toBe(false);
+    expect((await call('POST', '/tools/ask', { question: 'x' })).status).toBe(404);
   });
 
   test('分享：浏览器和 AI 都能分享，链接是完整的页面地址；只读用户也能分享；过期 410，内容删了 404', async () => {
@@ -511,4 +514,83 @@ test('环境变量配置模型：按地址判断接口格式，OpenAI 兼容必�
   expect(llmFromEnv({ DCBI_LLM_URL: 'https://gw.example.com', DCBI_LLM_PROTOCOL: 'anthropic', DCBI_LLM_FALLBACKS: 'off' })).toMatchObject({ protocol: 'anthropic', fallbacks: false });
   expect(() => llmFromEnv({ DCBI_LLM_URL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' })).toThrow(/DCBI_LLM_MODEL/);
   expect(() => llmFromEnv({ DCBI_LLM_URL: 'https://gw.example.com', DCBI_LLM_PROTOCOL: 'gemini', DCBI_LLM_MODEL: 'x' })).toThrow(/openai 或 anthropic/);
+});
+
+test('服务端问数（MCP 的 ask）：我们的 AI 查数、生成结果页，返回结论和链接；只读；可以追问', async () => {
+  // 假的 OpenAI 兼容模型：第一步查数，第二步生成结果页，第三步回答（带上结果页链接）
+  const got: any[] = [];
+  const sse = (res: import('node:http').ServerResponse, delta: object, finish: string) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`);
+    res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: finish }] })}\n\ndata: [DONE]\n\n`);
+  };
+  const call = (name: string, args: object) => ({ tool_calls: [{ index: 0, id: `c_${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+  const upstream = createServer((req, res) => {
+    let b = '';
+    req.on('data', c => (b += c));
+    req.on('end', () => {
+      const body = JSON.parse(b), m = body.messages, last = m.at(-1);
+      got.push({ auth: req.headers.authorization, body });
+      if (last.role === 'user' && m.filter((x: any) => x.role === 'user').length > 1) return sse(res, { content: '华南今年 4,100 万左右。' }, 'stop');
+      if (last.role === 'user') return sse(res, call('query_data', { dataset: 'sales', dims: ['province'], measures: ['amount'], filters: [{ field: 'area', values: ['华东'] }], sort: 'amount', limit: 5 }), 'tool_calls');
+      if (m.at(-2).tool_calls[0].function.name === 'query_data')
+        return sse(res, call('share', { title: '华东各省销售额', text: '浙江最高。', dataset: 'sales', filters: [{ field: 'area', values: ['华东'] }], charts: [{ type: 'rank', title: '各省销售额', dims: ['province'], measures: ['amount'] }] }), 'tool_calls');
+      sse(res, { content: `浙江最高。\n查看图表：${JSON.parse(last.content).url}` }, 'stop');
+    });
+  });
+  await new Promise<void>(r => upstream.listen(0, '127.0.0.1', r));
+  const app = await createDemoApp({ latency: 0, llm: { protocol: 'openai', upstream: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/v1`, apiKey: 'sk-server', model: 'qwen-plus', instructions: '销售额指 amount' } });
+  const server = createServer((req, res) => void app.api(req, res, (req.url ?? '/').slice(4)));
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+  const mcp = async (method: string, params: object, user = 'viewer') => (await (await fetch(`${base}/mcp`, {
+    method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-dcbi-user': user, 'x-forwarded-proto': 'https', 'x-forwarded-host': 'bi.example.com' }
+  })).json()).result;
+  try {
+    const tools = (await mcp('tools/list', {})).tools;
+    expect(tools[0]).toMatchObject({ name: 'ask', title: '问数', annotations: { readOnlyHint: true } });
+
+    const r = await mcp('tools/call', { name: 'ask', arguments: { question: '今年华东各省销售额怎么样', expires_days: 3 } });
+    expect(r.isError).toBe(false);
+    const s = r.structuredContent;
+    expect(s.shares).toHaveLength(1);
+    expect(s.shares[0]).toMatchObject({ title: '华东各省销售额', url: expect.stringMatching(/^https:\/\/bi\.example\.com\/\?s=[\w-]{16}$/) });
+    expect(s.shares[0].embed).toContain('embed=1');
+    expect(r.content[0].text).toBe(`浙江最高。\n查看图表：${s.shares[0].url}`);
+    // 有效期由调用方指定（模型没传也按 3 天）
+    expect(Date.parse(s.shares[0].expires_at) - Date.now()).toBeGreaterThan(2.9 * 86_400_000);
+    const opened = await (await fetch(`${base}/shares/${s.shares[0].url.split('=')[1]}`, { headers: { 'x-dcbi-user': 'analyst' } })).json();
+    expect(opened.share).toMatchObject({ by: '只读访客', text: '浙江最高。', filters: [{ field: 'area', values: ['华东'] }] });
+
+    // 发给模型的：服务端的 Key、问数用的提示词和业务口径、只读且没有界面专用的工具
+    const first = got[0];
+    expect(first.auth).toBe('Bearer sk-server');
+    expect(first.body.model).toBe('qwen-plus');
+    expect(first.body.messages[0].content).toContain('你在回答手机或其他系统里用户的数据问题');
+    expect(first.body.messages[0].content).toContain('销售额指 amount');
+    const names = first.body.tools.map((t: any) => t.function.name);
+    expect(names).toEqual(expect.arrayContaining(['query_data', 'share', 'describe_data']));
+    expect(names).not.toContain('add_widget');
+    expect(names).not.toContain('export_widget');
+
+    // 追问：同一个对话，历史还在；别人不能用这个对话
+    const f = await mcp('tools/call', { name: 'ask', arguments: { question: '那华南呢', conversation: s.conversation } });
+    expect(f.structuredContent).toMatchObject({ text: '华南今年 4,100 万左右。', conversation: s.conversation, shares: [] });
+    expect(got.at(-1).body.messages.some((x: any) => x.role === 'user' && x.content.includes('今年华东各省销售额怎么样'))).toBe(true);
+    const other = await mcp('tools/call', { name: 'ask', arguments: { question: '那华南呢', conversation: s.conversation } }, 'analyst');
+    expect(other).toMatchObject({ isError: true, content: [{ text: '这个对话属于其他用户' }] });
+    expect((await mcp('tools/call', { name: 'ask', arguments: {} })).isError).toBe(true);
+
+    // REST 和 OpenAPI 也有 ask
+    const doc = await (await fetch(`${base}/openapi.json`, { headers: { 'x-dcbi-user': 'viewer' } })).json();
+    expect(doc.paths['/tools/ask'].post.summary).toBe('问数');
+    const rest = await (await fetch(`${base}/tools/ask`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dcbi-user': 'demo' }, body: JSON.stringify({ question: '今年华东各省销售额怎么样' }) })).json();
+    expect(rest.result.shares[0].url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?s=/);
+  } finally {
+    app.api.close();
+    server.closeAllConnections(); upstream.closeAllConnections();
+    await Promise.all([new Promise(r => server.close(r)), new Promise(r => upstream.close(r))]);
+    await app.repo.db.close();
+  }
 });

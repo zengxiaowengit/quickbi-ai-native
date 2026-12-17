@@ -85,6 +85,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@dc-bi/ai':
+        specifier: workspace:*
+        version: link:../ai
       '@dc-bi/core':
         specifier: workspace:*
         version: link:../core

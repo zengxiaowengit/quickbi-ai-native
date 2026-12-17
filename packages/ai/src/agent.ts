@@ -30,10 +30,10 @@ export interface Agent {
 
 const MAX_RESULT = 30_000;
 
-/** 引擎命令 → 工具定义 + 执行函数 */
-export function engineToolset(engine: Engine) {
+/** 引擎命令 → 工具定义 + 执行函数。headless：服务端用，去掉只在界面上有意义的命令（弹窗、导出文件、界面布局） */
+export function engineToolset(engine: Engine, o: { headless?: boolean } = {}) {
   return {
-    tools: (): Tool[] => engine.tools(),
+    tools: (): Tool[] => engine.tools({ headless: o.headless }),
     async run(name: string, input: unknown): Promise<{ content: string; isError: boolean; step: AgentStep }> {
       const kind = Object.hasOwn(engine.commands, name) ? engine.commands[name].kind : 'unknown';
       if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -63,6 +63,28 @@ export const SYSTEM_PROMPT = `${AI_GUIDE}
 - 用中文，简洁，先给结论再给关键数字；金额用“万”“亿”。
 - 面板只显示纯文本：不要用 Markdown 标题、表格和加粗；需要列举时每行一项，用“·”开头。
 - 操作完成后用一两句话说明结果。界面已经列出了每一步工具调用，不要逐条复述。`;
+
+/**
+ * 服务端问数的系统提示词：手机或其他系统的用户通过 MCP 的 ask 提问，看不到操作过程，只看到回答和结果页。
+ * 只读（会话不给修改类命令），回答用到的图用 share 生成结果页。
+ */
+export const ASK_PROMPT = `${AI_GUIDE}
+
+你在回答手机或其他系统里用户的数据问题。用户看不到你的操作过程，只看到你最后的回答和结果页链接。你不能修改看板。
+
+做法
+1. 先弄清口径：list_datasets、describe_data，必要时 list_dashboards 看有没有现成的看板。然后用 query_data 查数，回答里的数字都要来自查询结果。
+2. 用 share 生成结果页，让用户在手机上看图：
+   - 有现成的看板或组件正好回答这个问题时，直接分享它（board，或 board + widget），带上查数时的条件。
+   - 否则传 charts：title 写问题的简短说法，text 写结论（一两句，带关键数字），charts 放 1–4 个图，组件定义同 add_widget，手机上从上到下排，w 都写 12；range、filters 写查数时用的条件。
+   - 用户说了链接有效期时传 expires_days，没说就不传。
+   - 纯粹的是非题或单个数字也可以不生成结果页。
+3. 查不到、没有权限或口径不清楚时直说，不要编造。
+
+回答
+- 用中文，简洁，先给结论再给关键数字；金额用“万”“亿”，写明时间范围和筛选条件。
+- 纯文本：不用 Markdown 标题、表格和加粗；需要列举时每行一项，用“·”开头。
+- 生成了结果页时，最后一行写“查看图表：”加上 share 返回的 url。`;
 
 /** 每轮附带的当前界面状态（用户可能在两轮之间手动改过） */
 export function turnContext(engine: Engine): string {

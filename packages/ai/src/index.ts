@@ -1,4 +1,4 @@
-export { engineToolset, SYSTEM_PROMPT, turnContext, type Agent, type AgentStep, type SendOptions } from './agent';
+export { ASK_PROMPT, engineToolset, SYSTEM_PROMPT, turnContext, type Agent, type AgentStep, type SendOptions } from './agent';
 // 模型适配器各有入口，按需动态加载，不用的不打包：
 //   @dc-bi/ai/openai  OpenAI 兼容格式（通义千问、DeepSeek、智谱 GLM、Kimi、vLLM、Ollama、多数模型网关），不依赖 SDK
 //   @dc-bi/ai/claude  Anthropic Messages API（Claude）
