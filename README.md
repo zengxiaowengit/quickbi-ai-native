@@ -9,6 +9,7 @@
 文档：
 
 - 设计说明、接口、数据库表、部署：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 产品形态（看板、嵌入、AI 工具结果组件、外部 Agent 问数、消息推送、大屏、报告）：[docs/PRODUCT-FORMS.md](docs/PRODUCT-FORMS.md)
 - 接入示例和使用说明：[examples/sales-demo/README.md](examples/sales-demo/README.md)
 
 ## 目录
