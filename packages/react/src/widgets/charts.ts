@@ -3,6 +3,7 @@
 // 和尺寸有关的部分（类别放不下时滚动、标签倾斜或截断、热力图格子大小）放在 fit 里，按图表实际宽高计算，改变大小时重新计算。
 import type { Engine, Fmt, Row, WidgetData, WidgetDef } from '@litebi/core';
 import type { Colors } from '../theme';
+import { measureColors, valueColors } from './palette';
 
 export interface ChartInput { e: Engine; w: WidgetDef; d: WidgetData; sel: string | null; C: Colors; f: Fmt }
 /** 图形点击后得到的维度取值；null 表示这个位置不可点 */
@@ -61,13 +62,6 @@ export function deepMerge(a: any, b: any): any {
 /** style.colors 里固定的颜色（主题分类色序号 1–8） */
 const pin = (w: WidgetDef | undefined, C: Colors, key: unknown) => { const i = w?.style?.colors?.[String(key)]; return i ? C.s[i - 1] : undefined; };
 
-/** 颜色跟着取值走，不跟名次走：筛选后剩下的项颜色不变。style.colors 优先 */
-export function colorOf(e: Engine, C: Colors, field: string, v: unknown, seen: unknown[] = [], w?: WidgetDef) {
-  const p = pin(w, C, v);
-  if (p) return p;
-  const known = e.knownValues(field), i = known ? known.indexOf(String(v)) : seen.indexOf(v);
-  return i >= 0 && i < C.s.length ? C.s[i] : C.mute;
-}
 
 /** 快速计算列：显示在提示框和列表里 */
 export const calcCols = (d: WidgetData) => d.cols.filter(c => c.ref?.includes(':'));
@@ -160,7 +154,7 @@ const lonely = (vals: (number | null)[], color: string) => vals.map((v, i) => (f
 
 export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
   bar({ e, w, d, sel, C, f }) {
-    const k = d.level!, hz = !!w.horizontal, ms = w.measures!, multi = ms.length > 1, labels = !!w.style?.labels, lg = legendLayout(w, multi);
+    const k = d.level!, hz = !!w.horizontal, ms = w.measures!, multi = ms.length > 1, labels = !!w.style?.labels, lg = legendLayout(w, multi), mc = measureColors(e, C, w, ms);
     const cats = d.rows.map(r => r[k]), cat = catAxis(C, cats, { inverse: hz }), val = valAxis(C, axis(f, ms[0]));
     const grid = { ...lg.grid, top: lg.grid.top + (labels && !hz ? 10 : 0), right: labels && hz ? 64 : 20 };
     // 负值的柱子圆角朝下（横向朝左），数据标签放在柱子外侧
@@ -174,7 +168,7 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
         tooltip: { axisPointer: shadow(C), formatter: (ps: any[]) => tip(ps[0].name, [...ps.map(p => tipRow(p.color, p.seriesName, f(p.value, ms[p.seriesIndex]))), ...calcTips(e, d, d.rows[ps[0].dataIndex], f), ...extraTips(e, d, d.rows[ps[0].dataIndex], f)]) },
         xAxis: hz ? val : cat, yAxis: hz ? cat : val,
         series: ms.map((m, j) => ({
-          name: label(e, m), type: 'bar', barMaxWidth: 24, barGap: '25%', itemStyle: { ...(pin(w, C, m) && { color: pin(w, C, m) }) },
+          name: label(e, m), type: 'bar', barMaxWidth: 24, barGap: '25%', itemStyle: { color: mc[j] },
           label: valueLabel(C, labels, hz ? 'right' : 'top', p => f(p.value, m)), labelLayout: { hideOverlap: true },
           markLine: j === 0 ? refLine(w, C, f, m, d.rows.filter(r => !r._other).map(r => r[m]), hz) : undefined,
           data: d.rows.map(r => ({
@@ -189,7 +183,7 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
   stack({ e, w, d, sel, C, f }) {
     const k = d.level!, s = w.series!, m = w.measures![0], hz = !!w.horizontal, pctMode = !!w.percent, labels = !!w.style?.labels, lg = legendLayout(w, true);
     const cats = [...new Set(d.rows.map(r => r[k]))], order = e.knownValues(s) ?? [...new Set(d.rows.map(r => r[s]))];
-    const sers = order.filter(v => d.rows.some(r => r[s] === v)), raw = new Map(d.rows.map(r => [k2(r[k], r[s]), r[m] as number]));
+    const sers = order.filter(v => d.rows.some(r => r[s] === v)), raw = new Map(d.rows.map(r => [k2(r[k], r[s]), r[m] as number])), vc = valueColors(e, C, w, s, sers);
     const get = (c: unknown, v: unknown) => raw.get(k2(c, v)) || 0, tot = cats.map(c => sers.reduce<number>((a, v) => a + get(c, v), 0));
     // 占比的分母用绝对值之和：有负数时也不会超过 ±100%；合计为 0 时占比为 0
     const abs = cats.map(c => sers.reduce<number>((a, v) => a + Math.abs(get(c, v)), 0));
@@ -213,7 +207,7 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
         xAxis: hz ? val : cat, yAxis: hz ? cat : val,
         series: sers.map((v, j) => ({
           name: v, type: 'bar', stack: 'a', barMaxWidth: 24, label: lab(j === sers.length - 1), labelLayout: { hideOverlap: true },
-          itemStyle: { color: colorOf(e, C, s, v, order, w), borderColor: C.card, borderWidth: 1, borderRadius: j === sers.length - 1 ? (hz ? [0, 4, 4, 0] : [4, 4, 0, 0]) : 0 },
+          itemStyle: { color: vc[j], borderColor: C.card, borderWidth: 1, borderRadius: j === sers.length - 1 ? (hz ? [0, 4, 4, 0] : [4, 4, 0, 0]) : 0 },
           data: cats.map((c, i) => ({ value: pctMode ? (abs[i] ? get(c, v) / abs[i] : 0) : get(c, v), itemStyle: { opacity: op(sel, c) } }))
         }))
       }
@@ -231,6 +225,8 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
       if (rows.length > 4) { const rest = rows.splice(3); rows.push({ name: '其他', value: rest.reduce((s, r) => s + r.value, 0), other: true }); }
     }
     const total = rows.reduce((s, r) => s + r.value, 0), one = rows.length === 1;
+    // 颜色跟着取值走（和看板上其他图表一致），不跟名次走；“其他”用灰色
+    const named = rows.filter(r => !r.other).map(r => r.name), pc = valueColors(e, C, w, k, named);
     // 只有一项时不画外侧标签（占比必然是 100%），名称写在中间
     const show = labels && !one;
     return {
@@ -248,14 +244,14 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
           type: 'pie', radius: ['46%', '66%'], center: ['50%', '54%'], avoidLabelOverlap: true, minShowLabelAngle: 4, itemStyle: { borderColor: C.card, borderWidth: rows.length > 1 ? 2 : 0 },
           label: { show, color: C.ink2, formatter: (p: any) => `${clip(p.name, 96)}\n${p.percent.toFixed(1)}%`, lineHeight: 16, minMargin: 4 },
           labelLine: { show, length: 8, length2: 10, lineStyle: { color: C.line } }, emphasis: { scaleSize: 4 },
-          data: rows.map((r, i) => ({ ...r, itemStyle: { color: r.other ? C.mute : pin(w, C, r.name) ?? (many ? C.s[i] : colorOf(e, C, k, r.name)), opacity: op(sel, r.name) } }))
+          data: rows.map(r => ({ ...r, itemStyle: { color: r.other ? C.mute : pc[named.indexOf(r.name)], opacity: op(sel, r.name) } }))
         }]
       }
     };
   },
 
   trend({ e, w, d, C, f }) {
-    const g = d.grain!, m = w.measures![0], [, cur, prev, yoy] = d.cols, labels = !!w.style?.labels, smooth = !!w.style?.smooth, lg = legendLayout(w, true);
+    const g = d.grain!, m = w.measures![0], [, cur, prev, yoy] = d.cols, labels = !!w.style?.labels, smooth = !!w.style?.smooth, lg = legendLayout(w, true), lc = measureColors(e, C, w, [m])[0];
     const now = d.rows.map(r => r.cur as number | null), old = d.rows.map(r => r.prev as number | null), hasPrev = old.some(finite);
     if (!now.some(finite) && !hasPrev) return nothing();
     // 只有一个时间点时居中；点少或有孤立的点时画圆点；没有去年同期数据时不画这条线，也不放它的图例
@@ -264,11 +260,11 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
       pickOf: () => null,
       option: {
         ...lg, legend: { ...lg.legend, data: hasPrev ? [cur.label, prev.label] : [cur.label] }, grid: { ...lg.grid, top: lg.grid.top + (labels ? 10 : 0), right: 28 },
-        tooltip: { formatter: (ps: any[]) => { const r = d.rows[ps[0].dataIndex]; return tip(g === 'week' ? `${r[g]} 当周` : r[g], [tipRow(C.s[0], cur.label, f(r.cur, m)), ...(hasPrev ? [tipRow(C.mute, prev.label, f(r.prev, m)), tipRow('transparent', yoy.label, diffText(e, r.yoy, m))] : [])]); } },
+        tooltip: { formatter: (ps: any[]) => { const r = d.rows[ps[0].dataIndex]; return tip(g === 'week' ? `${r[g]} 当周` : r[g], [tipRow(lc, cur.label, f(r.cur, m)), ...(hasPrev ? [tipRow(C.mute, prev.label, f(r.prev, m)), tipRow('transparent', yoy.label, diffText(e, r.yoy, m))] : [])]); } },
         xAxis: catAxis(C, d.rows.map(r => tl(g, r[g])), { boundaryGap: one }), yAxis: valAxis(C, axis(f, m)),
         series: [
           {
-            name: cur.label, type: 'line', data: lonely(now, C.s[0]), smooth, showSymbol: dots, symbolSize: labels ? 5 : 6, lineStyle: { width: 2 }, itemStyle: { color: C.s[0] }, areaStyle: { color: C.s[0], opacity: 0.1 },
+            name: cur.label, type: 'line', data: lonely(now, lc), smooth, showSymbol: dots, symbolSize: labels ? 5 : 6, lineStyle: { width: 2 }, itemStyle: { color: lc }, areaStyle: { color: lc, opacity: 0.1 },
             label: valueLabel(C, labels, 'top', p => f(p.value, m)), labelLayout: { hideOverlap: true }, markLine: refLine(w, C, f, m, now)
           },
           ...(hasPrev ? [{ name: prev.label, type: 'line', data: lonely(old, C.mute), smooth, showSymbol: needSymbols(old, 1), symbolSize: 5, lineStyle: { width: 1.5, color: C.mute }, itemStyle: { color: C.mute } }] : [])
@@ -280,7 +276,7 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
   area({ e, w, d, C, f }) {
     const g = d.grain!, s = w.series!, m = w.measures![0], smooth = !!w.style?.smooth;
     const xs = d.axis ?? ([...new Set(d.rows.map(r => r[g]))].sort() as string[]), order = e.knownValues(s) ?? [...new Set(d.rows.map(r => r[s]))];
-    const sers = order.filter(v => d.rows.some(r => r[s] === v)), raw = new Map(d.rows.map(r => [k2(r[g], r[s]), r[m] as number]));
+    const sers = order.filter(v => d.rows.some(r => r[s] === v)), raw = new Map(d.rows.map(r => [k2(r[g], r[s]), r[m] as number])), vc = valueColors(e, C, w, s, sers);
     // 某个时间点有数据时，缺的系列按 0 堆叠；整个时间点都没有数据时留空（断开），不当成 0
     const has = new Set(d.rows.filter(r => r[m] != null).map(r => r[g])), val = (x: string, v: unknown) => (has.has(x) ? raw.get(k2(x, v)) ?? 0 : null);
     if (!has.size) return nothing();
@@ -291,7 +287,7 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
         ...legendLayout(w, true),
         tooltip: { formatter: (ps: any[]) => { const x = xs[ps[0].dataIndex]; return tip(g === 'week' ? `${x} 当周` : x, [...ps.map(p => tipRow(p.color, p.seriesName, f(p.value, m))), tipRow(C.mute, '合计', f(has.has(x) ? ps.reduce((a, p) => a + (p.value || 0), 0) : null, m))]); } },
         xAxis: catAxis(C, xs.map(x => tl(g, x)), { boundaryGap: xs.length === 1 }), yAxis: valAxis(C, axis(f, m)),
-        series: sers.map(v => ({ name: v, type: 'line', stack: 'a', smooth, showSymbol: dots, symbolSize: 6, lineStyle: { width: 1.5 }, itemStyle: { color: colorOf(e, C, s, v, order, w) }, areaStyle: { opacity: 0.28 }, emphasis: { focus: 'series' }, data: lonely(xs.map(x => val(x, v)), colorOf(e, C, s, v, order, w)) }))
+        series: sers.map((v, j) => ({ name: v, type: 'line', stack: 'a', smooth, showSymbol: dots, symbolSize: 6, lineStyle: { width: 1.5 }, itemStyle: { color: vc[j] }, areaStyle: { opacity: 0.28 }, emphasis: { focus: 'series' }, data: lonely(xs.map(x => val(x, v)), vc[j]) }))
       }
     };
   },

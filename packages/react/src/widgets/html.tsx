@@ -3,6 +3,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { CALC_NAME, pct, type CalcFn, type Col, type Engine, type Fmt, type Row as DataRow, type Rule, type WidgetDef } from '@litebi/core';
 import { useUI } from '../context';
 import { calcCols, clip, diffText, textWidth } from './charts';
+import { measureVar } from './palette';
 import type { RenderProps } from './types';
 
 const op = (sel: string | null, v: unknown) => (sel && v !== sel ? 0.3 : 1);
@@ -67,7 +68,7 @@ const nameCol = (names: unknown[], min: number) => Math.round(Math.min(120, Math
 export function Rank({ e, w, d, sel, clickable, pick, f }: RenderProps) {
   const k = d.level!, m = w.measures![0], max = Math.max(0, ...d.rows.map(r => r[m] ?? 0)), extra = calcCols(d), nw = nameCol(d.rows.map(r => r[k]), 48);
   return (
-    <ol className={`rank${extra.length ? ' cx' : ''}${w.style?.spread ? ' spread' : ''}`} style={{ '--nw': `${nw}px` } as CSSProperties}>
+    <ol className={`rank${extra.length ? ' cx' : ''}${w.style?.spread ? ' spread' : ''}`} style={{ '--nw': `${nw}px`, '--c': measureVar(e, w, m) } as CSSProperties}>
       {d.rows.map((r, i) => (
         <Row key={r._other ? '\u0000other' : r[k]} clickable={clickable && !r._other} off={op(sel, r[k]) < 1} onPick={el => pick(k, r[k], el)}>
           <i className={r._other ? 'blank' : undefined}>{r._other ? '' : i + 1}</i><span className="nm" title={r[k]}>{clip(r[k], nw, 14)}</span>
@@ -80,14 +81,14 @@ export function Rank({ e, w, d, sel, clickable, pick, f }: RenderProps) {
   );
 }
 
-export function Goal({ w, d, sel, clickable, pick, f }: RenderProps) {
+export function Goal({ e, w, d, sel, clickable, pick, f }: RenderProps) {
   // 整体完成率只算有目标的项：没有目标的项不进分子也不进分母
   const k = w.dims![0], m = w.measures![0], set = d.rows.filter(r => r.goal > 0), nw = nameCol(d.rows.map(r => r[k]), 44);
   const cur = set.reduce((s, r) => s + (r.cur ?? 0), 0), goal = set.length ? set.reduce((s, r) => s + r.goal, 0) : null;
   return (
     <>
       <div className="gsum"><b>{pct(goal ? cur / goal : null)}</b><span>{goal ? `整体完成率 · 实际 ${f(cur, m)} / 目标 ${f(goal, m)}${set.length < d.rows.length ? `（${d.rows.length - set.length} 项没有目标）` : ''}` : '没有可用的目标'}</span></div>
-      <ol className={`rank goal${w.style?.spread ? ' spread' : ''}`} style={{ '--nw': `${nw}px` } as CSSProperties}>
+      <ol className={`rank goal${w.style?.spread ? ' spread' : ''}`} style={{ '--nw': `${nw}px`, '--c': measureVar(e, w, m) } as CSSProperties}>
         {d.rows.map(r => (
           <Row key={r[k]} clickable={clickable} off={op(sel, r[k]) < 1} onPick={el => pick(k, r[k], el)} title={`实际 ${f(r.cur, m)} / 目标 ${f(r.goal, m)}`}>
             <span className="nm">{clip(r[k], nw, 14)}</span>
@@ -126,7 +127,7 @@ export function Cross({ e, w, d, clickable, pick, f }: RenderProps) {
   const size = st.pageSize || 20, pages = Math.max(1, Math.ceil(d.rows.length / size)), page = Math.min(st.page || 1, pages), rows = d.rows.slice((page - 1) * size, page * size);
   // 值列：指标列和快速计算列；隐藏某个指标时，它的快速计算列一起隐藏
   const vcols = d.cols.filter(c => !dims.includes(c.key) && (c.m || c.ref) && !hid.has(c.ref?.split(':')[0] ?? c.m!)), isBase = (c: Col) => !!c.m && c.ref === c.m;
-  const bmax: Record<string, number> = {};
+  const bmax: Record<string, number> = {}, barColor = w.bar ? ({ '--c': measureVar(e, w, w.bar) } as CSSProperties) : undefined;
   for (const c of vcols) if (isBase(c) && c.m === w.bar) bmax[c.key] = Math.max(0, ...d.rows.map(r => Math.abs(r[c.key] || 0)));
   // 维度列相同的相邻行合并单元格
   const span = rows.map(() => dims.map(() => 0));
@@ -141,7 +142,7 @@ export function Cross({ e, w, d, clickable, pick, f }: RenderProps) {
     const v = r[c.key], t = tone(c.ref, v);
     return (
       <td key={c.key} className={`n${!c.diff && v < 0 ? ' neg' : ''}${t.cls}`} title={t.title}>
-        {bar && bmax[c.key] ? <span className="db"><u className={v < 0 ? 'neg' : undefined} style={{ width: `${(Math.abs(v || 0) / bmax[c.key]) * 100}%` }} /></span> : null}
+        {bar && bmax[c.key] ? <span className="db" style={barColor}><u className={v < 0 ? 'neg' : undefined} style={{ width: `${(Math.abs(v || 0) / bmax[c.key]) * 100}%` }} /></span> : null}
         {t.icon}<CalcVal e={e} c={c} r={r} f={f} />
       </td>
     );

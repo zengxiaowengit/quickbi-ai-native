@@ -128,7 +128,7 @@
 .lb .rank li:nth-child(-n+3) i{background:var(--pri);color:var(--on)}
 .lb .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb .track{height:10px;background:var(--line2);border-radius:2px;position:relative}
-.lb .track u{display:block;height:100%;background:var(--s1);border-radius:0 4px 4px 0}
+.lb .track u{display:block;height:100%;background:var(--c,var(--s1));border-radius:0 4px 4px 0}
 .lb .rank em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
 .lb .rank em small{margin-left:4px;color:var(--down);font-size:11px}
 .lb .rank.cx button,.lb .rank.cx .ri{grid-template-columns:22px var(--nw,72px) 1fr 76px auto}
@@ -164,7 +164,7 @@
 .lb tbody tr:hover td.n{background:var(--hover)}
 .lb td button:hover{color:var(--pri);text-decoration:underline}
 .lb td .db{display:inline-block;width:64px;height:8px;background:var(--line2);margin-right:8px;vertical-align:middle;border-radius:0 2px 2px 0}
-.lb td .db u{display:block;height:100%;background:var(--s1);border-radius:0 2px 2px 0}
+.lb td .db u{display:block;height:100%;background:var(--c,var(--s1));border-radius:0 2px 2px 0}
 .lb td .db u.neg{background:var(--up)}
 .lb tfoot td{position:sticky;bottom:0;background:var(--bg);font-weight:600;border:0}
 .lb .neg{color:var(--up)}
