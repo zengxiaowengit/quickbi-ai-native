@@ -1,6 +1,6 @@
 // 示例前端：连示例服务端（/api）。配置存在服务端数据库里，数据由服务端查询；人在界面上的操作和 AI 的操作走同一批命令。
 import { createRoot } from 'react-dom/client';
-import { createEngine, createHttpSource, createHttpStore, type Engine, type Settings, type User } from '@dc-bi/core';
+import { BIError, createEngine, createHttpSource, createHttpStore, openShare, SHARE_BOARD, shareConfig, type Engine, type Settings, type ThemeMode, type User } from '@dc-bi/core';
 import { DcBI } from '@dc-bi/react';
 import { Assistant, type Agent } from '@dc-bi/ai';
 import '@dc-bi/react/styles.css';
@@ -45,12 +45,46 @@ function suggest(e: Engine): string[] {
   ].filter(Boolean);
 }
 
+type Me = { user: User; canEdit: boolean; canAi: boolean; settings: Partial<Settings>; assistant?: AssistantInfo };
+const params = new URLSearchParams(location.search);
+
+/**
+ * 分享页：地址带 ?s=<id>（手机、电脑都是这个地址；手机上自动是手机布局）。
+ * 加 embed=1 是嵌入模式（不显示顶栏，高度变化时通知宿主）；theme=light|dark 固定主题。
+ * 页面上只有一个只读看板，数据照常经 /api/data 按当前登录人的身份实时查。
+ */
+async function sharePage(id: string, me: Me) {
+  const http = { baseUrl: './api', headers }, embed = params.get('embed') === '1', theme = params.get('theme');
+  const opened = await openShare(http, id).catch((e: BIError) => {
+    const [title, text] = e.status === 410 ? ['链接已过期', '请联系分享人重新分享。'] : e.status === 404 ? ['打不开这个链接', e.message] : ['加载失败', e.message];
+    createRoot(document.getElementById('root')!).render(<div className="dcbi"><main><div className="blank big"><h1>{title}</h1><p>{text}</p></div></main></div>);
+    return null;
+  });
+  if (!opened) return;
+  const engine = await createEngine({
+    config: shareConfig(opened), source: createHttpSource({ baseUrl: './api/data', headers }),
+    user: me.user, canEdit: false, settings: me.settings, live: false, layout: { sidebar: false, assistant: false }
+  }, SHARE_BOARD);
+  const s = opened.share, prefs = await createHttpStore(http).loadPrefs().catch(() => null);
+  if (prefs?.theme) engine.state.theme = prefs.theme;
+  // 打开时用分享时的条件；快捷区间（本月、近 30 天……）按打开时的数据重新算
+  await engine.run('set_query', { range: s.range.preset ? { preset: s.range.preset } : { from: s.range.from, to: s.range.to }, filters: s.filters }).catch(() => {});
+  Object.assign(window, { dcbi: engine });
+  document.title = `${s.title} · 数据可视化`;
+  const fixed = theme === 'light' || theme === 'dark' ? (theme as ThemeMode) : undefined;
+  createRoot(document.getElementById('root')!).render(
+    <DcBI engine={engine} brand="数据可视化" tag="分享" theme={fixed} share={{ text: s.text, expiresAt: s.expiresAt, embed, ...(s.board && { open: `./#${encodeURIComponent(s.board)}` }) }} />
+  );
+}
+
 async function main() {
   let dash = '';
   try { dash = decodeURIComponent(location.hash.slice(1)); } catch { /* 忽略 */ }
   const res = await fetch('./api/me', { headers: headers() }).catch(() => null);
   if (!res?.ok) throw new Error(res ? `服务返回 ${res.status}` : '连不上服务端，请确认已经启动（pnpm dev）');
-  const me: { user: User; canEdit: boolean; canAi: boolean; settings: Partial<Settings>; assistant?: AssistantInfo } = await res.json();
+  const me: Me = await res.json();
+  const share = params.get('s');
+  if (share) return sharePage(share, me);
   const engine = await createEngine({
     store: createHttpStore({ baseUrl: './api', headers }),
     source: createHttpSource({ baseUrl: './api/data', headers }),

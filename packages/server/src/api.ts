@@ -6,6 +6,7 @@
 //   GET  /config/deleted?kind=                 回收站             GET|POST /config/releases   发布标签
 //   GET  /config/audit?limit=&before=          操作审计           GET  /config/events      变更推送（SSE）
 //   GET|PUT /prefs                             个人偏好
+//   POST /shares、GET /shares/<id>             分享链接：保存；打开（过期 410），返回要显示的看板和数据集
 //   POST /data/date-range|values|query|detail|columns              查询服务
 //   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-dcbi-session）；format=anthropic|openai 直接给出函数调用格式
 //   GET  /openapi.json                         同一批命令的 OpenAPI 文档，Agent 平台一键导入
@@ -13,11 +14,11 @@
 //   POST /llm/chat/completions | /llm/v1/messages  页面助手的模型转发（配置了 llm 时，按上游格式二选一），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, type CommandDef, type ConfigEvent, type DocKind, type Settings, type User, type WidgetType } from '@dc-bi/core';
+import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type User, type WidgetType } from '@dc-bi/core';
 import type { DataService } from './data';
 import { handleMcp } from './mcp';
 import type { Repo } from './repo';
-import { createSessions, type Sessions } from './sessions';
+import { createSessions, shareUrl, type Sessions } from './sessions';
 
 export type Action = 'edit' | 'ai';
 export interface ApiOptions {
@@ -37,6 +38,8 @@ export interface ApiOptions {
   llm?: LlmProxy;
   /** 对外地址（如 https://bi.example.com/api），生成 OpenAPI 文档时用；不填按请求的 Host 推算 */
   publicUrl?: string;
+  /** 页面地址（如 https://bi.example.com/），分享链接是 <页面地址>?s=<id>。不填时取接口地址的上一级（/api 所在的目录） */
+  pageUrl?: string;
   /** 请求体上限，默认 2 MB（模型转发至少 16 MB） */
   maxBody?: number;
   version?: string;
@@ -93,6 +96,8 @@ function discard(req: IncomingMessage, limit: number) {
 const hostOf = (origin: string) => { try { return new URL(origin).host; } catch { return null; } };
 const first = (v: string | string[] | undefined) => String(Array.isArray(v) ? v[0] : v ?? '').split(',')[0].trim();
 /** 对外地址：按反向代理的头和挂载前缀推算（/api/openapi.json → https://host/api） */
+/** 页面地址：接口地址的上一级（接口挂在 /api 时就是站点根目录） */
+const pageFrom = (api: string) => new URL('..', `${api.replace(/\/+$/, '')}/`).href;
 function publicBase(req: IncomingMessage, path: string) {
   const proto = first(req.headers['x-forwarded-proto']) || ((req.socket as { encrypted?: boolean }).encrypted ? 'https' : 'http');
   const host = first(req.headers['x-forwarded-host']) || first(req.headers.host) || 'localhost';
@@ -144,6 +149,7 @@ export function createApi(o: ApiOptions) {
   /** 浏览器发起的请求只接受同源或 allowedOrigins（防 DNS 重绑定和跨站调用） */
   const sameOrigin = (req: IncomingMessage) => { const origin = req.headers.origin; return !origin || (o.allowedOrigins ?? []).includes(origin) || hostOf(origin) === req.headers.host; };
   const sessions = o.sessions ?? createSessions({ repo: o.repo, data: o.data, widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings, canEdit: u => (o.authorize ? o.authorize(u, 'edit') : true) });
+  const pageOf = (req: IncomingMessage, path: string) => o.pageUrl ?? pageFrom(o.publicUrl ?? publicBase(req, path));
   const clients = new Set<ServerResponse>();
   o.repo.subscribe((ev: ConfigEvent) => { const line = `data: ${JSON.stringify(ev)}\n\n`; for (const c of clients) c.write(line); });
   const beat = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25_000);
@@ -183,6 +189,10 @@ export function createApi(o: ApiOptions) {
       }
       case 'GET /prefs': return send(res, 200, { prefs: await r.getPrefs(user) });
       case 'PUT /prefs': await r.setPrefs(user, await body()); return send(res, 200, { ok: true });
+      case 'POST /shares': {
+        const b = await body(), s = await r.createShare(user, b.body, b.expiresDays ?? null);
+        return send(res, 200, { id: s.id, url: shareUrl(s.id, pageOf(req, path)), expiresAt: s.expiresAt });
+      }
       // guide 是给 AI 的规则说明（和 MCP 的 instructions 同一份），放进自己 Agent 的系统提示词
       case 'GET /tools': await need('ai'); return send(res, 200, { tools: toolFormat(await sessions.tools(user), q.get('format')), guide: AI_GUIDE });
       case 'GET /openapi.json': await need('ai'); return send(res, 200, openapi(await sessions.tools(user), titles, o.publicUrl ?? publicBase(req, path), version));
@@ -191,6 +201,12 @@ export function createApi(o: ApiOptions) {
       case 'POST /mcp': return mcp(req, res, user, await body());
       case 'GET /mcp': return send(res, 405, { message: '本服务只支持 POST（JSON 响应模式）' }, { allow: 'POST, DELETE' });
       case 'DELETE /mcp': { const sid = req.headers['mcp-session-id']; if (typeof sid === 'string') sessions.end(sid); return send(res, 200, { ok: true }); }
+    }
+    // 打开分享链接：只要登录就能打开，数据照常按打开人的身份查
+    if (m === 'GET' && path.startsWith('/shares/')) {
+      const s = await r.getShare(decodeURIComponent(path.slice(8)));
+      if (!s) throw new HttpError(404, '分享链接不存在');
+      return send(res, 200, resolveShare(s, (await r.load()).config));
     }
     if (m === 'POST' && path.startsWith('/data/')) {
       const src = o.data.forUser(user), b = await body();
@@ -206,7 +222,7 @@ export function createApi(o: ApiOptions) {
       await need('ai');
       const name = decodeURIComponent(path.slice(7)), sid = String(req.headers['x-dcbi-session'] ?? `api:${user.id}`);
       if (!Object.hasOwn(titles, name)) throw new HttpError(404, `没有命令 ${name}`);
-      const result = await sessions.call(sid, user, name, await body(), String(req.headers['x-dcbi-actor'] ?? 'ai'));
+      const result = await sessions.call(sid, user, name, await body(), String(req.headers['x-dcbi-actor'] ?? 'ai'), { page: pageOf(req, path) });
       return send(res, 200, { result }, { 'x-dcbi-session': sid });
     }
     throw new HttpError(404, `没有接口 ${m} ${path}`);
@@ -239,7 +255,7 @@ export function createApi(o: ApiOptions) {
     if (!sameOrigin(req)) throw new HttpError(403, `不允许来自 ${req.headers.origin} 的 MCP 请求`);
     const given = req.headers['mcp-session-id'], init = !Array.isArray(msg) && msg?.method === 'initialize';
     const sid = init ? randomUUID() : typeof given === 'string' && given ? given : `mcp:${user.id}`;
-    const ctx = { user, session: sid, sessions, titles, version };
+    const ctx = { user, session: sid, sessions, titles, version, page: pageOf(req, '/mcp') };
     const out = Array.isArray(msg) ? (await Promise.all(msg.map(x => handleMcp(x, ctx)))).filter(Boolean) : await handleMcp(msg, ctx);
     const headers = init ? { 'mcp-session-id': sid } : ({} as Record<string, string>);
     if (out == null || (Array.isArray(out) && !out.length)) { res.writeHead(202, headers); res.end(); return; }

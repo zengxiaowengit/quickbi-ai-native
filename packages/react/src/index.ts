@@ -1,5 +1,5 @@
 export { DcBI, type DcBIProps } from './DcBI';
-export { useEngine, useUI, EngineContext, type UI, type MenuEntry, type Anchor, type ConnectOptions } from './context';
+export { useEngine, useUI, EngineContext, type UI, type MenuEntry, type Anchor, type ConnectOptions, type ShareView } from './context';
 export { connectSnippets } from './Connect';
 export { WidgetBody, WidgetCard, useWidgetData } from './Card';
 export { renderers, registerRenderer, chartRenderer, chartOption } from './widgets/registry';

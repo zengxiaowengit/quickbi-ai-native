@@ -348,6 +348,38 @@ describe('HTTP 接口', () => {
     expect((await call('GET', '/me')).body.assistant).toBeNull();
     expect((await call('POST', '/llm/v1/messages', {})).status).toBe(404);
   });
+
+  test('分享：浏览器和 AI 都能分享，链接是完整的页面地址；只读用户也能分享；过期 410，内容删了 404', async () => {
+    const page = base.replace(/api$/, '');
+    // 浏览器：页面上点“分享”，走 POST /shares
+    const e = await browser('viewer');
+    await e.run('set_query', { filters: [{ field: 'area', values: ['华南'] }] });
+    const r = await e.run('share', { widget: 'trend', expires_days: 30 }, 'user');
+    expect(r.url).toBe(`${page}?s=${r.id}`);
+    expect(r.id).toMatch(/^[\w-]{16}$/);
+    const o = await call('GET', `/shares/${r.id}`, undefined, 'analyst');
+    expect(o.status).toBe(200);
+    expect(o.body.share).toMatchObject({ board: 'overview', widget: 'trend', by: '只读访客', filters: [{ field: 'area', values: ['华南'] }] });
+    expect(o.body.dashboard.widgets.map((w: any) => w.id)).toEqual(['trend']);
+    expect(o.body.dataset.id).toBe('sales');
+    expect(Date.parse(o.body.share.expiresAt) - Date.now()).toBeGreaterThan(29 * 86_400_000);
+    // 服务端再校验一次，不信任客户端
+    expect((await call('POST', '/shares', { body: { title: 'x', board: 'nope', range: { preset: 'year' }, filters: [] } })).status).toBe(400);
+    expect((await call('POST', '/shares', { body: { title: 'x', board: 'overview', range: { preset: 'year' }, filters: [] }, expiresDays: 0 })).status).toBe(400);
+    expect((await call('GET', '/shares/nope')).status).toBe(404);
+    // AI（MCP）：反向代理后面也给出对外的页面地址
+    const m = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'share', arguments: { title: '华东各省', dataset: 'sales', charts: [{ type: 'rank', title: '各省销售额', dims: ['province'], measures: ['amount'] }], filters: [{ field: 'area', values: ['华东'] }] } } },
+      'demo', { accept: 'application/json, text/event-stream', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'bi.example.com' });
+    const sr = JSON.parse(m.body.result.content[0].text);
+    expect(sr.url).toBe(`https://bi.example.com/?s=${sr.id}`);
+    expect(sr.embed).toContain(`src="https://bi.example.com/?s=${sr.id}&amp;embed=1"`);
+    expect((await call('GET', `/shares/${sr.id}`)).body.dashboard.widgets[0]).toMatchObject({ type: 'rank', dims: ['province'] });
+    // 过期
+    await app.repo.db.run('UPDATE dcbi_share SET expires_at = ? WHERE id = ?', ['2000-01-01T00:00:00.000Z', r.id]);
+    const x = await call('GET', `/shares/${r.id}`);
+    expect(x.status).toBe(410);
+    expect(x.body.message).toMatch(/已过期/);
+  });
 });
 
 describe('StarRocks 取数', () => {

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Engine, ThemeMode } from '@dc-bi/core';
 import { docTitle, docOf } from '@dc-bi/core';
-import { EngineContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type ConnectOptions, type MenuEntry, type Panel, type UI } from './context';
+import { EngineContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type ConnectOptions, type MenuEntry, type Panel, type ShareView, type UI } from './context';
 import { WidgetDialog } from './Dialog';
 import { Confirm } from './edit/kit';
 import { Panels } from './edit/Panels';
@@ -30,6 +30,8 @@ export interface DcBIProps {
   download?: Download;
   /** 目录底部显示“AI 接入”：给出 MCP、OpenAPI、工具接口的地址和一键复制的命令 */
   connect?: ConnectOptions;
+  /** 分享页：只显示一个只读看板和结论。引擎用 shareConfig(openShare(...)) 创建 */
+  share?: ShareView;
 }
 
 export function DcBI(p: DcBIProps) {
@@ -56,7 +58,19 @@ function Shell(p: DcBIProps) {
     if (askers.current.size) askers.current.forEach(f => f(q)); else queued.current.push(q);
   }, [e, act]);
   const onAsk = useCallback((fn: (q: string) => void) => { askers.current.add(fn); for (const q of queued.current.splice(0)) fn(q); return () => { askers.current.delete(fn); }; }, []);
-  const connect = p.connect, ui = useMemo<UI>(() => ({ act, toast: showToast, menu: (anchor, items) => setMenu({ anchor, items }), panel: setPanel, confirm, root, colors, connect, ...(hasAI && { ask: askAI, onAsk }) }), [act, showToast, confirm, root, colors, connect, hasAI, askAI, onAsk]);
+  const connect = p.connect, share = p.share, ui = useMemo<UI>(() => ({ act, toast: showToast, menu: (anchor, items) => setMenu({ anchor, items }), panel: setPanel, confirm, root, colors, connect, share, ...(hasAI && { ask: askAI, onAsk }) }), [act, showToast, confirm, root, colors, connect, share, hasAI, askAI, onAsk]);
+  const embed = !!share?.embed, hash = p.hash !== false && !share;
+
+  // 嵌入时把内容高度告诉宿主页面，宿主可以据此调整 iframe 高度
+  useEffect(() => {
+    if (!embed || !root || parent === window) return;
+    let last = 0;
+    const post = () => { const h = Math.ceil(root.scrollHeight); if (h !== last) { last = h; parent.postMessage({ type: 'dc-bi:height', height: h }, '*'); } };
+    const ro = new ResizeObserver(post);
+    ro.observe(root);
+    post();
+    return () => ro.disconnect();
+  }, [embed, root]);
 
   useEffect(() => { e.host = createHost(e, { toast: showToast, download: p.download, root }); }, [e, p.download, showToast, root]);
 
@@ -92,21 +106,21 @@ function Shell(p: DcBIProps) {
 
   // 地址栏同步：#看板id
   useEffect(() => {
-    if (p.hash === false) return;
+    if (!hash) return;
     const sync = () => { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 非法编码忽略 */ } if (id && id !== e.state.dash && Object.hasOwn(e.conf.dashboards, id)) act('open_dashboard', { dashboard: id }); };
     sync();
     addEventListener('hashchange', sync);
     return () => removeEventListener('hashchange', sync);
-  }, [e, act, p.hash]);
+  }, [e, act, hash]);
   const first = useRef(true);
   useEffect(() => {
-    if (p.hash === false) return;
+    if (!hash) return;
     if (!s.dash) return;
     const want = '#' + encodeURIComponent(s.dash);
     // 嵌在沙箱 iframe 里时改地址可能被拒，忽略即可
     try { if (location.hash !== want) first.current ? history.replaceState(null, '', want) : (location.hash = want); } catch { /* 忽略 */ }
     first.current = false;
-  }, [s.dash, p.hash]);
+  }, [s.dash, hash]);
 
   // 全屏：浏览器支持时用原生全屏，否则只隐藏外框
   useEffect(() => {
@@ -124,9 +138,9 @@ function Shell(p: DcBIProps) {
 
   const l = s.layout, ai = !!p.assistant;
   return (
-    <div ref={setRoot} className={`dcbi${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
+    <div ref={setRoot} className={`dcbi${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}${share ? ' shared' : ''}${embed ? ' embed' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
       <UIContext.Provider value={ui}>
-        <TopBar brand={p.brand ?? '数据可视化'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} />
+        {!embed && <TopBar brand={p.brand ?? '数据可视化'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} />}
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
           <Sidebar />
           <div className="veil" onClick={() => act('set_layout', { sidebar: innerWidth > 900 && l.sidebar, assistant: innerWidth > 1180 && l.assistant })} />

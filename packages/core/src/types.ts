@@ -240,7 +240,31 @@ export interface ConfigStore {
   subscribe?(fn: (e: ConfigEvent) => void): () => void;
   loadPrefs(): Promise<Prefs | null>;
   savePrefs(prefs: Prefs): Promise<void>;
+  /** 生成分享链接。expiresDays 为 null 时永久有效。不支持分享的实现可以不提供 */
+  createShare?(body: ShareBody, expiresDays: number | null): Promise<ShareLink>;
 }
+
+// ———————————————————— 分享 ————————————————————
+
+/**
+ * 分享的内容，三种：board（整个看板）；board + widget（一个组件）；dataset + widgets（问数结果页，临时的图，不进目录）。
+ * 只存定义和条件，不存数据：打开时按打开人的身份实时查数。分享看板和组件时引用看板，打开时用看板的当前配置。
+ */
+export interface ShareBody {
+  title: string;
+  /** 结论，显示在标题下面 */
+  text?: string;
+  board?: string;
+  widget?: string;
+  dataset?: string;
+  widgets?: WidgetDef[];
+  range: Range;
+  filters: Filter[];
+}
+export interface Share extends ShareBody { id: string; by: string; at: string; expiresAt: string | null }
+export interface ShareLink { id: string; url: string; expiresAt: string | null }
+/** 打开分享链接时服务端返回的内容：分享本身，以及渲染要用的看板和数据集定义 */
+export interface OpenedShare { share: Share; dashboard: Dashboard; dataset: Dataset }
 
 export interface User { id: string; name: string }
 

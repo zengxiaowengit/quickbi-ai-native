@@ -4,13 +4,15 @@
 //   dcbi_commit       每次提交一行：全局修订号、谁（人 / AI）、哪条命令、说明、涉及的文档 —— 也是操作审计
 //   dcbi_release      发布标签：某一时刻所有文档的版本号
 //   dcbi_pref         个人偏好（收藏）
+//   dcbi_share        分享链接：内容（定义和条件，不含数据）、谁分享的、过期时间
 // 并发：提交时逐个比对 base 版本，UPDATE ... WHERE version = base，任何一个不一致整个事务回滚并返回冲突。
 // 校验：提交前把改动套到当前完整配置上，用 @dc-bi/core 的同一份规则校验，不信任客户端。
 import {
-  BIError, builtinWidgets, checkConfig, ConflictError, docKey, docsOf, docTitle, fail, fromDocs, parseKey, putDoc, THEME_MODES,
+  BIError, builtinWidgets, checkConfig, checkShare, ConflictError, docKey, docsOf, docTitle, fail, fromDocs, parseKey, putDoc, THEME_MODES,
   type Actor, type BIConfig, type CommitMeta, type CommitResult, type ConfigEvent, type ConfigSnapshot, type DeletedDoc, type DocChange,
-  type DocKey, type DocKind, type DocMeta, type Prefs, type Release, type User, type VersionInfo, type WidgetType
+  type DocKey, type DocKind, type DocMeta, type Prefs, type Release, type Share, type User, type VersionInfo, type WidgetType
 } from '@dc-bi/core';
+import { randomBytes } from 'node:crypto';
 import type { SqlDb, SqlExec } from './db';
 
 const DDL: Record<SqlDb['dialect'], string> = {
@@ -30,7 +32,10 @@ CREATE TABLE IF NOT EXISTS dcbi_commit (
 CREATE TABLE IF NOT EXISTS dcbi_release (
   id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(40) NOT NULL, note VARCHAR(500) NOT NULL,
   user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL, at VARCHAR(32) NOT NULL, docs TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS dcbi_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL);`,
+CREATE TABLE IF NOT EXISTS dcbi_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL);
+CREATE TABLE IF NOT EXISTS dcbi_share (
+  id VARCHAR(32) NOT NULL PRIMARY KEY, body TEXT NOT NULL, user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL,
+  at VARCHAR(32) NOT NULL, expires_at VARCHAR(32));`,
   mysql: `
 CREATE TABLE IF NOT EXISTS dcbi_doc (
   kind VARCHAR(16) NOT NULL, id VARCHAR(64) NOT NULL, version INT NOT NULL, body MEDIUMTEXT,
@@ -47,7 +52,10 @@ CREATE TABLE IF NOT EXISTS dcbi_commit (
 CREATE TABLE IF NOT EXISTS dcbi_release (
   id INT NOT NULL PRIMARY KEY, name VARCHAR(40) NOT NULL, note VARCHAR(500) NOT NULL,
   user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL, at VARCHAR(32) NOT NULL, docs MEDIUMTEXT NOT NULL) DEFAULT CHARSET = utf8mb4;
-CREATE TABLE IF NOT EXISTS dcbi_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL) DEFAULT CHARSET = utf8mb4;`
+CREATE TABLE IF NOT EXISTS dcbi_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL) DEFAULT CHARSET = utf8mb4;
+CREATE TABLE IF NOT EXISTS dcbi_share (
+  id VARCHAR(32) NOT NULL PRIMARY KEY, body MEDIUMTEXT NOT NULL, user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL,
+  at VARCHAR(32) NOT NULL, expires_at VARCHAR(32)) DEFAULT CHARSET = utf8mb4;`
 };
 /** 建表语句，DBA 手工建表时可以直接用 */
 export const schemaSql = (dialect: SqlDb['dialect']) => DDL[dialect].trim();
@@ -197,6 +205,21 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
         await x.run('DELETE FROM dcbi_pref WHERE user_id = ?', [user.id]);
         await x.run('INSERT INTO dcbi_pref (user_id, body, at) VALUES (?, ?, ?)', [user.id, body, now()]);
       });
+    },
+    /** 保存分享：按当前配置校验内容，id 随机生成（链接不可猜）。expiresDays 为 null 时永久有效 */
+    async createShare(user: User, input: unknown, expiresDays: number | null): Promise<Share> {
+      if (expiresDays != null && (!Number.isInteger(expiresDays) || expiresDays < 1 || expiresDays > 3650)) fail('有效天数应为 1–3650 的整数，永久有效不传');
+      const body = checkShare(input, (await snapshot(db)).config, types), at = now();
+      const s: Share = { ...body, id: randomBytes(12).toString('base64url'), by: user.name, at, expiresAt: expiresDays ? new Date(Date.parse(at) + expiresDays * 86_400_000).toISOString() : null };
+      await db.run('INSERT INTO dcbi_share (id, body, user_id, user_name, at, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [s.id, JSON.stringify(body), user.id, user.name, at, s.expiresAt]);
+      return s;
+    },
+    /** 读分享；不存在返回 null，过期抛出 410 */
+    async getShare(id: string): Promise<Share | null> {
+      const [r] = await db.all<{ body: string; user_name: string; at: string; expires_at: string | null }>('SELECT body, user_name, at, expires_at FROM dcbi_share WHERE id = ?', [id]);
+      if (!r) return null;
+      if (r.expires_at && r.expires_at <= now()) throw new BIError('分享链接已过期，请联系分享人重新分享', 410);
+      return { ...JSON.parse(r.body), id, by: r.user_name, at: r.at, expiresAt: r.expires_at };
     },
     /** 库是空的时候写入初始配置（首次部署、演示） */
     async seed(config: BIConfig, text = '初始化') {

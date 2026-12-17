@@ -20,7 +20,7 @@ export function mcpTool(t: Tool, kind: string | undefined, title: string | undef
 }
 
 /** 处理一条 JSON-RPC 消息。返回 null 表示通知（不需要响应） */
-export async function handleMcp(msg: RpcReq, ctx: { user: User; session: string; sessions: Sessions; titles: Record<string, { kind: string; title: string }>; version: string }): Promise<RpcRes | null> {
+export async function handleMcp(msg: RpcReq, ctx: { user: User; session: string; sessions: Sessions; titles: Record<string, { kind: string; title: string }>; version: string; page?: string }): Promise<RpcRes | null> {
   const id = msg?.id ?? null, ok = (result: unknown): RpcRes => ({ jsonrpc: '2.0', id, result }), err = (code: number, message: string): RpcRes => ({ jsonrpc: '2.0', id, error: { code, message } });
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return err(-32600, '不是合法的 JSON-RPC 2.0 请求');
   if (msg.id === undefined) return null;
@@ -45,7 +45,7 @@ export async function handleMcp(msg: RpcReq, ctx: { user: User; session: string;
       if (!ctx.titles[name]) return err(-32602, `没有工具 ${name}`);
       if (!args || typeof args !== 'object' || Array.isArray(args)) return ok({ content: [{ type: 'text', text: '参数应为 JSON 对象' }], isError: true });
       try {
-        const r = await ctx.sessions.call(ctx.session, ctx.user, name, args, 'ai');
+        const r = await ctx.sessions.call(ctx.session, ctx.user, name, args, 'ai', { page: ctx.page });
         let text = JSON.stringify(r ?? { ok: true });
         if (text.length > MAX_TEXT) text = text.slice(0, MAX_TEXT) + '…（结果过长已截断，请缩小查询范围）';
         return ok({ content: [{ type: 'text', text }], isError: false });

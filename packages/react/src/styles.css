@@ -345,6 +345,15 @@
 .dcbi .toast button{color:var(--h1);font-weight:600;flex:none;white-space:nowrap}
 
 .dcbi.focus .top,.dcbi.focus .side,.dcbi.focus .aside{display:none}
+/* 分享页：结论和有效期；嵌入时高度随内容，由宿主页面的 iframe 决定 */
+.dcbi .share-note{margin:-2px 0 10px}
+.dcbi .share-note .concl{margin:0 0 4px;padding:10px 12px;border-left:3px solid var(--pri);background:var(--card);border-radius:0 6px 6px 0;font-size:14px;line-height:1.6;white-space:pre-wrap}
+.dcbi .share-note .note{margin:0}
+.dcbi.shared .side,.dcbi.shared .veil{display:none}
+.dcbi.embed{height:auto;overflow:visible}
+.dcbi.embed .shell{flex:none}
+.dcbi.embed main{overflow:visible}
+.dcbi .share-form .fld{margin-top:12px}
 
 @container(max-width:1080px){.dcbi .kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 0}.dcbi .kpis>div:nth-child(3n+1){border-left:0;padding-left:0}}
 @container(max-width:820px){.dcbi .card{grid-column:span 12}}

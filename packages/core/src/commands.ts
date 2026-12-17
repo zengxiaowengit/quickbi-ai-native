@@ -3,8 +3,9 @@
 import { docKey, DOC_NAMES, MENU_KEY, parseKey } from './docs';
 import type { Engine } from './engine';
 import { patchWidget } from './patch';
+import { embedCode, MAX_SHARE_WIDGETS } from './share';
 import { A, B, I, N, O, S, type Schema } from './schema';
-import { THEME_MODES, type BIConfig, type CommandKind, type Dashboard, type Dataset, type DialogMode, type DocKey, type DocKind, type Filter, type Grain, type Range, type Row, type SortSpec, type ThemeMode, type WidgetDef } from './types';
+import { THEME_MODES, type BIConfig, type CommandKind, type Dashboard, type Dataset, type DialogMode, type DocKey, type DocKind, type Filter, type Grain, type Range, type Row, type ShareBody, type SortSpec, type ThemeMode, type WidgetDef } from './types';
 
 const THEME_NAMES: Record<ThemeMode, string> = { auto: '跟随系统', light: '浅色', dark: '深色' };
 import { clone, fail, list, PRESETS } from './util';
@@ -459,6 +460,45 @@ export const builtinCommands: Record<string, CommandDef> = {
         c.menu = c.menu.filter(x => x !== g);
       });
       return 'chrome';
+    }
+  },
+
+  share: {
+    kind: 'read', board: false, title: '分享',
+    desc: '生成分享链接和嵌入代码。手机、电脑都能打开，也能用 iframe 嵌进别的系统；打开时按打开人的权限实时查数，不是截图。三种：不传 widget 和 charts，分享看板（默认当前看板）；传 widget，只分享这个组件；传 charts，生成问数结果页：结论 text 加上回答用到的图（组件定义同 add_widget，同一个数据集，手机上从上到下排），不进目录。range、filters 不传时用当前条件。expires_days 是有效天数，不传为永久有效。',
+    params: O({
+      title: S('标题，1–30 字'), text: S('结论，最多 500 字'), board: DID, widget: WID,
+      dataset: S('charts 的数据集 id'), charts: A({ type: 'object', description: '组件定义，写法同 add_widget 的 widget' }, `问数结果页的图，1–${MAX_SHARE_WIDGETS} 个`),
+      range: RANGE, filters: FILTERS, expires_days: I('有效天数，不传为永久', 1, 3650)
+    }),
+    say: (a, e) => a.title ?? (a.board ?? (e.hasBoard() ? e.state.dash : '') ? title(e, a.board ?? e.state.dash) : ''),
+    async run(a: { title?: string; text?: string; board?: string; widget?: string; dataset?: string; charts?: WidgetDef[]; range?: Range; filters?: Filter[]; expires_days?: number }, e) {
+      const store = e.store;
+      if (!store.createShare) fail('当前环境不支持分享');
+      let body: Omit<ShareBody, 'range' | 'filters'>, ds: string;
+      if (a.charts) {
+        if (a.widget || a.board) fail('charts 和 board / widget 只能二选一');
+        if (!a.charts.length || a.charts.length > MAX_SHARE_WIDGETS) fail(`问数结果页需要 1–${MAX_SHARE_WIDGETS} 个图`);
+        if (!a.title?.trim()) fail('问数结果页需要 title，写问题的简短说法');
+        ds = e.dataset(a.dataset ?? (e.hasBoard() ? e.board().dataset : fail(`请指定 dataset。可用：${list(Object.keys(e.conf.datasets))}`))).id;
+        await e.prepare(ds);
+        // 和 add_widget 同一套检查：补 id、校验字段和类型
+        const widgets: WidgetDef[] = [];
+        for (const w of a.charts) e.addWidget(widgets, w, e.conf, ds);
+        body = { title: a.title.trim(), dataset: ds, widgets };
+      } else {
+        const board = a.board ?? (e.hasBoard() ? e.state.dash : fail('还没有看板。分享问数结果请传 charts')), d = e.board(board);
+        const w = a.widget == null ? null : d.widgets.find(x => x.id === a.widget) ?? fail(`看板「${d.title}」里没有组件 ${a.widget}。可用：${list(d.widgets.map(x => x.id))}`);
+        ds = d.dataset;
+        await e.prepare(ds);
+        body = { title: (a.title?.trim() || w?.title || d.title).slice(0, 30), board, ...(w && { widget: w.id }) };
+      }
+      if (a.text && a.text.length > 500) fail('结论最多 500 字');
+      const here = e.hasBoard() && e.board().dataset === ds;
+      const range = a.range ? e.checkRange(a.range, ds) : here ? clone(e.state.range) : e.presetRange(e.settings.defaultRange, ds);
+      const filters = a.filters ? await e.checkFilters(a.filters, ds) : here ? clone(e.state.filters) : [];
+      const r = await store.createShare({ ...body, ...(a.text?.trim() && { text: a.text.trim() }), range, filters }, a.expires_days ?? null);
+      return { id: r.id, title: body.title, url: r.url, embed: embedCode(r.url, body.title), expires_at: r.expiresAt };
     }
   },
 

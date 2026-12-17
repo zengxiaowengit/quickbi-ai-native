@@ -4,6 +4,7 @@ import { WidgetCard } from './Card';
 import { useEngine, useUI, type MenuEntry } from './context';
 import { deleteBoard } from './edit/Panels';
 import { Icon } from './icons';
+import { ShareNote } from './Share';
 
 const THEMES = [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const;
 
@@ -12,7 +13,7 @@ export function TopBar({ brand, tag, assistant, extra, fixedTheme }: { brand: Re
   const e = useEngine(), ui = useUI(), l = e.state.layout;
   return (
     <header className="top">
-      <button className="icon" aria-label="展开或收起目录" aria-expanded={l.sidebar} onClick={() => ui.act('set_layout', { sidebar: !l.sidebar })}><Icon.menu /></button>
+      {!ui.share && <button className="icon" aria-label="展开或收起目录" aria-expanded={l.sidebar} onClick={() => ui.act('set_layout', { sidebar: !l.sidebar })}><Icon.menu /></button>}
       <strong className="brand">{brand}</strong>{tag && <span className="tag">{tag}</span>}
       <span className="gap" />
       {extra}
@@ -101,7 +102,7 @@ export function Head() {
       <div className="head">
         {s.back && <button className="back" onClick={() => ui.act('go_back')}>返回</button>}
         <h1>{d.title}</h1>
-        <button className="icon star" aria-label="收藏" aria-pressed={fav} title={fav ? '取消收藏' : '收藏'} onClick={() => ui.act('set_favorite', { dashboard: s.dash, on: !fav })}><Icon.star /></button>
+        {!ui.share && <button className="icon star" aria-label="收藏" aria-pressed={fav} title={fav ? '取消收藏' : '收藏'} onClick={() => ui.act('set_favorite', { dashboard: s.dash, on: !fav })}><Icon.star /></button>}
         {edit && <div className="edit-tools">
           <button className="btn pri" onClick={() => ui.panel({ kind: 'widget' })}>+ 添加组件</button>
           <button className="btn" onClick={() => ui.panel({ kind: 'board', id: s.dash })}>看板设置</button>
@@ -110,10 +111,12 @@ export function Head() {
           <button className="btn" onClick={() => ui.panel({ kind: 'history' })}>历史</button>
         </div>}
         <span className="asof">数据截至 {e.dataRange().to}</span>
+        {e.store.createShare && !ui.share && <button className="icon" aria-label="分享" title="分享：生成链接和嵌入代码" onClick={() => ui.panel({ kind: 'share' })}><Icon.share /></button>}
         <button className="icon" aria-label="刷新数据" title="刷新数据" onClick={() => ui.act('refresh')}><Icon.reload /></button>
         <button className="icon" aria-label="全屏" title="全屏" aria-pressed={s.layout.fullscreen} onClick={() => ui.act('set_layout', { fullscreen: !s.layout.fullscreen })}><Icon.full /></button>
       </div>
       {d.desc && <p className="bdesc">{d.desc}</p>}
+      <ShareNote />
     </>
   );
 }

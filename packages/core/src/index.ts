@@ -10,6 +10,7 @@ export { createHttpStore, type HttpStoreOptions } from './http-store';
 export { createHttpSource, type HttpSourceOptions } from './http-source';
 export { httpClient, readEvents, type HttpOptions } from './http';
 export { AI_GUIDE } from './ai-guide';
+export { checkShare, resolveShare, shareConfig, openShare, embedCode, MAX_SHARE_WIDGETS, SHARE_BOARD } from './share';
 export { check, compact, S, B, N, I, A, O, type Schema } from './schema';
 export { toSql, toDetailSql, toDateRangeSql, toValuesSql, toCountSql, toColumnsSql, whereSql, dimExpr, measureExpr, quote } from './sql';
 export { validateQuery, validateDetail } from './validate-request';

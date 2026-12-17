@@ -26,7 +26,20 @@ export type Panel =
   | { kind: 'datasets'; id?: string }
   | { kind: 'history'; tab?: 'versions' | 'deleted' | 'releases' }
   | { kind: 'check' }
-  | { kind: 'connect' };
+  | { kind: 'connect' }
+  | { kind: 'share'; widget?: string };
+
+/** 分享页：打开分享链接时传给 <DcBI share>。只有一个只读看板，不显示目录、编辑、收藏和助手 */
+export interface ShareView {
+  /** 结论，显示在标题下面 */
+  text?: string;
+  /** 过期时间，null 为永久有效 */
+  expiresAt?: string | null;
+  /** 嵌入模式（链接带 embed=1）：不显示顶栏，内容高度变化时通知宿主页面 */
+  embed?: boolean;
+  /** “在 BI 里打开”的地址（分享的是已有看板时） */
+  open?: string;
+}
 
 /** “AI 接入”面板的参数：外部 AI（MCP 客户端、Agent 平台、脚本）连本系统用的地址 */
 export interface ConnectOptions {
@@ -56,6 +69,8 @@ export interface UI {
   colors: Colors;
   /** “AI 接入”面板的参数，接入方没传时不显示入口 */
   connect?: ConnectOptions;
+  /** 分享页模式 */
+  share?: ShareView;
 }
 export const UIContext = createContext<UI | null>(null);
 export function useUI(): UI {

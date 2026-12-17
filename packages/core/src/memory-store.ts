@@ -1,7 +1,8 @@
 // 内存配置库：和数据库版（@dc-bi/server）同样的语义——按文档加锁、留历史、回收站、发布标签、推送变更。
 // 用于测试、离线演示，以及接入方还没有配置服务时先跑起来。
 import { docKey, docsOf, docTitle, fromDocs, parseKey, putDoc } from './docs';
-import type { Actor, BIConfig, CommitMeta, ConfigEvent, ConfigStore, DocKey, DocKind, DocMeta, Prefs, Release, User, VersionInfo } from './types';
+import { checkShare, resolveShare } from './share';
+import type { Actor, BIConfig, CommitMeta, ConfigEvent, ConfigStore, DocKey, DocKind, DocMeta, OpenedShare, Prefs, Release, Share, User, VersionInfo } from './types';
 import { BIError, clone, ConflictError, fail } from './util';
 import { checkConfig } from './validate';
 import type { WidgetType } from './widgets';
@@ -15,6 +16,8 @@ export interface MemoryStoreOptions {
 export interface MemoryStore extends ConfigStore {
   /** 同一个库、换一个用户身份（模拟多人同时编辑） */
   as(user: User): MemoryStore;
+  /** 打开分享链接（和服务端 GET /shares/<id> 同样的结果）。不存在或过期时抛出 404 / 410 */
+  openShare(id: string): OpenedShare;
 }
 
 interface Rec { version: number; body: string | null; by: string; actor: Actor; at: string; text: string }
@@ -22,7 +25,7 @@ interface Rec { version: number; body: string | null; by: string; actor: Actor; 
 export function createMemoryStore(seed?: BIConfig | null, o: MemoryStoreOptions = {}): MemoryStore {
   const st = {
     docs: new Map<DocKey, Rec[]>(), revision: 0, releases: [] as Release[], prefs: new Map<string, Prefs>(),
-    subs: new Set<(e: ConfigEvent) => void>()
+    subs: new Set<(e: ConfigEvent) => void>(), shares: new Map<string, Share>()
   };
   const now = () => (o.now?.() ?? new Date()).toISOString();
   if (seed) {
@@ -38,6 +41,17 @@ export function createMemoryStore(seed?: BIConfig | null, o: MemoryStoreOptions 
   function view(user: User = o.user ?? { id: 'anonymous', name: '访客' }): MemoryStore {
     return {
       as: u => view(u),
+      openShare(id) {
+        const s = st.shares.get(id) ?? (() => { throw new BIError('分享链接不存在', 404); })();
+        if (s.expiresAt && s.expiresAt <= now()) throw new BIError('分享链接已过期', 410);
+        return resolveShare(clone(s), config());
+      },
+      async createShare(body, days) {
+        const b = o.types ? checkShare(body, config(), o.types) : clone(body), id = `s${st.shares.size + 1}`;
+        const expiresAt = days ? new Date(Date.parse(now()) + days * 86_400_000).toISOString() : null;
+        st.shares.set(id, { ...b, id, by: user.name, at: now(), expiresAt });
+        return { id, url: `?s=${id}`, expiresAt };
+      },
       async load() {
         return { config: config(), meta: Object.fromEntries(live().map(([k, rs]) => [k, metaOf(rs.at(-1)!)])), revision: st.revision };
       },

@@ -94,6 +94,7 @@ function CardHeader({ w }: { w: WidgetDef }) {
     { label: '查看数据', run: view('data') }, { label: '查看 SQL', run: view('sql') },
     ...(kind === 'chart' || kind === 'list' ? [{ label: '放大', run: view('enlarge') }] : []),
     '-',
+    ...(e.store.createShare && !ui.share ? [{ label: '分享', run: () => ui.panel({ kind: 'share', widget: w.id }) }] : []),
     { label: '导出 CSV', run: () => ui.act('export_widget', { widget: w.id, format: 'csv' }) },
     ...(kind === 'chart' ? [{ label: '导出图片', run: () => ui.act('export_widget', { widget: w.id, format: 'png' }) }] : []),
     // 编辑模式下才出现修改类操作（都是可撤销的命令）

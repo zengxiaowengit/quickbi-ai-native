@@ -25,7 +25,7 @@ export function connectSnippets(o: ConnectOptions, href = location.href): Snippe
 }
 
 /** 复制按钮：结果直接显示在按钮上（页面底部的提示会被弹窗挡住） */
-function Copy({ text, what }: { text: string; what: string }) {
+export function Copy({ text, what }: { text: string; what: string }) {
   const [done, setDone] = useState<boolean | null>(null), t = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(t.current), []);
   const run = async () => { setDone(await copyText(text)); clearTimeout(t.current); t.current = setTimeout(() => setDone(null), 2000); };
