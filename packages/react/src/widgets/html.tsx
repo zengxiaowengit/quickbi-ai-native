@@ -63,18 +63,24 @@ function Row({ clickable, onPick, children, off, title }: { clickable: boolean; 
 }
 
 /** 名称列的宽度：按最长的名称，限制在 [min, 120] px；更长的从中间省略 */
-const nameCol = (names: unknown[], min: number) => Math.round(Math.min(120, Math.max(min, ...names.map(n => textWidth(n, 14) * 1.06 + 2))));
+/** 一列文字需要的宽度（所有行取最宽的），名称最多 120px */
+const colWidth = (xs: unknown[], min: number, size = 14, cap = 120) => Math.round(Math.min(cap, Math.max(min, ...xs.map(n => textWidth(n, size) * 1.06 + 2))));
+const nameCol = (names: unknown[], min: number) => colWidth(names, min);
 
 export function Rank({ e, w, d, sel, clickable, pick, f }: RenderProps) {
   const k = d.level!, m = w.measures![0], max = Math.max(0, ...d.rows.map(r => r[m] ?? 0)), extra = calcCols(d), nw = nameCol(d.rows.map(r => r[k]), 48);
+  // 数值列和同比 / 占比等列按所有行里最宽的定宽，每行的条从同一个位置开始、到同一个位置结束
+  const vw = colWidth(d.rows.map(r => f(r[m], m)), 40, 14, 160);
+  const xw = extra.map(c => colWidth(d.rows.map(r => `${SHORT[c.ref!.split(':')[1] as CalcFn]} ${c.diff ? diffText(e, r[c.key], c.m!) : e.cell(c, r[c.key], r, f)}`), 0, 12, 200));
+  const vars = { '--nw': `${nw}px`, '--vw': `${vw}px`, ...(xw.length && { '--xw': `${xw.reduce((a, b) => a + b, 0) + (xw.length - 1) * 10}px` }), '--c': measureVar(e, w, m) };
   return (
-    <ol className={`rank${extra.length ? ' cx' : ''}${w.style?.spread ? ' spread' : ''}`} style={{ '--nw': `${nw}px`, '--c': measureVar(e, w, m) } as CSSProperties}>
+    <ol className={`rank${extra.length ? ' cx' : ''}${w.style?.spread ? ' spread' : ''}`} style={vars as CSSProperties}>
       {d.rows.map((r, i) => (
         <Row key={r._other ? '\u0000other' : r[k]} clickable={clickable && !r._other} off={op(sel, r[k]) < 1} onPick={el => pick(k, r[k], el)}>
           <i className={r._other ? 'blank' : undefined}>{r._other ? '' : i + 1}</i><span className="nm" title={r[k]}>{clip(r[k], nw, 14)}</span>
           <span className="track"><u className={r._other ? 'mute' : undefined} style={{ width: `${max > 0 ? (Math.max(0, r[m]) / max) * 100 : 0}%` }} /></span>
           <em className={r[m] < 0 ? 'neg' : undefined}>{f(r[m], m)}</em>
-          {extra.length > 0 && <span className="cxv">{extra.map(c => <small key={c.key} title={c.label}>{SHORT[c.ref!.split(':')[1] as CalcFn]} <CalcVal e={e} c={c} r={r} f={f} /></small>)}</span>}
+          {extra.length > 0 && <span className="cxv">{extra.map((c, j) => <small key={c.key} title={c.label} style={{ width: xw[j] }}>{SHORT[c.ref!.split(':')[1] as CalcFn]} <CalcVal e={e} c={c} r={r} f={f} /></small>)}</span>}
         </Row>
       ))}
     </ol>

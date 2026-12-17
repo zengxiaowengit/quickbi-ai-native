@@ -110,8 +110,9 @@ async function respond(e: Engine, q: string, say: Say, call: Call) {
     await say(`已把看板条件改成 ${parts.join('，')}。`);
   }
   if (grain) {
-    const w = e.board().widgets.find(x => x.type === 'trend' || x.type === 'area');
-    if (!w) return say('当前看板没有趋势图。可以打开“经营总览”或“产品分析”再试。');
+    // 说了“热力图”就切热力图，否则切第一个趋势图 / 面积图
+    const timed = e.board().widgets.filter(x => e.types[x.type]?.grain), w = (/热力/.test(q) && timed.find(x => x.type === 'heat')) || timed.find(x => x.type !== 'heat') || timed[0];
+    if (!w) return say('当前看板没有趋势图或热力图。可以打开“经营总览”或“产品分析”再试。');
     await call('set_widget_view', { widget: w.id, grain });
     return say(`“${w.title}”已切换为按${({ day: '天', week: '周', month: '月' })[grain]}显示。`);
   }
@@ -262,8 +263,8 @@ async function explain(e: Engine, w: WidgetDef, say: Say, call: Call) {
       out.push(`· ${rows.length} 个${g === 'month' ? '月' : g === 'week' ? '周' : '天'}里有 ${up} 个高于去年同期`);
     } else out.push(`· 共 ${d.total} 个时间点，可以点图例切换系列查看`);
   } else if (w.type === 'heat') {
-    const m = ms[0], dim = x.dims![0], cells = d.rows.filter(r => r[m] != null), c = ends(cells, r => r[m]);
-    out.push(`· 最高：${c.top[dim]} ${c.top.month}（${val(e, c.top[m], m)}）；最低：${c.low[dim]} ${c.low.month}（${val(e, c.low[m], m)}）`);
+    const m = ms[0], dim = x.dims![0], g = Object.keys(d.rows[0]).find(k => isTime(k))!, cells = d.rows.filter(r => r[m] != null), c = ends(cells, r => r[m]);
+    out.push(`· 最高：${c.top[dim]} ${c.top[g]}（${val(e, c.top[m], m)}）；最低：${c.low[dim]} ${c.low[g]}（${val(e, c.low[m], m)}）`);
     const by = new Map<string, Record<string, any>[]>();
     for (const r of cells) by.set(r[dim], [...(by.get(r[dim]) ?? []), r]);
     const rise = ends([...by].map(([k, rs]) => ({ k, v: rs.at(-1)![m] - rs[0][m] })), r => r.v).top;

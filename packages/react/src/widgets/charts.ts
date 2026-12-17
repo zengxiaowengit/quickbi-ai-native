@@ -412,29 +412,33 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
   },
 
   heat({ e, w, d, sel, C, f }) {
-    const k = w.dims![0], m = w.measures![0], order = e.knownValues(k) ?? [...new Set(d.rows.map(r => r[k]))];
-    const cells = d.rows.filter(r => finite(r[m])), ys = order.filter(v => cells.some(r => r[k] === v)), xs = [...new Set(cells.map(r => r.month as string))].sort();
+    const k = w.dims![0], m = w.measures![0], g = d.grain ?? 'month', order = e.knownValues(k) ?? [...new Set(d.rows.map(r => r[k]))];
+    const cells = d.rows.filter(r => finite(r[m])), ys = order.filter(v => cells.some(r => r[k] === v));
+    // 列是时间，按区间补齐：没有数据的日 / 周 / 月留一列空白，不跳过
+    const xs = (d.axis ?? [...new Set(cells.map(r => r[g] as string))].sort()) as string[];
     if (!cells.length) return nothing();
     // 色阶：有正有负时用双向色（0 为中性灰，两端对称）；所有值相同时不显示色阶，格子用中间色
     const vals = cells.map(r => r[m] as number), lo = Math.min(...vals), hi = Math.max(...vals), same = lo === hi, div = lo < 0 && hi > 0, A = Math.max(-lo, hi);
     const [vmin, vmax] = div ? [-A, A] : same ? [lo - 1, hi + 1] : [lo, hi];
     // 格子里的文字：按格子实际的颜色选对比度更高的那种（深浅主题的色阶方向相反，不能只看数值大小）
     const ramp = div ? C.div : C.heat, ink = (v: number) => readable(mix(ramp, (v - vmin) / (vmax - vmin || 1)), C.ink, C.card);
-    const oneYear = new Set(xs.map(x => x.slice(0, 4))).size === 1, xl = xs.map(x => (oneYear ? `${+x.slice(5)}月` : x.slice(2)));
+    // 列名：月 → “12月”（跨年时“25-12”）；日、周 → “12-01”（周是当周周一），和趋势图一致
+    const oneYear = new Set(xs.map(x => x.slice(0, 4))).size === 1;
+    const xl = xs.map(x => (g !== 'month' ? tl(g, x) : oneYear ? `${+x.slice(5)}月` : x.slice(2))), xt = (x: string) => (g === 'week' ? `${x} 当周` : x);
     const yw = Math.min(widest(ys), 120), vw = widest(cells.map(r => f(r[m], m, 'short')), 10), labels = w.style?.labels !== false;
     const top = 8, xh = 24, legendH = same ? 0 : 36;
     return {
       pickOf: p => (p.componentType === 'series' ? { field: k, value: String(ys[p.value[1]]) } : null),
       // 格子大小按尺寸算：高最多 40px、宽最多 120px，从左上角排起，数据少时不会撑满整个组件；
-      // 每行至少 18px、每列至少 28px，放不下时出现滚动条（style.scroll=false 时挤在一屏）；
+      // 每行至少 18px、每列至少 24px，放不下时出现滚动条（style.scroll=false 时挤在一屏），列的滚动条默认停在最近的时间；
       // 数据标签默认显示，格子放不下数字时自动隐藏；色阶紧跟在格子下方
       fit: ({ width, height }) => {
         const scroll = w.style?.scroll !== false, left = yw + 16;
         let aw = width - left - 12, ah = height - top - xh - legendH;
-        const zy = scroll && ah / ys.length < 18, zx = scroll && (aw - (zy ? 16 : 0)) / xs.length < 28;
+        const zy = scroll && ah / ys.length < 18, zx = scroll && (aw - (zy ? 16 : 0)) / xs.length < 24;
         if (zy) aw -= 16;
         if (zx) ah -= 16;
-        const ny = zy ? Math.max(1, Math.floor(ah / 18)) : ys.length, nx = zx ? Math.max(1, Math.floor(aw / 28)) : xs.length;
+        const ny = zy ? Math.max(1, Math.floor(ah / 18)) : ys.length, nx = zx ? Math.max(1, Math.floor(aw / 24)) : xs.length;
         const ch = Math.max(1, Math.min(40, ah / ny)), cw = Math.max(1, Math.min(120, aw / nx)), gw = Math.floor(cw * nx), gh = Math.floor(ch * ny);
         return {
           grid: { left, top, width: gw, height: gh, containLabel: false },
@@ -443,7 +447,7 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
           series: [{ label: { show: labels && cw - 4 >= vw && ch >= 16 } }],
           dataZoom: [
             ...(zy ? [scrollbar(C, 'yAxisIndex', ny, { left: left + gw + 6, top, height: gh })] : []),
-            ...(zx ? [scrollbar(C, 'xAxisIndex', nx, { left, width: gw, top: top + gh + xh })] : [])
+            ...(zx ? [scrollbar(C, 'xAxisIndex', nx, { left, width: gw, top: top + gh + xh, startValue: xs.length - nx, endValue: xs.length - 1 })] : [])
           ]
         };
       },
@@ -451,14 +455,14 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
         // 格子不做入场动画：数字一出现就是最终状态。动画进行中图表被重设（如切换主题后马上打开看板）时，格子里的数字会停在透明
         animation: false,
         grid: { top, bottom: 44, left: 8, right: 12, containLabel: true },
-        tooltip: { trigger: 'item', formatter: (p: any) => tip(`${ys[p.value[1]]} · ${xs[p.value[0]]}`, [tipRow(p.color, label(e, m), f(p.value[2], m)), ...extraTips(e, d, p.data.row, f)]) },
+        tooltip: { trigger: 'item', formatter: (p: any) => tip(`${ys[p.value[1]]} · ${xt(xs[p.value[0]])}`, [tipRow(p.color, label(e, m), f(p.value[2], m)), ...extraTips(e, d, p.data.row, f)]) },
         xAxis: catAxis(C, xl, { axisLine: { show: false } }),
         yAxis: catAxis(C, ys, { inverse: true, axisLine: { show: false } }),
         visualMap: { show: !same, min: vmin, max: vmax, calculable: false, orient: 'horizontal', left: 'center', bottom: 0, itemWidth: 12, itemHeight: 160, text: [f(vmax, m), f(vmin, m)], textGap: 8, textStyle: { color: C.ink2 }, inRange: { color: div ? C.div : C.heat } },
         series: [{
           type: 'heatmap', itemStyle: { borderColor: C.card, borderWidth: 2, borderRadius: 2 }, emphasis: { itemStyle: { borderColor: C.ink, borderWidth: 1 } },
           label: { show: labels, fontSize: 10, formatter: (p: any) => f(p.value[2], m, 'short') }, labelLayout: { hideOverlap: true },
-          data: cells.map(r => ({ value: [xs.indexOf(r.month), ys.indexOf(r[k]), r[m]], row: r, label: { color: ink(r[m]) }, itemStyle: { opacity: op(sel, r[k]) } }))
+          data: cells.map(r => ({ value: [xs.indexOf(r[g]), ys.indexOf(r[k]), r[m]], row: r, label: { color: ink(r[m]) }, itemStyle: { opacity: op(sel, r[k]) } }))
         }]
       }
     };

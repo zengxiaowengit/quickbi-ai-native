@@ -352,7 +352,7 @@ export const builtinCommands: Record<string, CommandDef> = {
       const vv = w.variants?.[v.variant ?? st.variant ?? 0], x: WidgetDef = vv ? { ...w, ...vv } : w;
       const sortable = [...(x.measures ?? []), ...(w.type === 'detail' ? x.dims ?? [] : [])];
       if (v.sort && !sortable.includes(v.sort.key!)) fail(`不能按 ${v.sort.key} 排序。可用：${sortable.join('、')}`);
-      if (v.grain && !['trend', 'area'].includes(w.type)) fail('只有趋势图和面积图能切换时间粒度');
+      if (v.grain && !e.types[x.type]?.grain) fail('只有趋势图、面积图和热力图能切换时间粒度');
       if (v.hidden && !v.hidden.every(k => x.measures?.includes(k))) fail('只能隐藏该组件的指标列');
       if (v.hidden && v.hidden.length >= (x.measures?.length ?? 0)) fail('至少保留一个指标');
       if (v.variant != null) { st.drill = []; if (e.state.link?.widget === id) e.state.link = null; delete st.sort; delete st.hidden; }

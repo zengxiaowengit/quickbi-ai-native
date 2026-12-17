@@ -129,7 +129,7 @@
 /* 排行与目标 */
 .lb .rank{list-style:none;margin:0;padding:0;height:100%;display:flex;flex-direction:column;justify-content:flex-start;gap:2px}
 .lb .rank.spread{justify-content:space-between;gap:0}
-.lb .rank button,.lb .rank .ri{width:100%;display:grid;grid-template-columns:22px var(--nw,72px) 1fr 76px;gap:8px;align-items:center;text-align:left;padding:4px;border-radius:4px}
+.lb .rank button,.lb .rank .ri{width:100%;display:grid;grid-template-columns:22px var(--nw,72px) 1fr var(--vw,76px);gap:8px;align-items:center;text-align:left;padding:4px;border-radius:4px}
 .lb .rank button:hover{background:var(--hover)}
 .lb .rank i{font-style:normal;font-size:12px;width:20px;height:20px;border-radius:3px;display:grid;place-items:center;background:var(--line2);color:var(--ink2)}
 .lb .rank li:nth-child(-n+3) i{background:var(--pri);color:var(--on)}
@@ -138,8 +138,9 @@
 .lb .track u{display:block;height:100%;background:var(--c,var(--s1));border-radius:0 4px 4px 0}
 .lb .rank em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
 .lb .rank em small{margin-left:4px;color:var(--down);font-size:11px}
-.lb .rank.cx button,.lb .rank.cx .ri{grid-template-columns:22px var(--nw,72px) 1fr 76px auto}
+.lb .rank.cx button,.lb .rank.cx .ri{grid-template-columns:22px var(--nw,72px) 1fr var(--vw,76px) var(--xw,auto)}
 .lb .rank .cxv{display:flex;gap:10px;font-size:12px;color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.lb .rank .cxv small{flex:none;display:flex;justify-content:space-between;gap:4px;font-size:inherit}
 .lb .rank i.blank{background:none}
 .lb .track u.mute{background:var(--mute)}
 .lb .goal button,.lb .goal .ri{grid-template-columns:var(--nw,44px) 1fr 96px}
@@ -404,9 +405,9 @@
 .lb .cmp{font-size:11px;gap:0 8px}
 .lb .spark{height:20px;margin-top:4px}
 .lb .gsum{gap:8px;margin-bottom:6px}.lb .gsum b{font-size:20px}
-.lb .rank button,.lb .rank .ri{grid-template-columns:20px var(--nw,64px) 1fr 64px;gap:6px;padding:3px 2px}
+.lb .rank button,.lb .rank .ri{grid-template-columns:20px var(--nw,64px) 1fr var(--vw,64px);gap:6px;padding:3px 2px}
 .lb .rank i{width:18px;height:18px;font-size:11px}
-.lb .rank.cx button,.lb .rank.cx .ri{grid-template-columns:20px var(--nw,64px) 1fr 64px auto}
+.lb .rank.cx button,.lb .rank.cx .ri{grid-template-columns:20px var(--nw,64px) 1fr var(--vw,64px) var(--xw,auto)}
 .lb .goal button,.lb .goal .ri{grid-template-columns:var(--nw,44px) 1fr 84px}
 .lb .track{height:8px}
 .lb table{font-size:12px}

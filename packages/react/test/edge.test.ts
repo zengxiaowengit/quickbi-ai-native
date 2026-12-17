@@ -70,12 +70,13 @@ describe.each(SCENARIOS)('$title：每个组件都能正常画出来', s => {
 });
 
 describe('热力图', () => {
-  test('只有一个格子：格子不撑满组件（高 ≤ 40、宽 ≤ 120），数值直接标在格子里，不显示只有一个值的色阶', async () => {
-    const s = await spec('single', 'heat');
+  test('只有一个格子：时间列仍按区间补齐，格子不撑满组件（高 ≤ 40、宽 ≤ 120），数值直接标在格子里，不显示只有一个值的色阶', async () => {
+    const s = await spec('single', 'heat'), cols = s.option.xAxis.data.length;
+    expect(cols).toBe(s.d.axis!.length);
     for (const [w, h] of [[560, 300], [1180, 560]]) {
       const x = fit(s, w, h);
       expect(x.grid.height).toBeLessThanOrEqual(40);
-      expect(x.grid.width).toBeLessThanOrEqual(120);
+      expect(x.grid.width / cols).toBeLessThanOrEqual(120);
       expect(x.grid.top).toBe(8);
       expect(x.series[0].label.show).toBe(true);
     }
@@ -83,7 +84,34 @@ describe('热力图', () => {
     expect(s.option.series[0].data).toHaveLength(1);
   });
 
-  test('正常数据：7 行 × 12 月放得下，不出滚动条；色阶紧跟在格子下方', async () => {
+  test('列是时间，粒度跟趋势图一样按区间自动选（短区间按日、中等按周、长区间按月），可以切换；没有数据的列留空', async () => {
+    const e = await bootScenario('normal'), w = e.widget('heat'), cols = async () => {
+      const d = await e.widgetData(w), s = charts.heat({ e, w: e.eff(w), d, sel: null, C: LIGHT, f: e.formatter(w) }), o = s.option as Record<string, any>;
+      return { s, g: d.grain, xs: o.xAxis.data as string[], tip: o.tooltip.formatter({ value: [0, 0, 1], color: '#000', data: { row: d.rows[0] } }) as string };
+    };
+    await e.run('set_query', { range: { from: '2026-11-01', to: '2026-11-16' } });
+    let c = await cols();
+    expect(c.g).toBe('day');
+    expect(c.xs).toEqual(periods({ from: '2026-11-01', to: '2026-11-16' }, 'day').map(x => x.slice(5)));
+    // 手机宽度放不下 16 天：出现横向滚动条，默认停在最近的几天
+    const z = fit(c.s, 340, 300).dataZoom[0];
+    expect(z.xAxisIndex).toBe(0);
+    expect(z.endValue).toBe(15);
+    expect(z.startValue).toBeGreaterThan(0);
+    expect(fit(c.s, 560, 300).dataZoom).toEqual([]);
+    await e.run('set_query', { range: { from: '2026-08-01', to: '2026-11-15' } });
+    c = await cols();
+    expect(c.g).toBe('week');
+    expect(c.xs[0]).toBe('07-27');
+    expect(c.tip).toContain('2026-07-27 当周');
+    await e.run('set_widget_view', { widget: 'heat', grain: 'month' });
+    c = await cols();
+    expect(c.g).toBe('month');
+    expect(c.xs).toEqual(['8月', '9月', '10月', '11月']);
+    await expect(e.run('set_widget_view', { widget: 'bar', grain: 'day' })).rejects.toThrow(/趋势图、面积图和热力图/);
+  });
+
+  test('正常数据（一年，按月）：7 行 × 12 月放得下，不出滚动条；色阶紧跟在格子下方', async () => {
     const s = await spec('normal', 'heat'), x = fit(s, 560, 320);
     expect(x.dataZoom).toEqual([]);
     expect(x.grid.height).toBeLessThanOrEqual(7 * 40);

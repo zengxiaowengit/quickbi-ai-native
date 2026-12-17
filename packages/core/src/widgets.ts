@@ -39,6 +39,8 @@ export interface WidgetType {
   series?: boolean;
   /** dims 允许使用时间维度 day / week / month */
   time?: boolean;
+  /** 按时间粒度取数（日 / 周 / 月），查看时可以切换 */
+  grain?: boolean;
   /** 给 AI 看的补充说明 */
   hint?: string;
   /** 支持的样式项（note、formats 所有组件都支持） */
@@ -159,7 +161,7 @@ export const builtinWidgets: Record<string, WidgetType> = {
   },
 
   trend: {
-    label: '趋势图', measures: [1, 1], hint: '按日 / 周 / 月显示，并叠加去年同期；calc 用 cum 显示累计值',
+    label: '趋势图', measures: [1, 1], grain: true, hint: '按日 / 周 / 月显示，并叠加去年同期；calc 用 cum 显示累计值',
     styles: ['labels', 'legend', 'smooth', 'ref'], calc: ['cum'],
     async data(c) {
       const g = c.grain(), k = c.m[0], yr = c.shifted('yoy');
@@ -182,7 +184,7 @@ export const builtinWidgets: Record<string, WidgetType> = {
   },
 
   area: {
-    label: '堆积面积图', measures: [1, 1], series: true, hint: '按时间显示各系列构成', styles: ['legend', 'smooth', 'colors'],
+    label: '堆积面积图', measures: [1, 1], grain: true, series: true, hint: '按时间显示各系列构成', styles: ['legend', 'smooth', 'colors'],
     async data(c) {
       const g = c.grain(), r = await c.q({ dims: [g, c.w.series!] });
       return c.out([c.dcol(g), c.dcol(c.w.series!), c.mcol(c.m[0])], r.rows, [r], { grain: g, axis: timeAxis(c, g, r.rows) });
@@ -204,10 +206,11 @@ export const builtinWidgets: Record<string, WidgetType> = {
   scatter: { label: '四象限散点图', dims: [1, 1], measures: [2, 2], hint: '两个指标分别为横轴和纵轴，以平均值分象限', styles: ['labels'], tips: true, data: c => grouped(c) },
 
   heat: {
-    label: '月度热力图', dims: [1, 1], measures: [1, 1], hint: '数据标签默认显示，格子放不下时自动隐藏；有正有负时用双色（0 为中间色）', styles: ['labels', 'scroll'], tips: true,
+    label: '热力图', dims: [1, 1], measures: [1, 1], grain: true, hint: '行是维度取值，列是时间：和趋势图一样按查询区间自动按日 / 周 / 月，可以切换；数据标签默认显示，格子放不下时自动隐藏；有正有负时用双色（0 为中间色）', styles: ['labels', 'scroll'], tips: true,
     async data(c) {
-      const d = c.w.dims![0], r = await c.q({ dims: [d, 'month'] });
-      return c.out([c.dcol(d), c.dcol('month'), c.mcol(c.m[0]), ...c.tcols()], r.rows, [r]);
+      // 列的粒度跟趋势图一致（区间短按日、中等按周、长按月），时间轴按区间补齐，没有数据的列留空
+      const g = c.grain(), d = c.w.dims![0], r = await c.q({ dims: [d, g] });
+      return c.out([c.dcol(d), c.dcol(g), c.mcol(c.m[0]), ...c.tcols()], r.rows, [r], { grain: g, axis: timeAxis(c, g, r.rows) });
     }
   },
 

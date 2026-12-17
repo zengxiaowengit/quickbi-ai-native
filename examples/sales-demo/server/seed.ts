@@ -55,7 +55,7 @@ export const seedConfig: BIConfig = {
       widgets: [
         { id: 'goal', type: 'goal', title: '区域目标完成率', w: 4, h: 330, dims: ['area'], measures: ['amount'], growth: 1.1, link: true },
         { id: 'quad', type: 'scatter', title: '省份四象限', w: 8, h: 330, dims: ['province'], measures: ['amount', 'rate'], link: true, jump: 'detail' },
-        { id: 'heat', type: 'heat', title: '区域月度热力图', w: 7, h: 320, dims: ['area'], measures: ['amount'], link: true },
+        { id: 'heat', type: 'heat', title: '区域热力图', w: 7, h: 320, dims: ['area'], measures: ['amount'], link: true },
         { id: 'rank', type: 'rank', title: '销售排行', w: 5, h: 320, dims: ['province'], measures: ['amount'], top: 8, link: true, jump: 'detail', calc: [{ fn: 'yoy' }],
           variants: [{ name: '省份', dims: ['province'] }, { name: '城市', dims: ['city'] }] },
         { id: 'pivot', type: 'cross', title: '区域 × 产品类型', w: 12, dims: ['area', 'province'], cols: 'type', measures: ['amount', 'rate'], link: true }

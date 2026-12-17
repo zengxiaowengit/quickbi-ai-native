@@ -64,7 +64,7 @@ export const WIDGETS: WidgetDef[] = [
   { id: 'pie', type: 'pie', title: '环图', w: 6, h: 300, dims: ['region'], measures: ['amt'] },
   { id: 'rank', type: 'rank', title: '排行榜', w: 6, h: 300, dims: ['region'], measures: ['amt'], calc: [{ fn: 'yoy' }] },
   { id: 'scatter', type: 'scatter', title: '四象限散点图', w: 6, h: 300, dims: ['region'], measures: ['amt', 'rate'] },
-  { id: 'heat', type: 'heat', title: '月度热力图', w: 6, h: 300, dims: ['region'], measures: ['amt'] },
+  { id: 'heat', type: 'heat', title: '热力图', w: 6, h: 300, dims: ['region'], measures: ['amt'] },
   { id: 'goal', type: 'goal', title: '目标完成率', w: 6, h: 300, dims: ['region'], measures: ['amt'] },
   { id: 'cross', type: 'cross', title: '交叉表', w: 12, dims: ['region'], cols: 'channel', measures: ['amt', 'rate'], bar: 'amt', calc: [{ m: 'amt', fn: 'yoy' }] },
   { id: 'detail', type: 'detail', title: '明细表', w: 12, dims: ['day', 'region', 'channel'], measures: ['amt', 'cnt'] }
