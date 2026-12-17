@@ -1,6 +1,6 @@
 // 样式与快速计算：数值格式、条件格式、占比 / 累计 / 排名 / 同比 / 环比、前 N 项加“其他”、组件级筛选，以及校验和查看状态。
 import { describe, expect, test } from 'vitest';
-import { createEngine, growth, type Engine, type WidgetDef } from '@litebi/core';
+import { createEngine, growth, type Engine, type WidgetDef } from '@dc-bi/core';
 import { sales, seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 import { createDemoAgent } from '../src/demo-agent';

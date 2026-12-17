@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "litebi": { "type": "http", "url": "http://localhost:5181/api/mcp" }
+    "dc-bi": { "type": "http", "url": "http://localhost:5181/api/mcp" }
   }
 }

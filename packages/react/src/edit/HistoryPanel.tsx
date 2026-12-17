@@ -1,7 +1,7 @@
 // 版本与发布：每个文档的历史版本（谁、人还是 AI、改了什么，可对比、可恢复）、回收站、发布标签。
 // 列表用读取类命令（list_versions / list_deleted / list_releases），恢复用 restore_version / restore_release。
 import { useState } from 'react';
-import { docKey, parseKey, type DeletedDoc, type DocKey, type DocKind, type Release, type VersionInfo } from '@litebi/core';
+import { docKey, parseKey, type DeletedDoc, type DocKey, type DocKind, type Release, type VersionInfo } from '@dc-bi/core';
 import { useEngine } from '../context';
 import { Field, Modal, Seg, Select, Who, useRead, useRun, when, type ConfirmOptions } from './kit';
 

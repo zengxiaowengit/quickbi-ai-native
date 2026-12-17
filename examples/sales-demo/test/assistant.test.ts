@@ -1,8 +1,8 @@
 // AI 助手：Claude 适配器的工具循环（用假客户端，不发真实请求）和示例里的演示助手。
 import { describe, expect, test } from 'vitest';
-import { builtinWidgets, createEngine, createMemoryStore, type BIConfig, type Dataset } from '@litebi/core';
-import type { AgentStep } from '@litebi/ai';
-import { createClaudeAgent, type ClaudeAgentOptions } from '@litebi/ai/claude';
+import { builtinWidgets, createEngine, createMemoryStore, type BIConfig, type Dataset } from '@dc-bi/core';
+import type { AgentStep } from '@dc-bi/ai';
+import { createClaudeAgent, type ClaudeAgentOptions } from '@dc-bi/ai/claude';
 import { sales, seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 import { createDemoAgent } from '../src/demo-agent';

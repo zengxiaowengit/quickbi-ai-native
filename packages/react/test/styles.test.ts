@@ -22,7 +22,7 @@ test('编辑界面的样式规则不影响查看界面', () => {
   const section = css.slice(at, css.indexOf('@media', at) > 0 ? css.indexOf('@media', at) : undefined);
   const defined = new Set([...section.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(m => [...m[1].matchAll(/\.([a-z][a-z0-9-]*)/g)].map(x => x[1])));
   // 两边本来就共用的通用部件（按钮、图标、弹窗头、分段按钮等）不算
-  const shared = new Set(['lb', 'btn', 'pri', 'icon', 'link', 'sub', 'gap', 'seg', 'note', 'n', 'none', 'cap', 'ch', 'db-body', 'dh', 'scroll', 'danger', 'modal', 'sm', 'md', 'lg', 'side', 'top', 'head', 'grid', 'card', 'chip', 'ai', 'editing', 'empty', 'new', 'wide', 'err']);
+  const shared = new Set(['dcbi', 'btn', 'pri', 'icon', 'link', 'sub', 'gap', 'seg', 'note', 'n', 'none', 'cap', 'ch', 'db-body', 'dh', 'scroll', 'danger', 'modal', 'sm', 'md', 'lg', 'side', 'top', 'head', 'grid', 'card', 'chip', 'ai', 'editing', 'empty', 'new', 'wide', 'err']);
   // 编辑分节给查看界面文件里的编辑入口（如目录底部的“配置”）写样式没问题；危险的是同一个类名两边都在用
   const clash = [...defined].filter(c => view.has(c) && edit.has(c) && !shared.has(c));
   expect(clash, `编辑分节的规则用了查看界面的类名：${clash.join('、')}。换一个编辑界面专用的名字`).toEqual([]);

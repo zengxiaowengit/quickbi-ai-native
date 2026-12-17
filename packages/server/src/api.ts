@@ -7,13 +7,13 @@
 //   GET  /config/audit?limit=&before=          操作审计           GET  /config/events      变更推送（SSE）
 //   GET|PUT /prefs                             个人偏好
 //   POST /data/date-range|values|query|detail|columns              查询服务
-//   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-litebi-session）；format=anthropic|openai 直接给出函数调用格式
+//   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-dcbi-session）；format=anthropic|openai 直接给出函数调用格式
 //   GET  /openapi.json                         同一批命令的 OpenAPI 文档，Agent 平台一键导入
 //   POST /mcp                                  MCP（Streamable HTTP），给 Claude Code 等客户端用
 //   POST /llm/v1/messages                      页面助手的模型转发（配置了 llm 时），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, type CommandDef, type ConfigEvent, type DocKind, type Settings, type User, type WidgetType } from '@litebi/core';
+import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, type CommandDef, type ConfigEvent, type DocKind, type Settings, type User, type WidgetType } from '@dc-bi/core';
 import type { DataService } from './data';
 import { handleMcp } from './mcp';
 import type { Repo } from './repo';
@@ -111,13 +111,13 @@ function openapi(tools: ToolDef[], titles: Record<string, { kind: string; title:
     info: {
       title: '数据可视化命令接口', version,
       // 规则说明和 MCP 的 instructions 是同一份：Agent 平台把它当作系统提示词即可
-      description: `查数、看板浏览和编辑、数据集、版本回滚。和界面上的按钮是同一批命令，走同一套校验，修改实时出现在所有打开的页面上。同一个会话（请求头 x-litebi-session）保留当前看板和查询条件。\n\n${AI_GUIDE}`
+      description: `查数、看板浏览和编辑、数据集、版本回滚。和界面上的按钮是同一批命令，走同一套校验，修改实时出现在所有打开的页面上。同一个会话（请求头 x-dcbi-session）保留当前看板和查询条件。\n\n${AI_GUIDE}`
     },
     servers: [{ url }],
     paths: Object.fromEntries(tools.map(t => [`/tools/${t.name}`, {
       post: {
         operationId: t.name, summary: titles[t.name]?.title ?? t.name, description: t.description, tags: [titles[t.name]?.kind ?? 'read'],
-        parameters: [{ name: 'x-litebi-session', in: 'header', required: false, description: '会话 id。同一会话保留当前看板和查询条件；不传时每个用户一个默认会话', schema: { type: 'string' } }],
+        parameters: [{ name: 'x-dcbi-session', in: 'header', required: false, description: '会话 id。同一会话保留当前看板和查询条件；不传时每个用户一个默认会话', schema: { type: 'string' } }],
         requestBody: { required: true, content: { 'application/json': { schema: t.inputSchema } } },
         responses: { 200: { description: '成功', content: { 'application/json': { schema: { type: 'object', properties: { result: { description: '命令的返回值' } } } } } }, default: ERR }
       }
@@ -197,10 +197,10 @@ export function createApi(o: ApiOptions) {
     }
     if (m === 'POST' && path.startsWith('/tools/')) {
       await need('ai');
-      const name = decodeURIComponent(path.slice(7)), sid = String(req.headers['x-litebi-session'] ?? `api:${user.id}`);
+      const name = decodeURIComponent(path.slice(7)), sid = String(req.headers['x-dcbi-session'] ?? `api:${user.id}`);
       if (!Object.hasOwn(titles, name)) throw new HttpError(404, `没有命令 ${name}`);
-      const result = await sessions.call(sid, user, name, await body(), String(req.headers['x-litebi-actor'] ?? 'ai'));
-      return send(res, 200, { result }, { 'x-litebi-session': sid });
+      const result = await sessions.call(sid, user, name, await body(), String(req.headers['x-dcbi-actor'] ?? 'ai'));
+      return send(res, 200, { result }, { 'x-dcbi-session': sid });
     }
     throw new HttpError(404, `没有接口 ${m} ${path}`);
   }

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
-import { CALC_NAME, type CalcFn, type Engine, type WidgetData, type WidgetDef, type WidgetStyle } from '@litebi/core';
+import { CALC_NAME, type CalcFn, type Engine, type WidgetData, type WidgetDef, type WidgetStyle } from '@dc-bi/core';
 import { useEngine, useUI, type Anchor, type MenuEntry } from './context';
 import { Icon } from './icons';
 import { Menu, Popover } from './Popover';
@@ -173,7 +173,7 @@ export function WidgetBody({ w, inDialog }: { w: WidgetDef; inDialog?: boolean }
 export function WidgetCard({ w }: { w: WidgetDef }) {
   const e = useEngine(), src = e.state.link?.widget === w.id;
   return (
-    <section className={`card${src ? ' src' : ''}`} id={`lb-w-${w.id}`} style={{ '--w': w.w } as CSSProperties} aria-label={w.title}>
+    <section className={`card${src ? ' src' : ''}`} id={`dcbi-w-${w.id}`} style={{ '--w': w.w } as CSSProperties} aria-label={w.title}>
       <CardHeader w={w} />
       <WidgetBody w={w} />
     </section>

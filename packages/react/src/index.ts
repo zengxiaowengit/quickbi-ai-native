@@ -1,4 +1,4 @@
-export { LiteBI, type LiteBIProps } from './LiteBI';
+export { DcBI, type DcBIProps } from './DcBI';
 export { useEngine, useUI, EngineContext, type UI, type MenuEntry, type Anchor, type ConnectOptions } from './context';
 export { connectSnippets } from './Connect';
 export { WidgetBody, WidgetCard, useWidgetData } from './Card';

@@ -1,5 +1,5 @@
 // 生产启动：一个 Node 进程同时提供页面（dist/）和接口（/api）。
-//   pnpm build && PORT=8080 LITEBI_DB=/data/litebi.db pnpm start
+//   pnpm build && PORT=8080 DCBI_DB=/data/dc-bi.db pnpm start
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -11,14 +11,14 @@ if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
 const port = Number(process.env.PORT ?? 8080);
 // 页面默认取 dist-server 旁边的 dist，从哪个目录启动都一样
-const root = resolve(process.env.LITEBI_STATIC ?? fileURLToPath(new URL('../dist', import.meta.url)));
-const app = await createDemoApp({ db: process.env.LITEBI_DB ?? '.data/litebi.db' });
+const root = resolve(process.env.DCBI_STATIC ?? fileURLToPath(new URL('../dist', import.meta.url)));
+const app = await createDemoApp({ db: process.env.DCBI_DB ?? '.data/dc-bi.db' });
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.map': 'application/json'
 };
-// 默认只允许同源页面用 iframe 嵌入；LITEBI_FRAME 填允许嵌入的站点（空格分隔）后改用 frame-ancestors
-const FRAME: Record<string, string> = process.env.LITEBI_FRAME ? { 'content-security-policy': `frame-ancestors 'self' ${process.env.LITEBI_FRAME}` } : { 'x-frame-options': 'SAMEORIGIN' };
+// 默认只允许同源页面用 iframe 嵌入；DCBI_FRAME 填允许嵌入的站点（空格分隔）后改用 frame-ancestors
+const FRAME: Record<string, string> = process.env.DCBI_FRAME ? { 'content-security-policy': `frame-ancestors 'self' ${process.env.DCBI_FRAME}` } : { 'x-frame-options': 'SAMEORIGIN' };
 const SECURITY = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', ...FRAME };
 
 function file(res: ServerResponse, path: string, cache: string) {

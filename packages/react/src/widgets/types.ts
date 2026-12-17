@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { Engine, Fmt, WidgetData, WidgetDef } from '@litebi/core';
+import type { Engine, Fmt, WidgetData, WidgetDef } from '@dc-bi/core';
 import type { Anchor } from '../context';
 import type { Colors } from '../theme';
 

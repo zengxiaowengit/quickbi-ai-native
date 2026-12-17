@@ -1,7 +1,7 @@
-// 助手面板：放进 <LiteBI assistant={...}>。模型通过 Agent 接口接入，面板本身不关心是哪家模型。
+// 助手面板：放进 <DcBI assistant={...}>。模型通过 Agent 接口接入，面板本身不关心是哪家模型。
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Icon, useEngine, useUI } from '@litebi/react';
-import type { Engine } from '@litebi/core';
+import { Icon, useEngine, useUI } from '@dc-bi/react';
+import type { Engine } from '@dc-bi/core';
 import type { Agent, AgentStep } from './agent';
 
 export interface AssistantProps {

@@ -1,8 +1,8 @@
 {
-  "name": "@litebi/server",
+  "name": "@dc-bi/server",
   "version": "0.1.0",
   "description": "数据可视化服务端：配置库（版本、历史、回收站、发布标签、变更推送）、查询服务、给 AI 用的命令接口（MCP / HTTP）",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@litebi/core": "workspace:*" }
+  "dependencies": { "@dc-bi/core": "workspace:*" }
 }

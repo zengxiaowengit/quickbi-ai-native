@@ -7,10 +7,10 @@ describe('AI 接入', () => {
 
   test('相对地址按页面地址换成完整地址；Claude Code 一条命令', () => {
     const s = by({ api: '../api' });
-    expect(s.claude).toBe('claude mcp add --transport http --scope user litebi https://bi.example.com/api/mcp');
+    expect(s.claude).toBe('claude mcp add --transport http --scope user dc-bi https://bi.example.com/api/mcp');
     expect(s.mcp).toBe('https://bi.example.com/api/mcp');
     expect(s.openapi).toBe('https://bi.example.com/api/openapi.json');
-    expect(JSON.parse(s.project)).toEqual({ mcpServers: { litebi: { type: 'http', url: 'https://bi.example.com/api/mcp' } } });
+    expect(JSON.parse(s.project)).toEqual({ mcpServers: { 'dc-bi': { type: 'http', url: 'https://bi.example.com/api/mcp' } } });
     expect(s.tools).toContain('"https://bi.example.com/api/tools?format=anthropic"');
   });
 

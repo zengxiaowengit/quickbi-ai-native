@@ -1,12 +1,12 @@
 {
-  "name": "litebi",
+  "name": "dc-bi",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.33.3",
   "scripts": {
-    "dev": "pnpm --filter @litebi/example-sales dev",
-    "build": "pnpm --filter @litebi/example-sales build",
-    "start": "pnpm --filter @litebi/example-sales start",
+    "dev": "pnpm --filter @dc-bi/example-sales dev",
+    "build": "pnpm --filter @dc-bi/example-sales build",
+    "start": "pnpm --filter @dc-bi/example-sales start",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "check": "pnpm typecheck && pnpm test"

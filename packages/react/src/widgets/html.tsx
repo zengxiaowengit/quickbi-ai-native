@@ -1,6 +1,6 @@
 // 用 HTML 画的组件：指标卡、排行、目标完成率、交叉表、明细表
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { CALC_NAME, pct, type CalcFn, type Col, type Engine, type Fmt, type Row as DataRow, type Rule, type WidgetDef } from '@litebi/core';
+import { CALC_NAME, pct, type CalcFn, type Col, type Engine, type Fmt, type Row as DataRow, type Rule, type WidgetDef } from '@dc-bi/core';
 import { useUI } from '../context';
 import { calcCols, clip, diffText, textWidth } from './charts';
 import { measureVar } from './palette';

@@ -13,9 +13,9 @@
 ```
                  浏览器                                              服务端（Node）
 ┌──────────────────────────────────────────┐        ┌────────────────────────────────────────────┐
-│ @litebi/react  外框 · 编辑器 · 图表          │        │ @litebi/server                              │
-│ @litebi/ai     助手面板 · Claude 适配器       │  HTTP  │  createApi   /config /data /tools /mcp       │
-│ @litebi/core   Engine（命令 · 校验 · 取数）    │◀──────▶│  createRepo  配置库：文档 · 版本 · 发布 · 审计    │──▶ SQLite / MySQL
+│ @dc-bi/react  外框 · 编辑器 · 图表          │        │ @dc-bi/server                              │
+│ @dc-bi/ai     助手面板 · Claude 适配器       │  HTTP  │  createApi   /config /data /tools /mcp       │
+│ @dc-bi/core   Engine（命令 · 校验 · 取数）    │◀──────▶│  createRepo  配置库：文档 · 版本 · 发布 · 审计    │──▶ SQLite / MySQL
 │   createHttpStore（配置） createHttpSource（数据）│  SSE   │  createDataService  数据集白名单 → SQL → SR   │──▶ StarRocks（按用户身份）
 └──────────────────────────────────────────┘        │  createSessions  每个 AI 会话一个无界面 Engine    │
                                                      └──────────────────▲─────────────────────────┘
@@ -25,10 +25,10 @@
 
 | 包 | 内容 | 依赖 |
 |---|---|---|
-| `@litebi/core` | 类型、`Engine`、44 条内置命令、12 种组件类型、配置校验（`checkConfig` 等）、配置文档模型、`createMemoryStore` / `createHttpStore` / `createHttpSource`、SQL 生成、请求校验、`AI_GUIDE` | 无（浏览器和 Node 通用） |
-| `@litebi/react` | `<LiteBI>` 外框、查看界面、编辑界面（目录管理、看板设置、组件编辑器、数据集、版本与发布、检查）、渲染器注册表、导出 | core、React、ECharts |
-| `@litebi/ai` | `Agent` 接口、`engineToolset`、系统提示词、`<Assistant>` 面板；`@litebi/ai/claude` 是 Claude 适配器 | core、react；Claude 适配器另依赖 `@anthropic-ai/sdk` |
-| `@litebi/server` | 配置库（SQLite / MySQL）、HTTP 接口、SSE 推送、查询服务、AI 会话、MCP 服务端 | core、Node 内置模块（`node:sqlite`、`node:http`） |
+| `@dc-bi/core` | 类型、`Engine`、44 条内置命令、12 种组件类型、配置校验（`checkConfig` 等）、配置文档模型、`createMemoryStore` / `createHttpStore` / `createHttpSource`、SQL 生成、请求校验、`AI_GUIDE` | 无（浏览器和 Node 通用） |
+| `@dc-bi/react` | `<DcBI>` 外框、查看界面、编辑界面（目录管理、看板设置、组件编辑器、数据集、版本与发布、检查）、渲染器注册表、导出 | core、React、ECharts |
+| `@dc-bi/ai` | `Agent` 接口、`engineToolset`、系统提示词、`<Assistant>` 面板；`@dc-bi/ai/claude` 是 Claude 适配器 | core、react；Claude 适配器另依赖 `@anthropic-ai/sdk` |
+| `@dc-bi/server` | 配置库（SQLite / MySQL）、HTTP 接口、SSE 推送、查询服务、AI 会话、MCP 服务端 | core、Node 内置模块（`node:sqlite`、`node:http`） |
 
 ## 引擎和命令
 
@@ -79,11 +79,11 @@ React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订�
 
 | 表 | 内容 |
 |---|---|
-| `lb_doc` | 每个文档的当前版本：`kind, id, version, body(JSON；NULL 表示已删除), user_id, user_name, actor, at` |
-| `lb_doc_version` | 每个文档的全部历史版本，外加 `text`（修改说明）和 `revision` |
-| `lb_commit` | 每次提交一行：全局修订号、用户、`actor`、命令、说明、涉及的文档——也是操作审计 |
-| `lb_release` | 发布标签：名称、说明、创建人、时间、`docs`（文档 → 版本号） |
-| `lb_pref` | 个人偏好（收藏、主题） |
+| `dcbi_doc` | 每个文档的当前版本：`kind, id, version, body(JSON；NULL 表示已删除), user_id, user_name, actor, at` |
+| `dcbi_doc_version` | 每个文档的全部历史版本，外加 `text`（修改说明）和 `revision` |
+| `dcbi_commit` | 每次提交一行：全局修订号、用户、`actor`、命令、说明、涉及的文档——也是操作审计 |
+| `dcbi_release` | 发布标签：名称、说明、创建人、时间、`docs`（文档 → 版本号） |
+| `dcbi_pref` | 个人偏好（收藏、主题） |
 
 提交在一个事务里完成：逐个 `SELECT` 当前版本比对 `base` → 套用改动后 `checkConfig` → `UPDATE ... WHERE version = base`（或 `INSERT`）→ 写历史 → 写提交记录。数据库访问只用到参数化的 `SELECT / INSERT / UPDATE` 和事务（`SqlDb` 接口），自带两种实现：
 
@@ -92,10 +92,10 @@ React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订�
 
 `ConfigStore` 是引擎和配置库之间的接口：浏览器用 `createHttpStore({ baseUrl })`，服务端会话用 `repoStore(repo, user)`，测试和离线演示用 `createMemoryStore(seed)`。三者语义一致（乐观锁、校验、历史、回收站、发布、订阅）。
 
-## 服务端（@litebi/server）
+## 服务端（@dc-bi/server）
 
 ```ts
-const repo = await createRepo(mysqlDb(pool));             // 或 openSqlite('/data/litebi.db')
+const repo = await createRepo(mysqlDb(pool));             // 或 openSqlite('/data/dc-bi.db')
 const data = createDataService(repo, { execute: starrocks({ connect: user => mysql.createConnection(connOf(user)) }) });
 const api = createApi({
   repo, data, settings,
@@ -117,7 +117,7 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 | `GET /config/events` | SSE 变更推送（每 25 秒心跳） |
 | `GET|PUT /prefs` | 个人偏好：`{ favorites, theme? }`，`theme` 只能是 `auto` / `light` / `dark` |
 | `POST /data/date-range|values|query|detail|columns` | 查询服务（见下） |
-| `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-litebi-session`，同一会话保留查看状态。`GET /tools?format=anthropic|openai` 直接给出两家函数调用的工具格式，返回里的 `guide` 是规则说明 `AI_GUIDE` |
+| `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-dcbi-session`，同一会话保留查看状态。`GET /tools?format=anthropic|openai` 直接给出两家函数调用的工具格式，返回里的 `guide` 是规则说明 `AI_GUIDE` |
 | `GET /openapi.json` | 同一批命令的 OpenAPI 3.0 文档（每条命令一个 `POST /tools/<命令>`，说明里带 `AI_GUIDE`），Agent 平台从 URL 导入。地址按 `X-Forwarded-Host` / `X-Forwarded-Proto` 和挂载前缀推算，`publicUrl` 可以固定 |
 | `POST /mcp`、`DELETE /mcp` | MCP（Streamable HTTP，JSON 响应模式） |
 | `POST /llm/v1/messages` | 页面助手的模型转发（配置了 `llm` 时）：请求体原样转给上游，加上服务端的 Key，流式结果原样返回；需要 `ai` 权限，只接受同源请求，上游连不上时返回 502 |
@@ -207,7 +207,7 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 - 界面入口：编辑模式下组件的 ✎ 打开组件编辑器（数据 / 样式 / 交互 / JSON 四页，右侧实时预览）；⋮ 菜单 →“显示设置”快速切换常用样式。两种方式和 AI 一样调用 `update_widget`，都可以撤销。
 - 看板统一配色（`widgets/palette.ts`）：没有固定颜色时，同一个看板里同一个指标、同一个维度取值在所有图表里颜色相同。指标按在看板上第一次用颜色画出来的顺序取色（柱图的每个指标、趋势线、排行榜和目标完成率的条、交叉表的数据条；指标卡、散点、热力图、明细不占颜色）；维度取值按数据集声明的顺序，没声明的按在这个看板上第一次画出来的顺序记住，筛选后颜色不变，不按名次上色；“其他”是灰色。一个图表里撞色时（看板上超过 8 个指标或取值）后一个顺延到这个图表还没用的颜色。颜色只记主题色的序号，深色、浅色主题各自取值；HTML 组件用 `var(--sN)`，跟着主题变。
 - 和尺寸有关的配置放在图表配置的 `fit(box)` 里：按图表实际宽高计算滚动条、标签宽度、热力图格子大小、环图半径、散点名称的位置，改变大小时只合并这部分，不重放动画。`fit` 结果里有函数（如按尺寸摆放标签）时，尺寸变了就重新合并。`chartOption(spec, colors, box)` 得到和页面上一样的完整配置，测试和导出用它。
-- 深浅色主题：用户在顶栏“主题”里选跟随系统 / 浅色 / 深色（命令 `set_theme`，AI 也能切），存在个人偏好里，换设备登录还是这个主题；不影响别人，不进撤销记录，只读用户也能切。接入方传 `<LiteBI theme="dark">` 时固定主题，不跟随用户的选择，也不显示切换入口。主题只是 `.lb` 上的一组 CSS 变量（`[data-theme=dark]` 和跟随系统时的 `prefers-color-scheme: dark` 是同一组值，测试保证两处一致）；ECharts 图表从这些变量读颜色（`useColors`），切换时重画。深色不是浅色反过来：色板、色阶、状态色、条形底色各有一组在深色背景上校验过的取值。
+- 深浅色主题：用户在顶栏“主题”里选跟随系统 / 浅色 / 深色（命令 `set_theme`，AI 也能切），存在个人偏好里，换设备登录还是这个主题；不影响别人，不进撤销记录，只读用户也能切。接入方传 `<DcBI theme="dark">` 时固定主题，不跟随用户的选择，也不显示切换入口。主题只是 `.dcbi` 上的一组 CSS 变量（`[data-theme=dark]` 和跟随系统时的 `prefers-color-scheme: dark` 是同一组值，测试保证两处一致）；ECharts 图表从这些变量读颜色（`useColors`），切换时重画。深色不是浅色反过来：色板、色阶、状态色、条形底色各有一组在深色背景上校验过的取值。
 - 文字和底色的对比度：热力图格子里的数字按格子的实际颜色选主题文字色或黑 / 白，整条色阶上（深浅主题、单向和双向）都不低于 4.5:1；图例、坐标轴、标签只用主题的文字色，不用系列色。
 - 手机（宽度 ≤ 600px，内容区按容器宽度 ≤ 520px 判断，嵌在别的系统里也一样生效）：正文 13px，卡片、间距、控件收紧（控件 34px、图标 32–36px）；查询栏只露出第一个条件，其余收进“筛选”（标出已设置的个数），展开后两列排列；指标卡一行三个；图表高度按配置的 80% 显示（不低于 180px）；表格、分页更紧凑，跳页收起；顶栏只保留图标，撤销 / 重做只在编辑时显示。宽度小于 420px 的图表字小一号、图例更紧凑（`sizedText`，和 `fit` 一起按尺寸合并）。输入框和下拉框保持 16px，避免 iOS 点开时自动放大页面。散点图放不下象限名称时不显示，象限从平均线和悬停提示看。
 - 标签防重叠：ECharts 的标签布局（`LabelLayout`）已注册，散点名称、柱图标签重叠时自动隐藏一部分，悬停仍可看到。散点的名称不超出绘图区，也不压住四角的象限名称，放不下时换到点的下方、右侧或左侧。
@@ -259,7 +259,7 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 系统跑起来之后，任何支持 MCP 的客户端都可以直接连上来查数、建看板、调试、回滚，改完立即对所有人生效：
 
 ```bash
-claude mcp add --transport http litebi http://<部署地址>/api/mcp --header "Authorization: Bearer <令牌>"
+claude mcp add --transport http dc-bi http://<部署地址>/api/mcp --header "Authorization: Bearer <令牌>"
 ```
 
 - 实现了 `initialize`（返回 `AI_GUIDE` 作为 `instructions`，并分配 `Mcp-Session-Id`）、`tools/list`、`tools/call`、`ping`。支持协议版本 2025-11-25、2025-06-18、2025-03-26。
@@ -270,21 +270,21 @@ claude mcp add --transport http litebi http://<部署地址>/api/mcp --header "A
 
 脚本和不支持 MCP 的智能体可以用 REST：`POST /api/tools/query_data`，请求体就是命令参数，返回 `{ result }`。自己写的 Agent 用 `GET /api/tools?format=anthropic`（或 `openai`）拿到现成的工具定义和 `guide`；Agent 平台导入 `/api/openapi.json`。
 
-`<LiteBI connect={{ api: './api', header?, name? }}>` 时目录底部出现“AI 接入”：按当前地址给出 Claude Code 命令、`.mcp.json`、MCP 地址、OpenAPI 地址和 REST 示例，一键复制（`connectSnippets` 也可以单独用）。外部 AI 没有浏览器里的登录态，接口要认证时由接入方用 `header` 把认证头写进这些命令。仓库根目录的 `.mcp.json` 指向本地开发服务，用 Claude Code 打开仓库即可连上。
+`<DcBI connect={{ api: './api', header?, name? }}>` 时目录底部出现“AI 接入”：按当前地址给出 Claude Code 命令、`.mcp.json`、MCP 地址、OpenAPI 地址和 REST 示例，一键复制（`connectSnippets` 也可以单独用）。外部 AI 没有浏览器里的登录态，接口要认证时由接入方用 `header` 把认证头写进这些命令。仓库根目录的 `.mcp.json` 指向本地开发服务，用 Claude Code 打开仓库即可连上。
 
 ### 页面里的助手
 
-- `@litebi/ai` 的 `<Assistant agent={...}>` 放在 `<LiteBI assistant={...}>` 里。面板列出每一步工具调用；如果这一轮改了配置，会提供“撤销这一轮的修改”。用户之后又手动改过时，这个按钮会消失，免得把用户的修改一起撤掉。
+- `@dc-bi/ai` 的 `<Assistant agent={...}>` 放在 `<DcBI assistant={...}>` 里。面板列出每一步工具调用；如果这一轮改了配置，会提供“撤销这一轮的修改”。用户之后又手动改过时，这个按钮会消失，免得把用户的修改一起撤掉。
 - **看板和 AI 联动**：`useUI().ask(问题)` 把问题交给助手（打开面板并发送），组件菜单的“AI 解读”和联动标签旁的“让 AI 分析”都用它；AI 反过来通过 `set_query`、`link_widget`、`drill_widget` 等命令改看板。`suggestions` 可以传函数，按当前看板生成示例问题。
 - **跟着看别人（或 AI）改**：配置库推送的修改载入后，提示里写明是谁（AI 代谁改的写作“AI（某人）”），改的是别的看板时提供“打开”；当前看板上新增或改动的组件滚动到可见并闪一下。
 - 系统提示词 = `AI_GUIDE` + 面板里的回答方式；每一轮的用户消息附上当前界面状态（`<current_view>`）。系统提示词和工具列表保持不变，可以命中提示词缓存。
-- **Claude 适配器**（`@litebi/ai/claude` 的 `createClaudeAgent`）：
+- **Claude 适配器**（`@dc-bi/ai/claude` 的 `createClaudeAgent`）：
   - 默认模型 `claude-opus-5-5`，`effort: 'medium'`，开启自适应思考。
   - 使用流式输出，工具参数边生成边传输（`eager_input_streaming`），由 `engine.run` 校验参数。
   - 工具按顺序逐个执行，结果放在同一条消息里返回。
   - 历史记录只追加不修改。拒答、截断或出错时退回到这一轮开始前。
   - **默认开启服务端自动换模型**：`betas: ['server-side-fallback-2026-07-01']` + `fallbacks: 'default'`。如果网关不支持 beta 参数，传 `fallbacks: false` 关闭。
-- **浏览器里不放 API Key**。服务端 `createApi({ llm })` 提供 `/llm/v1/messages`，加上 Key 转发给公司模型网关或 Anthropic；`GET /me` 的 `assistant` 不为空时页面换成模型助手（示例里由 `LITEBI_LLM_URL` 等环境变量控制，不用重新打包前端）。也可以让 `baseURL` 直接指向自己的模型网关。
+- **浏览器里不放 API Key**。服务端 `createApi({ llm })` 提供 `/llm/v1/messages`，加上 Key 转发给公司模型网关或 Anthropic；`GET /me` 的 `assistant` 不为空时页面换成模型助手（示例里由 `DCBI_LLM_URL` 等环境变量控制，不用重新打包前端）。也可以让 `baseURL` 直接指向自己的模型网关。
 - SDK 约 95 KB（gzip），只在配置了模型时才动态加载。
 
 ## 编辑界面
@@ -310,10 +310,10 @@ claude mcp add --transport http litebi http://<部署地址>/api/mcp --header "A
 | 认证、授权 | `createApi({ auth, authorize })` |
 | 组件类型 | `createEngine({ widgetTypes })` 定义取数和校验（`grain: true` 表示按时间粒度取数，卡片上出现日 / 周 / 月切换，取数时用 `c.grain()`），`registerRenderer` 定义渲染；服务端 `createRepo(db, { types })`、`createApi({ widgetTypes })` 传同一份，校验才一致 |
 | 命令 | `createEngine({ commands })` / `createApi({ commands })`，会自动出现在工具列表和 MCP 里 |
-| 模型 | 服务端 `createApi({ llm: { upstream, apiKey?, model?, fallbacks?, headers?(user, req) } })` 转发模型请求；页面用 `@litebi/ai/claude`，或实现 `Agent`（`send` / `reset` / `label`），工具执行统一用 `engineToolset(engine).run` |
-| AI 接入入口 | `<LiteBI connect>` 显示“AI 接入”面板 |
-| 导出 | `<LiteBI download={...}>` 自定义下载方式 |
-| 外观 | 覆盖 `.lb` 上的 CSS 变量（`--pri`、色板 `--s1..--s8`、状态色 `--good` / `--warn` / `--bad` 等），深色模式有一组独立的取值；`<LiteBI theme>` 固定主题 |
+| 模型 | 服务端 `createApi({ llm: { upstream, apiKey?, model?, fallbacks?, headers?(user, req) } })` 转发模型请求；页面用 `@dc-bi/ai/claude`，或实现 `Agent`（`send` / `reset` / `label`），工具执行统一用 `engineToolset(engine).run` |
+| AI 接入入口 | `<DcBI connect>` 显示“AI 接入”面板 |
+| 导出 | `<DcBI download={...}>` 自定义下载方式 |
+| 外观 | 覆盖 `.dcbi` 上的 CSS 变量（`--pri`、色板 `--s1..--s8`、状态色 `--good` / `--warn` / `--bad` 等），深色模式有一组独立的取值；`<DcBI theme>` 固定主题 |
 
 ### 数据集约定
 
@@ -328,10 +328,10 @@ claude mcp add --transport http litebi http://<部署地址>/api/mcp --header "A
 
 ```bash
 pnpm build                                        # 页面 → dist/，服务端 → dist-server/main.js
-PORT=8080 LITEBI_DB=/data/litebi.db node examples/sales-demo/dist-server/main.js
+PORT=8080 DCBI_DB=/data/dc-bi.db node examples/sales-demo/dist-server/main.js
 ```
 
-- `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块（接 MySQL 时另装 `mysql2`）。页面默认取它旁边的 `dist/`，可以用 `LITEBI_STATIC` 指定；`LITEBI_FRAME` 填允许用 iframe 嵌入的站点（空格分隔），输出 CSP `frame-ancestors`，不填时 `X-Frame-Options: SAMEORIGIN`。`LITEBI_PUBLIC_URL` 固定对外的接口地址（OpenAPI 文档用），`LITEBI_LLM_URL` / `LITEBI_LLM_KEY` / `LITEBI_LLM_MODEL` / `LITEBI_LLM_FALLBACKS` 配置页面助手的模型。启动目录下有 `.env.local` 时读进来（已经设置的环境变量优先），模板见 `examples/sales-demo/.env.example`。完整步骤见 [从 0 开始](GETTING-STARTED.md)。
+- `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块（接 MySQL 时另装 `mysql2`）。页面默认取它旁边的 `dist/`，可以用 `DCBI_STATIC` 指定；`DCBI_FRAME` 填允许用 iframe 嵌入的站点（空格分隔），输出 CSP `frame-ancestors`，不填时 `X-Frame-Options: SAMEORIGIN`。`DCBI_PUBLIC_URL` 固定对外的接口地址（OpenAPI 文档用），`DCBI_LLM_URL` / `DCBI_LLM_KEY` / `DCBI_LLM_MODEL` / `DCBI_LLM_FALLBACKS` 配置页面助手的模型。启动目录下有 `.env.local` 时读进来（已经设置的环境变量优先），模板见 `examples/sales-demo/.env.example`。完整步骤见 [从 0 开始](GETTING-STARTED.md)。
 - 静态资源：`/assets/*` 长缓存（文件名带哈希），其余 `no-cache`，单页应用回退到 `index.html`，防目录穿越，带 `nosniff`、`Referrer-Policy`、`X-Frame-Options`。
 - 收到 SIGTERM / SIGINT 时停止接收请求、关闭会话和数据库后退出。
 - 首次启动库是空的时候写入初始配置（`repo.seed`），之后的修改都在库里。生产环境通常不需要出厂看板：由管理员、业务人员或 AI 在界面 / 接口上创建。

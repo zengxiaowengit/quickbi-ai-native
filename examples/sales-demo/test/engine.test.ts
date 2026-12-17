@@ -1,6 +1,6 @@
 // 用示例数据集和看板跑通内核与命令：界面操作和 AI 操作走的是同一批命令。
 import { describe, expect, test } from 'vitest';
-import { builtinWidgets, createEngine, createMemoryStore, type Engine, type WidgetDef } from '@litebi/core';
+import { builtinWidgets, createEngine, createMemoryStore, type Engine, type WidgetDef } from '@dc-bi/core';
 import { sales, seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 

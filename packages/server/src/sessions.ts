@@ -1,6 +1,6 @@
 // 服务端会话：给外部 AI（MCP 客户端、脚本）用的无界面引擎。每个会话有自己的查看状态（当前看板、条件），
 // 配置直接读写配置库，和浏览器里的人共用同一份数据、同一套命令和校验；提交后打开的页面会实时同步。
-import { createEngine, type CommandDef, type ConfigStore, type Engine, type Settings, type User, type WidgetType } from '@litebi/core';
+import { createEngine, type CommandDef, type ConfigStore, type Engine, type Settings, type User, type WidgetType } from '@dc-bi/core';
 import type { DataService } from './data';
 import type { Repo } from './repo';
 

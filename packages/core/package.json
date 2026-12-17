@@ -1,5 +1,5 @@
 {
-  "name": "@litebi/core",
+  "name": "@dc-bi/core",
   "version": "0.1.0",
   "description": "数据可视化内核：数据集模型、看板配置校验、状态、命令（界面和 AI 共用）、取数接口",
   "type": "module",

@@ -1,15 +1,15 @@
 // 示例前端：连示例服务端（/api）。配置存在服务端数据库里，数据由服务端查询；人在界面上的操作和 AI 的操作走同一批命令。
 import { createRoot } from 'react-dom/client';
-import { createEngine, createHttpSource, createHttpStore, type Engine, type Settings, type User } from '@litebi/core';
-import { LiteBI } from '@litebi/react';
-import { Assistant, type Agent } from '@litebi/ai';
-import '@litebi/react/styles.css';
-import '@litebi/ai/styles.css';
+import { createEngine, createHttpSource, createHttpStore, type Engine, type Settings, type User } from '@dc-bi/core';
+import { DcBI } from '@dc-bi/react';
+import { Assistant, type Agent } from '@dc-bi/ai';
+import '@dc-bi/react/styles.css';
+import '@dc-bi/ai/styles.css';
 import { createDemoAgent } from './demo-agent';
 
 /** 演示用：地址加 ?user=viewer（只读）或 ?user=analyst 切换身份。生产环境由登录态决定，不需要这个头 */
 const who = new URLSearchParams(location.search).get('user');
-const headers = (): Record<string, string> => (who ? { 'x-litebi-user': who } : {});
+const headers = (): Record<string, string> => (who ? { 'x-dcbi-user': who } : {});
 
 type AssistantInfo = { path: string; model: string | null; fallbacks: boolean } | null;
 /**
@@ -18,7 +18,7 @@ type AssistantInfo = { path: string; model: string | null; fallbacks: boolean } 
  */
 async function makeAgent(engine: Engine, info: AssistantInfo): Promise<Agent> {
   if (!info) return createDemoAgent(engine);
-  const { createClaudeAgent } = await import('@litebi/ai/claude');
+  const { createClaudeAgent } = await import('@dc-bi/ai/claude');
   return createClaudeAgent(engine, {
     baseURL: new URL(`./api${info.path}`, location.href).href, defaultHeaders: headers(),
     model: info.model ?? undefined, fallbacks: info.fallbacks,
@@ -55,8 +55,8 @@ async function main() {
     user: me.user, canEdit: me.canEdit, settings: me.settings,
     layout: { sidebar: innerWidth > 900, assistant: innerWidth > 1280 }
   }, dash);
-  // 浏览器里的自动化入口：浏览器类智能体或调试时可直接 litebi.run('set_query', {...}, 'ai')
-  Object.assign(window, { litebi: engine });
+  // 浏览器里的自动化入口：浏览器类智能体或调试时可直接 dcbi.run('set_query', {...}, 'ai')
+  Object.assign(window, { dcbi: engine });
   const assistant = (
     <Assistant
       agent={await makeAgent(engine, me.assistant ?? null)}
@@ -64,7 +64,7 @@ async function main() {
     />
   );
   // connect：目录底部“AI 接入”里给出 MCP、OpenAPI、工具接口的地址和一键复制的命令
-  createRoot(document.getElementById('root')!).render(<LiteBI engine={engine} brand="数据可视化" tag="示例数据" assistant={assistant} connect={me.canAi ? { api: './api' } : undefined} />);
+  createRoot(document.getElementById('root')!).render(<DcBI engine={engine} brand="数据可视化" tag="示例数据" assistant={assistant} connect={me.canAi ? { api: './api' } : undefined} />);
 }
 
 main().catch(e => {

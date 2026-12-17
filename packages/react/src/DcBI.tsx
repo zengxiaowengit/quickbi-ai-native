@@ -1,7 +1,7 @@
-// 展示端入口组件。接入方只需要：createEngine(...) 得到引擎，然后 <LiteBI engine={engine} />。
+// 展示端入口组件。接入方只需要：createEngine(...) 得到引擎，然后 <DcBI engine={engine} />。
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Engine, ThemeMode } from '@litebi/core';
-import { docTitle, docOf } from '@litebi/core';
+import type { Engine, ThemeMode } from '@dc-bi/core';
+import { docTitle, docOf } from '@dc-bi/core';
 import { EngineContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type ConnectOptions, type MenuEntry, type Panel, type UI } from './context';
 import { WidgetDialog } from './Dialog';
 import { Confirm } from './edit/kit';
@@ -12,13 +12,13 @@ import { QueryBar } from './QueryBar';
 import { Chips, Empty, Grid, Head, Sidebar, TopBar } from './parts';
 import { useColors } from './theme';
 
-export interface LiteBIProps {
+export interface DcBIProps {
   engine: Engine;
   /** 顶栏产品名 */
   brand?: ReactNode;
   /** 顶栏标签，如“示例数据”“测试环境” */
   tag?: ReactNode;
-  /** 右侧助手面板，通常是 @litebi/ai 的 <Assistant /> */
+  /** 右侧助手面板，通常是 @dc-bi/ai 的 <Assistant /> */
   assistant?: ReactNode;
   /** 顶栏右侧的自定义内容 */
   topExtra?: ReactNode;
@@ -32,13 +32,13 @@ export interface LiteBIProps {
   connect?: ConnectOptions;
 }
 
-export function LiteBI(p: LiteBIProps) {
+export function DcBI(p: DcBIProps) {
   return <EngineContext.Provider value={p.engine}><Shell {...p} /></EngineContext.Provider>;
 }
 
 type Toast = { msg: string; action?: { label: string; run(): void }; n: number };
 
-function Shell(p: LiteBIProps) {
+function Shell(p: DcBIProps) {
   const e = useEngine(), s = e.state, [root, setRoot] = useState<HTMLDivElement | null>(null), mode = p.theme ?? s.theme, colors = useColors(root, mode);
   const [toast, setToast] = useState<Toast | null>(null), [menu, setMenu] = useState<{ anchor: Anchor; items: MenuEntry[] } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [panel, setPanel] = useState<Panel | null>(null), [ask, setAsk] = useState<{ o: ConfirmRequest; done(ok: boolean): void } | null>(null);
@@ -75,7 +75,7 @@ function Shell(p: LiteBIProps) {
       showToast(`${(d.by as string[]).join('、') || '其他人'} 修改了${names}，已载入最新内容`, other ? { label: '打开', run: () => act('open_dashboard', { dashboard: other.slice(10) }) } : undefined);
     }
     if (type === 'page' && d?.focus) requestAnimationFrame(() => {
-      const el = document.getElementById(`lb-w-${d.focus}`);
+      const el = document.getElementById(`dcbi-w-${d.focus}`);
       if (!el) return;
       el.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       el.classList.add('flash');
@@ -124,7 +124,7 @@ function Shell(p: LiteBIProps) {
 
   const l = s.layout, ai = !!p.assistant;
   return (
-    <div ref={setRoot} className={`lb${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
+    <div ref={setRoot} className={`dcbi${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
       <UIContext.Provider value={ui}>
         <TopBar brand={p.brand ?? '数据可视化'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} />
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>

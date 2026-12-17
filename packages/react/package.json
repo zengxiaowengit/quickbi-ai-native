@@ -1,9 +1,9 @@
 {
-  "name": "@litebi/react",
+  "name": "@dc-bi/react",
   "version": "0.1.0",
   "description": "数据可视化 React 展示端：看板外框、查询控件、12 种组件渲染、弹窗与导出",
   "type": "module",
   "exports": { ".": "./src/index.ts", "./styles.css": "./src/styles.css" },
-  "dependencies": { "@litebi/core": "workspace:*", "echarts": "^6.1.0" },
+  "dependencies": { "@dc-bi/core": "workspace:*", "echarts": "^6.1.0" },
   "peerDependencies": { "react": ">=18", "react-dom": ">=18" }
 }

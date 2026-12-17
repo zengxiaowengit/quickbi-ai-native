@@ -1,4 +1,4 @@
-// 内存配置库：和数据库版（@litebi/server）同样的语义——按文档加锁、留历史、回收站、发布标签、推送变更。
+// 内存配置库：和数据库版（@dc-bi/server）同样的语义——按文档加锁、留历史、回收站、发布标签、推送变更。
 // 用于测试、离线演示，以及接入方还没有配置服务时先跑起来。
 import { docKey, docsOf, docTitle, fromDocs, parseKey, putDoc } from './docs';
 import type { Actor, BIConfig, CommitMeta, ConfigEvent, ConfigStore, DocKey, DocKind, DocMeta, Prefs, Release, User, VersionInfo } from './types';

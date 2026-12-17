@@ -10,11 +10,11 @@
 pnpm install
 pnpm dev        # 开发：http://localhost:5181（页面和 /api 在同一个端口）
 pnpm build      # 打包页面（dist/）和服务端（dist-server/main.js）
-pnpm start      # 运行打包结果：http://localhost:8080，可用 PORT、LITEBI_DB 指定端口和数据库文件
+pnpm start      # 运行打包结果：http://localhost:8080，可用 PORT、DCBI_DB 指定端口和数据库文件
 pnpm check      # 类型检查 + 测试
 ```
 
-- 配置库是 `examples/sales-demo/.data/litebi.db`（SQLite）。首次启动时写入出厂配置，之后的修改都存在里面，重启后还在。想回到出厂状态，停掉服务后删除 `.data/litebi.db*` 再启动。
+- 配置库是 `examples/sales-demo/.data/dc-bi.db`（SQLite）。首次启动时写入出厂配置，之后的修改都存在里面，重启后还在。想回到出厂状态，停掉服务后删除 `.data/dc-bi.db*` 再启动。
 - 数据来自服务端内存里模拟的一张 StarRocks 表，不需要连接数据库。
 - 边界场景：开发时打开 http://localhost:5181/test/gallery.html，可以看到没有数据、只有一条、全是 0、有正有负、类别很多名称很长、极大极小、时间有缺口、没有去年同期等 10 种数据下每个组件的样子（左侧切换，加 `?theme=dark` 看深色）。数据和自动测试用的是同一份（`packages/react/test/scenarios.ts`），只在内存里，不影响配置库。
 - 演示用户：默认是“示例用户”（可编辑）。页面地址后面加 `?user=analyst` 是“分析师小王”（可编辑），加 `?user=viewer` 是“只读访客”。用两个浏览器窗口分别以不同用户打开，可以看到修改实时同步、同时修改时的冲突提示。
@@ -23,7 +23,7 @@ pnpm check      # 类型检查 + 测试
 
 | 文件 | 内容 | 生产环境换成 |
 |---|---|---|
-| `server/app.ts` | 组装服务端：配置库、查询服务、认证（演示用户由请求头 `x-litebi-user` 选择）、授权（只读访客不能改配置） | `mysqlDb(pool)`；`createDataService({ execute })` 以当前用户身份查 StarRocks；`auth` 从登录态取用户；`authorize` 接自己的角色 |
+| `server/app.ts` | 组装服务端：配置库、查询服务、认证（演示用户由请求头 `x-dcbi-user` 选择）、授权（只读访客不能改配置） | `mysqlDb(pool)`；`createDataService({ execute })` 以当前用户身份查 StarRocks；`auth` 从登录态取用户；`authorize` 接自己的角色 |
 | `server/seed.ts` | 出厂配置：数据集 `sales`，两个目录，四个看板（经营总览、区域分析、产品分析、订单明细） | 不需要：由管理员、业务人员或 AI 在界面 / 接口上创建 |
 | `server/mock-warehouse.ts` | 模拟数仓（固定随机种子）：订单表 `demo.ads_sales_order_d`，以及和它同一批行的企微私域运营表 `demo.ads_wecom_private_d`（会员、企微好友、入群、新增 / 流失、触达、互动、好友成交；成交金额和订单表一致），客群表 `demo.ads_customer_segment_d`（年龄段、性别、客户分层；成交客户、新客、订单数、成交金额）。用 core 的 `toSql` 生成 SQL 再在内存里计算 | StarRocks |
 | `server/main.ts` | 生产启动：一个 Node 进程同时提供页面和 `/api`，正常退出 | 按公司的部署方式改 |
@@ -92,10 +92,10 @@ pnpm check      # 类型检查 + 测试
 **接入 Claude**：服务端设环境变量即可，前端不用重新打包。把 `.env.example` 复制成 `examples/sales-demo/.env.local` 再改，或者直接写在启动命令前：
 
 ```bash
-LITEBI_LLM_URL=https://llm-gateway.example.com   # 公司模型网关，或 https://api.anthropic.com
-# LITEBI_LLM_KEY=...                             # 上游要的 Key，只留在服务端；网关自己注入 Key 时不填
-# LITEBI_LLM_MODEL=claude-opus-5-5               # 默认值
-# LITEBI_LLM_FALLBACKS=off                       # 网关不支持 beta 参数时关闭服务端自动换模型
+DCBI_LLM_URL=https://llm-gateway.example.com   # 公司模型网关，或 https://api.anthropic.com
+# DCBI_LLM_KEY=...                             # 上游要的 Key，只留在服务端；网关自己注入 Key 时不填
+# DCBI_LLM_MODEL=claude-opus-5-5               # 默认值
+# DCBI_LLM_FALLBACKS=off                       # 网关不支持 beta 参数时关闭服务端自动换模型
 ```
 
 浏览器把请求发到 `/api/llm/v1/messages`，服务端加上 Key 转发给上游，浏览器里没有 Key。页面从 `/api/me` 的 `assistant` 知道服务端配了模型，自动换成模型助手。
@@ -109,8 +109,8 @@ LITEBI_LLM_URL=https://llm-gateway.example.com   # 公司模型网关，或 http
 **MCP**（Claude Code 等支持 MCP 的客户端）：
 
 ```bash
-claude mcp add --transport http --scope user litebi http://localhost:5181/api/mcp
-# 以只读身份连：加 --header "x-litebi-user: viewer"（只拿到查看类工具）
+claude mcp add --transport http --scope user dc-bi http://localhost:5181/api/mcp
+# 以只读身份连：加 --header "x-dcbi-user: viewer"（只拿到查看类工具）
 ```
 
 连上之后可以直接说“在经营分析目录下建一个渠道分析看板，有指标卡、各渠道销售额柱图（提示里带利润和利润率）、渠道 × 区域交叉表，建完检查一遍”。
@@ -123,11 +123,11 @@ claude mcp add --transport http --scope user litebi http://localhost:5181/api/mc
 curl -s localhost:5181/api/tools | head -c 300                               # 工具列表
 curl -s -X POST localhost:5181/api/tools/list_dashboards -H 'content-type: application/json' -d '{}'
 # 同一个会话：先打开看板，再检查它
-curl -s -X POST localhost:5181/api/tools/open_dashboard -H 'content-type: application/json' -H 'x-litebi-session: s1' -d '{"dashboard":"region"}'
-curl -s -X POST localhost:5181/api/tools/check_dashboard -H 'content-type: application/json' -H 'x-litebi-session: s1' -d '{}'
+curl -s -X POST localhost:5181/api/tools/open_dashboard -H 'content-type: application/json' -H 'x-dcbi-session: s1' -d '{"dashboard":"region"}'
+curl -s -X POST localhost:5181/api/tools/check_dashboard -H 'content-type: application/json' -H 'x-dcbi-session: s1' -d '{}'
 ```
 
-请求体就是命令参数，返回 `{ result }`。带上同一个 `x-litebi-session` 的请求共用查看状态（当前看板、筛选条件）。
+请求体就是命令参数，返回 `{ result }`。带上同一个 `x-dcbi-session` 的请求共用查看状态（当前看板、筛选条件）。
 
 **Agent 平台和自己写的 Agent**：
 
@@ -140,10 +140,10 @@ curl -s "localhost:5181/api/tools?format=anthropic" | head -c 300     # 函数�
 
 ## 给浏览器自动化用的入口
 
-页面把引擎挂在 `window.litebi` 上。浏览器类智能体或调试脚本可以直接调用：
+页面把引擎挂在 `window.dcbi` 上。浏览器类智能体或调试脚本可以直接调用：
 
 ```js
-await litebi.run('set_query', { filters: [{ field: 'area', values: ['华东'] }] }, 'ai');
-litebi.tools();   // 全部命令的工具定义
-litebi.log;       // 操作日志
+await dcbi.run('set_query', { filters: [{ field: 'area', values: ['华东'] }] }, 'ai');
+dcbi.tools();   // 全部命令的工具定义
+dcbi.log;       // 操作日志
 ```

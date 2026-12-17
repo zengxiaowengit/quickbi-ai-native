@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
-import { hasData, num, periods, type Engine, type WidgetData, type WidgetDef } from '@litebi/core';
+import { hasData, num, periods, type Engine, type WidgetData, type WidgetDef } from '@dc-bi/core';
 import { charts, clip, type Box, type ChartSpec } from '../src/widgets/charts';
 import { chartOption, renderers } from '../src/widgets/registry';
 import { UIContext, type UI } from '../src/context';

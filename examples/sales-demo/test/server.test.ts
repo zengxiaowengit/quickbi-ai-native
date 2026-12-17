@@ -5,8 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { BIError, ConflictError, clone, createEngine, createHttpSource, createHttpStore, type Engine } from '@litebi/core';
-import { createApi, createDataService, createRepo, openSqlite, schemaSql, starrocks } from '@litebi/server';
+import { BIError, ConflictError, clone, createEngine, createHttpSource, createHttpStore, type Engine } from '@dc-bi/core';
+import { createApi, createDataService, createRepo, openSqlite, schemaSql, starrocks } from '@dc-bi/server';
 import { createDemoApp } from '../server/app';
 import { seedConfig } from '../server/seed';
 
@@ -14,7 +14,7 @@ const U = { id: 'u1', name: '张三' };
 
 describe('配置库（SQLite）', () => {
   let dir = '';
-  beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'litebi-')); });
+  beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'dc-bi-')); });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   test('初始化、提交、乐观锁冲突、整体校验、历史版本', async () => {
@@ -85,7 +85,7 @@ describe('配置库（SQLite）', () => {
   });
 
   test('写进文件的配置重启后还在；并发提交串行执行、只有一个成功', async () => {
-    const file = join(dir, 'litebi.db');
+    const file = join(dir, 'dc-bi.db');
     const a = await createRepo(openSqlite(file));
     await a.seed(seedConfig);
     const body = (t: string) => ({ ...clone(seedConfig.dashboards.region), title: t });
@@ -102,9 +102,23 @@ describe('配置库（SQLite）', () => {
     await b.db.close();
   });
 
+  test('改名前的 lb_* 表启动时自动改成 dcbi_*，数据还在', async () => {
+    const file = join(dir, 'old.db');
+    const a = await createRepo(openSqlite(file));
+    await a.seed(seedConfig);
+    for (const t of ['doc', 'doc_version', 'commit', 'release', 'pref']) await a.db.exec(`ALTER TABLE dcbi_${t} RENAME TO lb_${t}`);
+    await a.db.close();
+
+    const b = await createRepo(openSqlite(file));
+    expect(await b.seed(seedConfig)).toBe(false);
+    expect((await b.load()).revision).toBe(1);
+    expect(await b.db.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'lb\\_%' ESCAPE '\\'")).toEqual([]);
+    await b.db.close();
+  });
+
   test('建表语句（DBA 手工建表用）', () => {
-    expect(schemaSql('mysql')).toMatch(/CREATE TABLE IF NOT EXISTS lb_doc_version[\s\S]+utf8mb4/);
-    expect(schemaSql('sqlite')).toMatch(/lb_commit/);
+    expect(schemaSql('mysql')).toMatch(/CREATE TABLE IF NOT EXISTS dcbi_doc_version[\s\S]+utf8mb4/);
+    expect(schemaSql('sqlite')).toMatch(/dcbi_commit/);
   });
 });
 
@@ -153,7 +167,7 @@ describe('HTTP 接口', () => {
 
   async function call(method: string, path: string, body?: unknown, user = 'demo', headers: Record<string, string> = {}) {
     const res = await fetch(base + path, {
-      method, headers: { 'x-litebi-user': user, ...(body !== undefined && { 'content-type': 'application/json' }), ...headers },
+      method, headers: { 'x-dcbi-user': user, ...(body !== undefined && { 'content-type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
     });
     const text = await res.text();
@@ -170,7 +184,7 @@ describe('HTTP 接口', () => {
     return { isError: c.isError as boolean, text: c.content[0].text as string, json: () => JSON.parse(c.content[0].text) };
   };
   async function browser(user: string) {
-    const headers = () => ({ 'x-litebi-user': user });
+    const headers = () => ({ 'x-dcbi-user': user });
     const me = (await call('GET', '/me', undefined, user)).body;
     const e = await createEngine({ store: createHttpStore({ baseUrl: base, headers }), source: createHttpSource({ baseUrl: `${base}/data`, headers }), user: me.user, canEdit: me.canEdit, settings: me.settings });
     engines.push(e);
@@ -235,7 +249,7 @@ describe('HTTP 接口', () => {
   test('MCP：AI 连上服务，从零建目录、看板、组件，调试后浏览器里立刻看到', async () => {
     const watcher = await browser('analyst');
     const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
-    expect(init.rpc.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'litebi' }, capabilities: { tools: {} } });
+    expect(init.rpc.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'dc-bi' }, capabilities: { tools: {} } });
     expect(init.rpc.result.instructions).toMatch(/list_datasets[\s\S]+check_dashboard/);
     const sid = init.headers.get('mcp-session-id')!;
     expect(sid).toMatch(/^[0-9a-f-]{36}$/);
@@ -297,14 +311,14 @@ describe('HTTP 接口', () => {
   test('命令接口：脚本用 REST 调同一批命令，会话可以续用', async () => {
     const tools = (await call('GET', '/tools')).body.tools as { name: string }[];
     expect(tools.length).toBeGreaterThan(30);
-    const q = await call('POST', '/tools/query_data', { dims: ['area'], measures: ['amount', 'rate'], sort: 'amount', limit: 3 }, 'demo', { 'x-litebi-session': 'job-1' });
+    const q = await call('POST', '/tools/query_data', { dims: ['area'], measures: ['amount', 'rate'], sort: 'amount', limit: 3 }, 'demo', { 'x-dcbi-session': 'job-1' });
     expect(q.status).toBe(200);
-    expect(q.headers.get('x-litebi-session')).toBe('job-1');
+    expect(q.headers.get('x-dcbi-session')).toBe('job-1');
     expect(q.body.result.rows).toHaveLength(3);
-    expect((await call('POST', '/tools/open_dashboard', { dashboard: 'region' }, 'demo', { 'x-litebi-session': 'job-1' })).status).toBe(200);
-    expect((await call('POST', '/tools/get_state', {}, 'demo', { 'x-litebi-session': 'job-1' })).body.result.dashboard.id).toBe('region');
+    expect((await call('POST', '/tools/open_dashboard', { dashboard: 'region' }, 'demo', { 'x-dcbi-session': 'job-1' })).status).toBe(200);
+    expect((await call('POST', '/tools/get_state', {}, 'demo', { 'x-dcbi-session': 'job-1' })).body.result.dashboard.id).toBe('region');
     // 别人的会话不能用
-    expect((await call('POST', '/tools/get_state', {}, 'analyst', { 'x-litebi-session': 'job-1' })).status).toBe(403);
+    expect((await call('POST', '/tools/get_state', {}, 'analyst', { 'x-dcbi-session': 'job-1' })).status).toBe(403);
     expect((await call('POST', '/tools/no_such', {})).status).toBe(404);
     expect((await call('POST', '/tools/query_data', { measures: ['nope'] })).body.message).toMatch(/nope/);
   });
@@ -328,7 +342,7 @@ describe('HTTP 接口', () => {
     expect(v.paths['/tools/add_widget']).toBeUndefined();
     expect(v.servers[0].url).toBe('https://bi.example.com/api');
     // 按文档调一个命令
-    const r = await fetch(`${doc.servers[0].url}/tools/list_datasets`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-litebi-user': 'viewer' }, body: '{}' });
+    const r = await fetch(`${doc.servers[0].url}/tools/list_datasets`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dcbi-user': 'viewer' }, body: '{}' });
     expect((await r.json()).result.map((d: any) => d.id)).toContain('sales');
     // 没配置模型时页面用演示助手，模型转发返回 404
     expect((await call('GET', '/me')).body.assistant).toBeNull();

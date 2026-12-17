@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
-import type { Engine } from '@litebi/core';
+import type { Engine } from '@dc-bi/core';
 import type { Colors } from './theme';
 
 export const EngineContext = createContext<Engine | null>(null);
@@ -7,7 +7,7 @@ export const EngineContext = createContext<Engine | null>(null);
 /** 取引擎并订阅它的变化：任何命令执行后，用到它的组件都会重新渲染 */
 export function useEngine(): Engine {
   const e = useContext(EngineContext);
-  if (!e) throw new Error('useEngine 需要放在 <LiteBI> 内');
+  if (!e) throw new Error('useEngine 需要放在 <DcBI> 内');
   useSyncExternalStore(e.subscribe, e.getVersion, e.getVersion);
   return e;
 }
@@ -34,7 +34,7 @@ export interface ConnectOptions {
   api: string;
   /** 系统外调用时要带的认证头，会写进给出的命令里，如 'Authorization: Bearer <你的令牌>'。不填表示沿用当前的登录方式 */
   header?: string;
-  /** MCP 服务名，默认 litebi */
+  /** MCP 服务名，默认 dc-bi */
   name?: string;
 }
 export interface ConfirmRequest { title: string; text: ReactNode; ok?: string; danger?: boolean }
@@ -51,7 +51,7 @@ export interface UI {
   ask?(question: string): void;
   /** 助手面板订阅界面发来的问题，返回取消订阅 */
   onAsk?(fn: (question: string) => void): () => void;
-  /** 弹出层挂载点（在 .lb 内，才能拿到主题变量） */
+  /** 弹出层挂载点（在 .dcbi 内，才能拿到主题变量） */
   root: HTMLElement | null;
   colors: Colors;
   /** “AI 接入”面板的参数，接入方没传时不显示入口 */
@@ -60,6 +60,6 @@ export interface UI {
 export const UIContext = createContext<UI | null>(null);
 export function useUI(): UI {
   const u = useContext(UIContext);
-  if (!u) throw new Error('useUI 需要放在 <LiteBI> 内');
+  if (!u) throw new Error('useUI 需要放在 <DcBI> 内');
   return u;
 }

@@ -1,5 +1,5 @@
 {
-  "name": "@litebi/example-sales",
+  "name": "@dc-bi/example-sales",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,11 +8,11 @@
     "start": "node dist-server/main.js"
   },
   "dependencies": {
-    "@litebi/ai": "workspace:*",
-    "@litebi/core": "workspace:*",
-    "@litebi/react": "workspace:*",
+    "@dc-bi/ai": "workspace:*",
+    "@dc-bi/core": "workspace:*",
+    "@dc-bi/react": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@litebi/server": "workspace:*"
+    "@dc-bi/server": "workspace:*"
   }
 }

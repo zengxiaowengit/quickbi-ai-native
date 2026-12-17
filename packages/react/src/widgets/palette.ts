@@ -8,7 +8,7 @@
  * - 组件固定的颜色优先，只影响这个组件。
  * 颜色只是主题色的序号，深色、浅色主题各自取值。
  */
-import type { Engine, WidgetDef } from '@litebi/core';
+import type { Engine, WidgetDef } from '@dc-bi/core';
 import type { Colors } from '../theme';
 
 const SLOTS = 8;

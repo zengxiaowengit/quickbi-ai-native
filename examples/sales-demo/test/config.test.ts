@@ -1,6 +1,6 @@
 // 配置化与版本管理：目录、看板、组件、数据集、提示信息都能用命令配置；每次修改有版本，可冲突检测、实时同步、回滚。
 import { describe, expect, test } from 'vitest';
-import { builtinWidgets, clone, createEngine, createMemoryStore, type BIConfig, type Dataset, type Engine } from '@litebi/core';
+import { builtinWidgets, clone, createEngine, createMemoryStore, type BIConfig, type Dataset, type Engine } from '@dc-bi/core';
 import { sales, seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 

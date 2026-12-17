@@ -1,53 +1,53 @@
 // 配置库（数据库版）。表结构：
-//   lb_doc          每个文档的当前版本（body 为 NULL 表示已删除，进回收站）
-//   lb_doc_version  每个文档的全部历史版本
-//   lb_commit       每次提交一行：全局修订号、谁（人 / AI）、哪条命令、说明、涉及的文档 —— 也是操作审计
-//   lb_release      发布标签：某一时刻所有文档的版本号
-//   lb_pref         个人偏好（收藏）
+//   dcbi_doc          每个文档的当前版本（body 为 NULL 表示已删除，进回收站）
+//   dcbi_doc_version  每个文档的全部历史版本
+//   dcbi_commit       每次提交一行：全局修订号、谁（人 / AI）、哪条命令、说明、涉及的文档 —— 也是操作审计
+//   dcbi_release      发布标签：某一时刻所有文档的版本号
+//   dcbi_pref         个人偏好（收藏）
 // 并发：提交时逐个比对 base 版本，UPDATE ... WHERE version = base，任何一个不一致整个事务回滚并返回冲突。
-// 校验：提交前把改动套到当前完整配置上，用 @litebi/core 的同一份规则校验，不信任客户端。
+// 校验：提交前把改动套到当前完整配置上，用 @dc-bi/core 的同一份规则校验，不信任客户端。
 import {
   BIError, builtinWidgets, checkConfig, ConflictError, docKey, docsOf, docTitle, fail, fromDocs, parseKey, putDoc, THEME_MODES,
   type Actor, type BIConfig, type CommitMeta, type CommitResult, type ConfigEvent, type ConfigSnapshot, type DeletedDoc, type DocChange,
   type DocKey, type DocKind, type DocMeta, type Prefs, type Release, type User, type VersionInfo, type WidgetType
-} from '@litebi/core';
+} from '@dc-bi/core';
 import type { SqlDb, SqlExec } from './db';
 
 const DDL: Record<SqlDb['dialect'], string> = {
   sqlite: `
-CREATE TABLE IF NOT EXISTS lb_doc (
+CREATE TABLE IF NOT EXISTS dcbi_doc (
   kind VARCHAR(16) NOT NULL, id VARCHAR(64) NOT NULL, version INTEGER NOT NULL, body TEXT,
   user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL, actor VARCHAR(16) NOT NULL, at VARCHAR(32) NOT NULL,
   PRIMARY KEY (kind, id));
-CREATE TABLE IF NOT EXISTS lb_doc_version (
+CREATE TABLE IF NOT EXISTS dcbi_doc_version (
   kind VARCHAR(16) NOT NULL, id VARCHAR(64) NOT NULL, version INTEGER NOT NULL, body TEXT,
   user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL, actor VARCHAR(16) NOT NULL, at VARCHAR(32) NOT NULL,
   text VARCHAR(500) NOT NULL, revision INTEGER NOT NULL,
   PRIMARY KEY (kind, id, version));
-CREATE TABLE IF NOT EXISTS lb_commit (
+CREATE TABLE IF NOT EXISTS dcbi_commit (
   revision INTEGER NOT NULL PRIMARY KEY, at VARCHAR(32) NOT NULL, user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL,
   actor VARCHAR(16) NOT NULL, command VARCHAR(200) NOT NULL, text VARCHAR(500) NOT NULL, docs TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS lb_release (
+CREATE TABLE IF NOT EXISTS dcbi_release (
   id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(40) NOT NULL, note VARCHAR(500) NOT NULL,
   user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL, at VARCHAR(32) NOT NULL, docs TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS lb_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL);`,
+CREATE TABLE IF NOT EXISTS dcbi_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL);`,
   mysql: `
-CREATE TABLE IF NOT EXISTS lb_doc (
+CREATE TABLE IF NOT EXISTS dcbi_doc (
   kind VARCHAR(16) NOT NULL, id VARCHAR(64) NOT NULL, version INT NOT NULL, body MEDIUMTEXT,
   user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL, actor VARCHAR(16) NOT NULL, at VARCHAR(32) NOT NULL,
   PRIMARY KEY (kind, id)) DEFAULT CHARSET = utf8mb4;
-CREATE TABLE IF NOT EXISTS lb_doc_version (
+CREATE TABLE IF NOT EXISTS dcbi_doc_version (
   kind VARCHAR(16) NOT NULL, id VARCHAR(64) NOT NULL, version INT NOT NULL, body MEDIUMTEXT,
   user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL, actor VARCHAR(16) NOT NULL, at VARCHAR(32) NOT NULL,
   text VARCHAR(500) NOT NULL, revision INT NOT NULL,
   PRIMARY KEY (kind, id, version)) DEFAULT CHARSET = utf8mb4;
-CREATE TABLE IF NOT EXISTS lb_commit (
+CREATE TABLE IF NOT EXISTS dcbi_commit (
   revision INT NOT NULL PRIMARY KEY, at VARCHAR(32) NOT NULL, user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL,
   actor VARCHAR(16) NOT NULL, command VARCHAR(200) NOT NULL, text VARCHAR(500) NOT NULL, docs TEXT NOT NULL) DEFAULT CHARSET = utf8mb4;
-CREATE TABLE IF NOT EXISTS lb_release (
+CREATE TABLE IF NOT EXISTS dcbi_release (
   id INT NOT NULL PRIMARY KEY, name VARCHAR(40) NOT NULL, note VARCHAR(500) NOT NULL,
   user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL, at VARCHAR(32) NOT NULL, docs MEDIUMTEXT NOT NULL) DEFAULT CHARSET = utf8mb4;
-CREATE TABLE IF NOT EXISTS lb_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL) DEFAULT CHARSET = utf8mb4;`
+CREATE TABLE IF NOT EXISTS dcbi_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL) DEFAULT CHARSET = utf8mb4;`
 };
 /** 建表语句，DBA 手工建表时可以直接用 */
 export const schemaSql = (dialect: SqlDb['dialect']) => DDL[dialect].trim();
@@ -61,18 +61,30 @@ export interface RepoOptions {
 }
 export interface AuditEntry { revision: number; at: string; user: string; actor: Actor; command: string; text: string; docs: DocKey[] }
 
+/** 改名前的库表叫 lb_*：启动时如果只有旧表，原样改名过来，数据不丢 */
+async function renameOldTables(db: SqlDb) {
+  const exists = async (t: string) => (await db.all(db.dialect === 'sqlite'
+    ? "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+    : 'SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?', [t])).length > 0;
+  for (const t of ['doc', 'doc_version', 'commit', 'release', 'pref']) {
+    if (!(await exists(`lb_${t}`)) || (await exists(`dcbi_${t}`))) continue;
+    await db.exec(db.dialect === 'sqlite' ? `ALTER TABLE lb_${t} RENAME TO dcbi_${t}` : `RENAME TABLE lb_${t} TO dcbi_${t}`);
+  }
+}
+
 type DocRow = { kind: DocKind; id: string; version: number; body: string | null; user_name: string; actor: Actor; at: string };
 const SYSTEM: User = { id: 'system', name: '系统' };
 
 export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
   const types = { ...builtinWidgets, ...o.types }, now = () => (o.now?.() ?? new Date()).toISOString(), maxChanges = o.maxChanges ?? 200;
   const subs = new Set<(e: ConfigEvent) => void>();
+  await renameOldTables(db);
   await db.exec(DDL[db.dialect]);
 
   const metaOf = (r: DocRow): DocMeta => ({ version: Number(r.version), by: r.user_name, actor: r.actor, at: r.at });
-  const revisionOf = async (x: SqlExec) => Number((await x.all<{ r: number | null }>('SELECT MAX(revision) AS r FROM lb_commit'))[0]?.r ?? 0);
+  const revisionOf = async (x: SqlExec) => Number((await x.all<{ r: number | null }>('SELECT MAX(revision) AS r FROM dcbi_commit'))[0]?.r ?? 0);
   async function snapshot(x: SqlExec): Promise<ConfigSnapshot> {
-    const rows = await x.all<DocRow>('SELECT kind, id, version, body, user_name, actor, at FROM lb_doc WHERE body IS NOT NULL');
+    const rows = await x.all<DocRow>('SELECT kind, id, version, body, user_name, actor, at FROM dcbi_doc WHERE body IS NOT NULL');
     return {
       config: fromDocs(rows.map(r => [docKey(r.kind, r.id), JSON.parse(r.body!)])),
       meta: Object.fromEntries(rows.map(r => [docKey(r.kind, r.id), metaOf(r)])),
@@ -95,7 +107,7 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
     const r = await db.tx(async x => {
       const cur = new Map<DocKey, DocRow>();
       for (const c of changes) {
-        const [row] = await x.all<DocRow>('SELECT kind, id, version, body, user_name, actor, at FROM lb_doc WHERE kind = ? AND id = ?', [c.kind, c.id]);
+        const [row] = await x.all<DocRow>('SELECT kind, id, version, body, user_name, actor, at FROM dcbi_doc WHERE kind = ? AND id = ?', [c.kind, c.id]);
         if (row) cur.set(docKey(c.kind, c.id), row);
       }
       const bad = changes.filter(c => Number(cur.get(docKey(c.kind, c.id))?.version ?? 0) !== c.base);
@@ -115,13 +127,13 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
       for (const c of changes) {
         const k = docKey(c.kind, c.id), v = c.base + 1, body = c.body == null ? null : JSON.stringify(c.body);
         if (cur.has(k)) {
-          const u = await x.run('UPDATE lb_doc SET version = ?, body = ?, user_id = ?, user_name = ?, actor = ?, at = ? WHERE kind = ? AND id = ? AND version = ?', [v, body, user.id, user.name, actor, at, c.kind, c.id, c.base]);
+          const u = await x.run('UPDATE dcbi_doc SET version = ?, body = ?, user_id = ?, user_name = ?, actor = ?, at = ? WHERE kind = ? AND id = ? AND version = ?', [v, body, user.id, user.name, actor, at, c.kind, c.id, c.base]);
           if (u.changes !== 1) throw new ConflictError(`${k} 刚被别人修改，请载入最新内容后再改`);
-        } else await x.run('INSERT INTO lb_doc (kind, id, version, body, user_id, user_name, actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [c.kind, c.id, v, body, user.id, user.name, actor, at]);
-        await x.run('INSERT INTO lb_doc_version (kind, id, version, body, user_id, user_name, actor, at, text, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [c.kind, c.id, v, body, user.id, user.name, actor, at, text, rev]);
+        } else await x.run('INSERT INTO dcbi_doc (kind, id, version, body, user_id, user_name, actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [c.kind, c.id, v, body, user.id, user.name, actor, at]);
+        await x.run('INSERT INTO dcbi_doc_version (kind, id, version, body, user_id, user_name, actor, at, text, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [c.kind, c.id, v, body, user.id, user.name, actor, at, text, rev]);
         out[k] = { version: v, by: user.name, actor, at };
       }
-      await x.run('INSERT INTO lb_commit (revision, at, user_id, user_name, actor, command, text, docs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [rev, at, user.id, user.name, actor, command, text, JSON.stringify(keys)]);
+      await x.run('INSERT INTO dcbi_commit (revision, at, user_id, user_name, actor, command, text, docs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [rev, at, user.id, user.name, actor, command, text, JSON.stringify(keys)]);
       return { meta: out, revision: rev };
     });
     const ev: ConfigEvent = { revision: r.revision, keys, by: user.name, actor, text };
@@ -136,45 +148,45 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
     commit,
     async history(key: DocKey, limit = 50): Promise<VersionInfo[]> {
       const { kind, id } = parseKey(key);
-      const rows = await db.all<DocRow & { text: string; del: number }>('SELECT version, user_name, actor, at, text, CASE WHEN body IS NULL THEN 1 ELSE 0 END AS del FROM lb_doc_version WHERE kind = ? AND id = ? ORDER BY version DESC LIMIT ?', [kind, id, Math.min(Math.max(1, limit), 200)]);
+      const rows = await db.all<DocRow & { text: string; del: number }>('SELECT version, user_name, actor, at, text, CASE WHEN body IS NULL THEN 1 ELSE 0 END AS del FROM dcbi_doc_version WHERE kind = ? AND id = ? ORDER BY version DESC LIMIT ?', [kind, id, Math.min(Math.max(1, limit), 200)]);
       return rows.map(r => ({ ...metaOf(r), text: r.text, deleted: !!Number(r.del) }));
     },
     async version(key: DocKey, version: number): Promise<unknown | null> {
       const { kind, id } = parseKey(key);
-      const [r] = await db.all<{ body: string | null }>('SELECT body FROM lb_doc_version WHERE kind = ? AND id = ? AND version = ?', [kind, id, version]);
+      const [r] = await db.all<{ body: string | null }>('SELECT body FROM dcbi_doc_version WHERE kind = ? AND id = ? AND version = ?', [kind, id, version]);
       if (!r) fail(`${docTitle(key, null)}没有版本 ${version}`);
       return r.body == null ? null : JSON.parse(r.body);
     },
     async deleted(kind: DocKind): Promise<DeletedDoc[]> {
-      const rows = await db.all<DocRow>('SELECT kind, id, version, body, user_name, actor, at FROM lb_doc WHERE kind = ? AND body IS NULL ORDER BY at DESC', [kind]);
+      const rows = await db.all<DocRow>('SELECT kind, id, version, body, user_name, actor, at FROM dcbi_doc WHERE kind = ? AND body IS NULL ORDER BY at DESC', [kind]);
       const out: DeletedDoc[] = [];
       for (const r of rows) {
-        const [p] = await db.all<{ body: string }>('SELECT body FROM lb_doc_version WHERE kind = ? AND id = ? AND body IS NOT NULL ORDER BY version DESC LIMIT 1', [kind, r.id]);
+        const [p] = await db.all<{ body: string }>('SELECT body FROM dcbi_doc_version WHERE kind = ? AND id = ? AND body IS NOT NULL ORDER BY version DESC LIMIT 1', [kind, r.id]);
         out.push({ kind, id: r.id, title: (p && JSON.parse(p.body).title) ?? r.id, version: Number(r.version), by: r.user_name, at: r.at });
       }
       return out;
     },
     async releases(): Promise<Release[]> {
-      const rows = await db.all<{ id: number; name: string; note: string; user_name: string; at: string; docs: string }>('SELECT id, name, note, user_name, at, docs FROM lb_release ORDER BY id DESC LIMIT 200');
+      const rows = await db.all<{ id: number; name: string; note: string; user_name: string; at: string; docs: string }>('SELECT id, name, note, user_name, at, docs FROM dcbi_release ORDER BY id DESC LIMIT 200');
       return rows.map(r => ({ id: Number(r.id), name: r.name, note: r.note, by: r.user_name, at: r.at, docs: JSON.parse(r.docs) }));
     },
     async createRelease(user: User, name: string, note = ''): Promise<Release> {
       if (typeof name !== 'string' || !name.trim() || name.length > 40) fail('发布标签需要 1–40 字的名称');
       if (typeof note !== 'string' || note.length > 500) fail('发布说明最多 500 字');
       return db.tx(async x => {
-        const docs = Object.fromEntries((await x.all<DocRow>('SELECT kind, id, version FROM lb_doc')).map(r => [docKey(r.kind, r.id), Number(r.version)]));
-        const id = Number((await x.all<{ m: number | null }>('SELECT MAX(id) AS m FROM lb_release'))[0]?.m ?? 0) + 1, at = now();
-        await x.run('INSERT INTO lb_release (id, name, note, user_id, user_name, at, docs) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, name.trim(), note, user.id, user.name, at, JSON.stringify(docs)]);
+        const docs = Object.fromEntries((await x.all<DocRow>('SELECT kind, id, version FROM dcbi_doc')).map(r => [docKey(r.kind, r.id), Number(r.version)]));
+        const id = Number((await x.all<{ m: number | null }>('SELECT MAX(id) AS m FROM dcbi_release'))[0]?.m ?? 0) + 1, at = now();
+        await x.run('INSERT INTO dcbi_release (id, name, note, user_id, user_name, at, docs) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, name.trim(), note, user.id, user.name, at, JSON.stringify(docs)]);
         return { id, name: name.trim(), note, by: user.name, at, docs };
       });
     },
     async audit(limit = 50, before?: number): Promise<AuditEntry[]> {
       const rows = await db.all<{ revision: number; at: string; user_name: string; actor: Actor; command: string; text: string; docs: string }>(
-        `SELECT revision, at, user_name, actor, command, text, docs FROM lb_commit${before ? ' WHERE revision < ?' : ''} ORDER BY revision DESC LIMIT ?`, [...(before ? [before] : []), Math.min(Math.max(1, limit), 500)]);
+        `SELECT revision, at, user_name, actor, command, text, docs FROM dcbi_commit${before ? ' WHERE revision < ?' : ''} ORDER BY revision DESC LIMIT ?`, [...(before ? [before] : []), Math.min(Math.max(1, limit), 500)]);
       return rows.map(r => ({ revision: Number(r.revision), at: r.at, user: r.user_name, actor: r.actor, command: r.command, text: r.text, docs: JSON.parse(r.docs) }));
     },
     async getPrefs(user: User): Promise<Prefs | null> {
-      const [r] = await db.all<{ body: string }>('SELECT body FROM lb_pref WHERE user_id = ?', [user.id]);
+      const [r] = await db.all<{ body: string }>('SELECT body FROM dcbi_pref WHERE user_id = ?', [user.id]);
       return r ? JSON.parse(r.body) : null;
     },
     async setPrefs(user: User, p: Prefs) {
@@ -182,13 +194,13 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
       if (p.theme != null && !THEME_MODES.includes(p.theme)) fail(`主题只能是 ${THEME_MODES.join('、')}`);
       const body = JSON.stringify({ favorites: p.favorites, ...(p.theme && { theme: p.theme }) });
       await db.tx(async x => {
-        await x.run('DELETE FROM lb_pref WHERE user_id = ?', [user.id]);
-        await x.run('INSERT INTO lb_pref (user_id, body, at) VALUES (?, ?, ?)', [user.id, body, now()]);
+        await x.run('DELETE FROM dcbi_pref WHERE user_id = ?', [user.id]);
+        await x.run('INSERT INTO dcbi_pref (user_id, body, at) VALUES (?, ?, ?)', [user.id, body, now()]);
       });
     },
     /** 库是空的时候写入初始配置（首次部署、演示） */
     async seed(config: BIConfig, text = '初始化') {
-      if ((await db.all('SELECT kind FROM lb_doc LIMIT 1')).length) return false;
+      if ((await db.all('SELECT kind FROM dcbi_doc LIMIT 1')).length) return false;
       await commit(SYSTEM, [...docsOf(config)].map(([k, body]) => ({ ...parseKey(k), body, base: 0 })), { by: 'system', command: 'seed', text });
       return true;
     },

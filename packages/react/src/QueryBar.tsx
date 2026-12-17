@@ -1,6 +1,6 @@
 // 查询控件：先改草稿，点“查询”才生效（与 Quick BI 的查询控件一致）；“重置”恢复默认。
 import { useEffect, useState, type MouseEvent } from 'react';
-import { PRESETS, type PresetKey, type Range } from '@litebi/core';
+import { PRESETS, type PresetKey, type Range } from '@dc-bi/core';
 import { useEngine, useUI } from './context';
 import { Popover } from './Popover';
 
@@ -30,13 +30,13 @@ export function QueryBar() {
     <section className={`query${more ? ' open' : ''}`} aria-label="查询控件">
       {controls.map((c, i) => c === 'date' ? (
         <div className={`ctl${i ? ' x' : ''}`} key="date">
-          <span id="lb-q-date">日期</span>
-          <button className="sel" aria-labelledby="lb-q-date lb-q-date-v" id="lb-q-date-v" aria-haspopup="true" aria-expanded={pop?.field === 'date'} title={`${draft.range.from} 至 ${draft.range.to}`} onClick={open('date')}>{rangeText(draft.range)}</button>
+          <span id="dcbi-q-date">日期</span>
+          <button className="sel" aria-labelledby="dcbi-q-date dcbi-q-date-v" id="dcbi-q-date-v" aria-haspopup="true" aria-expanded={pop?.field === 'date'} title={`${draft.range.from} 至 ${draft.range.to}`} onClick={open('date')}>{rangeText(draft.range)}</button>
         </div>
       ) : (
         <div className={`ctl${i ? ' x' : ''}`} key={c}>
-          <span id={`lb-q-${c}`}>{e.label(c)}</span>
-          <button className="sel" id={`lb-q-${c}-v`} aria-labelledby={`lb-q-${c} lb-q-${c}-v`} aria-haspopup="true" aria-expanded={pop?.field === c} onClick={open(c)}>{valText(draft.f[c] ?? [])}</button>
+          <span id={`dcbi-q-${c}`}>{e.label(c)}</span>
+          <button className="sel" id={`dcbi-q-${c}-v`} aria-labelledby={`dcbi-q-${c} dcbi-q-${c}-v`} aria-haspopup="true" aria-expanded={pop?.field === c} onClick={open(c)}>{valText(draft.f[c] ?? [])}</button>
         </div>
       ))}
       <div className="ctl qacts">

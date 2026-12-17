@@ -1,5 +1,5 @@
 {
-  "name": "@litebi/ai",
+  "name": "@dc-bi/ai",
   "version": "0.1.0",
   "description": "数据可视化 AI：把命令导出成工具，跑模型调用循环，提供助手面板；模型通过适配器接入",
   "type": "module",
@@ -10,8 +10,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
-    "@litebi/core": "workspace:*",
-    "@litebi/react": "workspace:*"
+    "@dc-bi/core": "workspace:*",
+    "@dc-bi/react": "workspace:*"
   },
   "peerDependencies": {
     "react": ">=18"

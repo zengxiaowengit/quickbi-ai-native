@@ -1,4 +1,4 @@
-// 浏览器用的配置库：连数据可视化配置服务（@litebi/server 的 createApi），配置存在服务端数据库里。
+// 浏览器用的配置库：连数据可视化配置服务（@dc-bi/server 的 createApi），配置存在服务端数据库里。
 // 接口（JSON）：
 //   GET  /config                         → ConfigSnapshot
 //   POST /config/commit {changes, meta}  → CommitResult；冲突返回 409 { message, docs }

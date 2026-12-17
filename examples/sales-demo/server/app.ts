@@ -4,12 +4,12 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { IncomingMessage } from 'node:http';
-import type { Settings, User } from '@litebi/core';
-import { createApi, createDataService, createRepo, openSqlite, type LlmProxy } from '@litebi/server';
+import type { Settings, User } from '@dc-bi/core';
+import { createApi, createDataService, createRepo, openSqlite, type LlmProxy } from '@dc-bi/server';
 import { createMockSource } from './mock-warehouse';
 import { seedConfig } from './seed';
 
-/** 演示用户：请求头 x-litebi-user 选择身份（页面地址加 ?user=viewer 试只读）。生产环境从登录态获取 */
+/** 演示用户：请求头 x-dcbi-user 选择身份（页面地址加 ?user=viewer 试只读）。生产环境从登录态获取 */
 export const USERS: Record<string, User & { edit: boolean }> = {
   demo: { id: 'demo', name: '示例用户', edit: true },
   analyst: { id: 'analyst', name: '分析师小王', edit: true },
@@ -17,10 +17,10 @@ export const USERS: Record<string, User & { edit: boolean }> = {
 };
 export const settings: Partial<Settings> = { controls: ['date', 'area', 'type', 'channel', 'level'], trendColor: 'cn', defaultRange: 'year' };
 
-/** 从环境变量读模型转发的配置；没有设置 LITEBI_LLM_URL 时不启用 */
+/** 从环境变量读模型转发的配置；没有设置 DCBI_LLM_URL 时不启用 */
 export function llmFromEnv(env: Record<string, string | undefined> = process.env): LlmProxy | undefined {
-  if (!env.LITEBI_LLM_URL) return undefined;
-  return { upstream: env.LITEBI_LLM_URL, apiKey: env.LITEBI_LLM_KEY || undefined, model: env.LITEBI_LLM_MODEL || undefined, fallbacks: env.LITEBI_LLM_FALLBACKS !== 'off' };
+  if (!env.DCBI_LLM_URL) return undefined;
+  return { upstream: env.DCBI_LLM_URL, apiKey: env.DCBI_LLM_KEY || undefined, model: env.DCBI_LLM_MODEL || undefined, fallbacks: env.DCBI_LLM_FALLBACKS !== 'off' };
 }
 
 export async function createDemoApp(o: { db?: string; latency?: number; llm?: LlmProxy | null } = {}) {
@@ -30,13 +30,13 @@ export async function createDemoApp(o: { db?: string; latency?: number; llm?: Ll
   await repo.seed(seedConfig, '示例初始配置');
   const data = createDataService(repo, { source: () => mock });
   const mock = createMockSource(id => data.dataset(id), { latency: o.latency });
-  const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-litebi-user'] ?? '')] ?? USERS.demo;
+  const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-dcbi-user'] ?? '')] ?? USERS.demo;
   const api = createApi({
     repo, data, settings,
-    llm: o.llm === null ? undefined : o.llm ?? llmFromEnv(), publicUrl: process.env.LITEBI_PUBLIC_URL || undefined,
+    llm: o.llm === null ? undefined : o.llm ?? llmFromEnv(), publicUrl: process.env.DCBI_PUBLIC_URL || undefined,
     auth: req => { const u = userOf(req); return { id: u.id, name: u.name }; },
     authorize: (u, action) => action === 'ai' || USERS[u.id]?.edit !== false,
-    onError: (e, req) => console.error(`[litebi] ${req.method} ${req.url}`, e)
+    onError: (e, req) => console.error(`[dc-bi] ${req.method} ${req.url}`, e)
   });
   return { api, repo, data, close: () => { api.close(); return repo.db.close(); } };
 }

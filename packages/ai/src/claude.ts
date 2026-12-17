@@ -2,7 +2,7 @@
 // 为什么不用 SDK 的 tool runner：工具要在用户浏览器里按顺序执行、每一步都要记日志并能撤销，需要完全掌控循环。
 // 部署：浏览器不保存 API Key。baseURL 指向公司的模型网关，由网关校验登录态并注入 Key。
 import Anthropic from '@anthropic-ai/sdk';
-import type { Engine } from '@litebi/core';
+import type { Engine } from '@dc-bi/core';
 import { engineToolset, SYSTEM_PROMPT, turnContext, type Agent, type SendOptions } from './agent';
 
 type Message = Anthropic.Beta.BetaMessageParam;

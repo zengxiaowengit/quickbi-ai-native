@@ -6,7 +6,7 @@
 import {
   BIError, fail, toColumnsSql, toCountSql, toDateRangeSql, toDetailSql, toSql, toValuesSql, validateDetail, validateQuery,
   type Column, type DataSource, type Dataset, type DetailRequest, type DetailResult, type QueryRequest, type QueryResult, type Row, type User
-} from '@litebi/core';
+} from '@dc-bi/core';
 import type { Repo } from './repo';
 
 export interface DataServiceOptions {

@@ -32,16 +32,16 @@ importers:
 
   examples/sales-demo:
     dependencies:
-      '@litebi/ai':
+      '@dc-bi/ai':
         specifier: workspace:*
         version: link:../../packages/ai
-      '@litebi/core':
+      '@dc-bi/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@litebi/react':
+      '@dc-bi/react':
         specifier: workspace:*
         version: link:../../packages/react
-      '@litebi/server':
+      '@dc-bi/server':
         specifier: workspace:*
         version: link:../../packages/server
       react:
@@ -56,10 +56,10 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.21.0
         version: 1.21.0
-      '@litebi/core':
+      '@dc-bi/core':
         specifier: workspace:*
         version: link:../core
-      '@litebi/react':
+      '@dc-bi/react':
         specifier: workspace:*
         version: link:../react
       react:
@@ -70,7 +70,7 @@ importers:
 
   packages/react:
     dependencies:
-      '@litebi/core':
+      '@dc-bi/core':
         specifier: workspace:*
         version: link:../core
       echarts:
@@ -85,7 +85,7 @@ importers:
 
   packages/server:
     dependencies:
-      '@litebi/core':
+      '@dc-bi/core':
         specifier: workspace:*
         version: link:../core
 

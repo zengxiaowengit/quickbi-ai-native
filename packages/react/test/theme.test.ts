@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Engine } from '@litebi/core';
-import { LiteBI } from '../src/LiteBI';
+import type { Engine } from '@dc-bi/core';
+import { DcBI } from '../src/DcBI';
 import { charts, contrastOf, readable } from '../src/widgets/charts';
 import type { Colors } from '../src/theme';
 import { bootScenario, LIGHT } from './scenarios';
@@ -18,7 +18,7 @@ const vars = (selector: string) => {
   const body = css.slice(at + selector.length + 1, css.indexOf('}', at));
   return Object.fromEntries([...body.matchAll(/--([\w-]+):([^;]+)/g)].map(m => [m[1], m[2].trim()]));
 };
-const light = vars('.lb'), dark = vars('.lb[data-theme=dark]'), auto = vars('@media(prefers-color-scheme:dark){.lb:not([data-theme=light])');
+const light = vars('.dcbi'), dark = vars('.dcbi[data-theme=dark]'), auto = vars('@media(prefers-color-scheme:dark){.dcbi:not([data-theme=light])');
 const colorsOf = (v: Record<string, string>): Colors => ({
   s: [1, 2, 3, 4, 5, 6, 7, 8].map(i => v['s' + i]), ink: v.ink, ink2: v.ink2, line: v.line, line2: v.line2, card: v.card, mute: v.mute,
   heat: [v.h0, v.h1, v.h2], div: [v.hn, v.hz, v.h2], font: 'sans-serif'
@@ -98,7 +98,7 @@ describe('图表跟着主题取色', () => {
 });
 
 describe('切换主题', () => {
-  const page = (e: Engine, theme?: 'light' | 'dark') => renderToStaticMarkup(createElement(LiteBI, { engine: e, theme }));
+  const page = (e: Engine, theme?: 'light' | 'dark') => renderToStaticMarkup(createElement(DcBI, { engine: e, theme }));
 
   test('按用户的选择设置主题；顶栏有切换入口', async () => {
     const e = await bootScenario('normal');

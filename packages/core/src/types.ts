@@ -222,7 +222,7 @@ export interface Prefs { favorites: string[]; theme?: ThemeMode }
 
 /**
  * 配置库：看板、目录、数据集的持久化和版本管理。
- * 浏览器里用 createHttpStore 连配置服务；服务端（@litebi/server）直接连数据库；测试用 createMemoryStore。
+ * 浏览器里用 createHttpStore 连配置服务；服务端（@dc-bi/server）直接连数据库；测试用 createMemoryStore。
  */
 export interface ConfigStore {
   load(): Promise<ConfigSnapshot>;
