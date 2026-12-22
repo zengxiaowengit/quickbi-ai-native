@@ -37,16 +37,24 @@ export function httpClient(o: HttpOptions) {
   return { f, url, call, headers: async () => (await o.headers?.()) ?? {} };
 }
 
-/** 读 Server-Sent Events：用 fetch 而不是 EventSource，才能带登录头。断线后按 1、2、4…30 秒重连 */
+/**
+ * 读 Server-Sent Events：用 fetch 而不是 EventSource，才能带登录头。断线后按 1、2、4…30 秒重连。
+ * 页面切到后台就断开，切回来马上重连：HTTP/1.1 下浏览器对同一地址最多 6 个连接，每个标签页都占一个的话，开到第七个就什么都加载不出来。
+ * 断开期间的修改不会漏：服务端在连上时先发当前版本号，比手里的新就重新读一遍。
+ */
 export function readEvents(o: HttpOptions, path: string, on: (data: unknown) => void): () => void {
-  const h = httpClient(o);
-  let stop = false, ctrl: AbortController | null = null;
+  const h = httpClient(o), page = globalThis.document as Document | undefined, away = () => page?.visibilityState === 'hidden';
+  let stop = false, ctrl: AbortController | null = null, wake = () => {};
+  const pause = (ms?: number) => new Promise<void>(r => { const t = ms == null ? undefined : setTimeout(r, ms); wake = () => { clearTimeout(t); r(); }; });
+  const turn = () => (away() ? ctrl?.abort() : wake());
+  page?.addEventListener('visibilitychange', turn);
   (async () => {
     let delay = 1000;
     while (!stop) {
-      ctrl = new AbortController();
+      if (away()) { await pause(); continue; }
+      const c = (ctrl = new AbortController());
       try {
-        const res = await h.f(h.url(path), { headers: { accept: 'text/event-stream', ...(await h.headers()) }, signal: ctrl.signal, credentials: 'include' });
+        const res = await h.f(h.url(path), { headers: { accept: 'text/event-stream', ...(await h.headers()) }, signal: c.signal, credentials: 'include' });
         if (!res.ok || !res.body) throw new Error(`事件流返回 ${res.status}`);
         delay = 1000;
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -62,10 +70,11 @@ export function readEvents(o: HttpOptions, path: string, on: (data: unknown) => 
           }
         }
       } catch { /* 断线，稍后重连 */ }
-      if (stop) return;
-      await new Promise(r => setTimeout(r, delay));
+      // 自己断开的不算断线，切回来立刻连
+      if (stop || c.signal.aborted) continue;
+      await pause(delay);
       delay = Math.min(delay * 2, 30_000);
     }
   })();
-  return () => { stop = true; ctrl?.abort(); };
+  return () => { stop = true; page?.removeEventListener('visibilitychange', turn); ctrl?.abort(); wake(); };
 }
