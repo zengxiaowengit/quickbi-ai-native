@@ -6,8 +6,7 @@ import { BIError, type Engine, type ExportResult, type WidgetDef } from '@anbi/c
 import type { Download } from '../exporter';
 import { readColors, type Colors } from '../theme';
 import { chartInstances } from '../widgets/EChart';
-import { asOf, count, fileName, load, stamp, titleOf, watermarkText, widgetConditions, type Got } from './content';
-import { limitOf } from './files';
+import { asOf, fileName, load, stamp, titleOf, watermarkText, widgetConditions, type Got } from './content';
 import { breathe, type Job } from './job';
 import { Watermark } from './pages';
 import { notesOf } from './sheets';
@@ -19,19 +18,18 @@ const ROWS = 60;
 const DENSITY = 2, MAX_SIDE = 16_000;
 
 function Shot({ e, g, C, width, height, now }: { e: Engine; g: Got; C: Colors; width: number; height: number; now: Date }) {
-  const bare = isBare(g.x), still = !!e.types[g.x.type]?.still, t = isTable(g) ? tableOf(e, g) : undefined, cut = t && t.rows.length > ROWS, note = notesOf(e, g);
+  const bare = isBare(g.x), still = !!e.types[g.x.type]?.still, t = isTable(g) ? tableOf(e, g) : undefined, note = notesOf(e, g, n => `图片里是前 ${n} 行，完整数据请导出 Excel`);
   return (
     <div className={`prt-shot${bare ? ' bare' : ''}`} style={t ? { minWidth: width, width: 'max-content' } : { width }}>
       {!bare && <header><h3>{titleOf(e, g.w)}</h3>{!still && <p className="sub">{widgetConditions(e, g.w)}</p>}{note && <p className="sub">{note}</p>}</header>}
-      <StaticBody e={e} g={g} C={C} width={width - (bare ? 0 : 40)} height={height} table={t && { t, p: { from: 0, to: Math.min(ROWS, t.rows.length), foot: true } }} />
-      {cut && <p className="sub prt-more">共 {count(t.rows.length)} 行，图片里是前 {ROWS} 行，完整数据请导出 Excel</p>}
+      <StaticBody e={e} g={g} C={C} width={width - (bare ? 0 : 40)} height={height} table={t && { t, p: { from: 0, to: t.rows.length, foot: true } }} />
       {!still && <footer><span>数据截至 {asOf(e, e.dsOf(g.x).id)}</span><span>{e.user.name} 导出于 {stamp(now)}</span></footer>}
     </div>
   );
 }
 
 export async function saveImage(e: Engine, w: WidgetDef, o: { dl: Download; job: Job }): Promise<ExportResult> {
-  const g = await load(e, w, Math.min(limitOf(e), 1000), o.job), now = new Date(), el = document.createElement('div'), card = document.getElementById(`anbi-w-${w.id}`);
+  const g = await load(e, w, ROWS, { job: o.job, paper: true }), now = new Date(), el = document.createElement('div'), card = document.getElementById(`anbi-w-${w.id}`);
   // 和屏幕上的卡片一样宽；太窄（手机）时放宽，图例和坐标才摆得开
   const width = Math.min(1400, Math.max(480, card?.offsetWidth || 720)), plot = card?.querySelector<HTMLElement>('.plot')?.offsetHeight || Math.max(240, (w.h ?? 336) - 60);
   el.className = 'anbi prt';

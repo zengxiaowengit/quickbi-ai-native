@@ -14,7 +14,7 @@ const rowsOf = (gs: Got[]) => gs.reduce((n, g) => n + g.d.rows.filter(r => !r._s
 const cutNote = (g: Got, name = '') => (g.total ? `${name}共 ${count(g.total)} 行，一次最多导出 ${count(g.d.rows.length)} 行，文件里是前 ${count(g.d.rows.length)} 行。要全部的话，缩小时间范围或加上条件分几次导` : '');
 
 export async function saveWidget(e: Engine, w: WidgetDef, format: 'xlsx' | 'csv', o: Out, rows?: RowsQuery): Promise<ExportResult> {
-  const g = await load(e, w, limitOf(e), o.job, rows), now = new Date(), file = fileName(titleOf(e, g.w), format, now), tab = e.board().tabs?.find(t => t.id === w.tab);
+  const g = await load(e, w, limitOf(e), { job: o.job, rows }), now = new Date(), file = fileName(titleOf(e, g.w), format, now), tab = e.board().tabs?.find(t => t.id === w.tab);
   // 页签有自己的条件时，第一页连同页签的条件一起写上
   const blob = format === 'csv' ? await csvBlob(e, g, o.job) : await writeXlsx(await bookOf(e, [{ g, tab: tab?.title ?? '' }], tab ? [null, tab.id] : [null], now, { one: true, job: o.job }), { job: o.job });
   await o.dl(file, blob);
