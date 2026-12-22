@@ -92,12 +92,14 @@ describe('平台字典', () => {
     const d = make(); expect(await d('branch')).toEqual([{ code: '1', name: '上海营业部', parent: 'A' }, { code: '2', name: '老营业部', disabled: true }]);
     const { path, h } = calls[0]; expect(path).toBe('/open/v1/dicts/branch'); expect(h.get('x-signature')).toBe(createHmac('sha256', 's3').update(`GET${path}${h.get('x-timestamp')}`).digest('hex'));
     await d('branch'); expect(calls).toHaveLength(1); await expect(d('nope')).rejects.toThrow('平台上没有字典 nope');
+    const saved = () => copy.load('branch').then(x => (x?.v as { name: string }[] | undefined)?.[0].name), within = { timeout: 5000 };
+    await vi.waitFor(async () => expect(await saved()).toBe('上海营业部'), within);
     vi.useFakeTimers({ now: Date.now() + 90_000_000, toFake: ['Date'] });
-    try { name = '新名称'; expect((await d('branch'))[0].name).toBe('上海营业部'); await vi.waitFor(async () => expect((await d('branch'))[0].name).toBe('新名称')); } finally { vi.useRealTimers(); }
-    await vi.waitFor(async () => expect(((await copy.load('branch'))!.v as any)[0].name).toBe('新名称'));
+    try { name = '新名称'; expect((await d('branch'))[0].name).toBe('上海营业部'); await vi.waitFor(async () => expect((await d('branch'))[0].name).toBe('新名称'), within); } finally { vi.useRealTimers(); }
+    await vi.waitFor(async () => expect(await saved()).toBe('新名称'), within);
     off = true; expect((await make()('branch'))[0].name).toBe('新名称'); await expect(make()('other')).rejects.toMatchObject({ status: 503 });
   });
-  test('字典读不到时照常出数：先显示编码并说明；分页文字包含找不到时是 0 行', async () => {
+  test('字典读不到时照常出数：先显示编码并说明；按名称找不到时是 0 行', async () => {
     const data = service({ dict: async () => { throw new Error('x'); } }).forUser(me), q = { dataset: 'fund', dims: ['branch'], measures: ['fee'], filters: [], range: { from: '2026-03-02', to: '2026-03-06' } }, r = await data.query(q);
     expect(r.rows.map(x => x.branch)).toContain('3101'); expect(Object.values(r.notes!).join()).toContain('平台字典暂时读不到，“营业部”先显示编码');
     expect((await service().forUser(me).query({ ...q, filters: [{ field: 'branch', op: 'contains', values: ['没有这个'] }] })).rows).toEqual([]);
