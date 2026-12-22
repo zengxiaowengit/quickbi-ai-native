@@ -172,13 +172,12 @@ describe('校验和查看状态', () => {
     expect(r.updated).toEqual({ type: 'pie', style: { labels: true } });
   });
 
-  test('工具定义和数据说明里有样式和快速计算，AI 能看到', async () => {
+  test('组件说明里有样式和快速计算，AI 能看到；工具定义里只列常用属性并指过去', async () => {
     const e = await boot(), add = e.tools().find(t => t.name === 'add_widget')!;
-    const props = (add.inputSchema.properties!.widget as any).properties;
-    expect(Object.keys(props)).toEqual(expect.arrayContaining(['style', 'calc', 'filters', 'other']));
-    const info = await e.run('describe_data');
-    expect(info.widgetTypes.cross).toMatch(/快速计算 share、cum、rank、yoy、pop/);
-    expect(info.widgetTypes.bar).toMatch(/样式 note、formats、labels、legend、ref、colors/);
+    expect((add.inputSchema.properties!.widget as { description: string }).description).toMatch(/style[^。]*describe_widget/);
+    const { types } = await e.run('describe_widget', { types: ['cross', 'bar'] });
+    expect(types.cross.calc).toMatch(/share、cum、rank、yoy、pop/);
+    expect(Object.keys(types.bar.style)).toEqual(expect.arrayContaining(['labels', 'legend', 'ref', 'colors']));
   });
 });
 

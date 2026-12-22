@@ -1,12 +1,6 @@
-// 懒加载：组件快滚动到时才取数、画图；离开很远一会儿后收起图表，看板再长也不占内存。打印和导出整个看板时用 forceRender 让全部组件都画出来。
+// 懒加载：组件快滚动到时才取数、画图；离开很远一会儿后收起图表，看板再长也不占内存。直接打印页面时（printing）全部画出来。
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
-
-/** 可订阅的开关：set(true) 以后所有组件都视为看得见 */
-export const forceRender = (() => {
-  let on = false;
-  const subs = new Set<() => void>();
-  return { get: () => on, set(v: boolean) { if (v !== on) { on = v; subs.forEach(f => f()); } }, subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f); }; } };
-})();
+import { printing } from '../export/print';
 
 /** 提前多少像素开始准备；离开后多久收起 */
 const AHEAD = 500, LEAVE = 12_000;
@@ -28,7 +22,7 @@ function watch(el: Element, fn: Seen): () => void {
 
 /** 'no' 还没到附近；'yes' 看得见或快看见了；'left' 看过、已经离开一会儿 */
 export function useNear(ref: RefObject<Element | null>): 'no' | 'yes' | 'left' {
-  const [s, setS] = useState<'no' | 'yes' | 'left'>('no'), force = useSyncExternalStore(forceRender.subscribe, forceRender.get, forceRender.get);
+  const [s, setS] = useState<'no' | 'yes' | 'left'>('no'), force = useSyncExternalStore(printing.subscribe, printing.get, printing.get);
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
     const stop = watch(ref.current!, on => { clearTimeout(t); if (on) setS('yes'); else t = setTimeout(() => setS(x => (x === 'yes' ? 'left' : x)), LEAVE); });
