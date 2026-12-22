@@ -49,12 +49,13 @@ export const viewCommands: Record<string, CommandDef> = {
   set_query: {
     kind: 'view', title: '设置查询条件',
     desc: '设置看板的时间和筛选条件。mode=merge（默认）只改提到的字段，values 为空数组清除该字段；replace 清掉其余条件。',
-    params: O({ range: RANGE_REF, control: S('有多个日期控件时写改哪个'), filters: FILTERS_REF, mode: S('合并方式', { enum: ['merge', 'replace'] }) }),
-    say: (a, e) => [a.range && rtxt(a.range), a.filters && ftxt(e, a.filters)].filter(Boolean).join('，'),
-    async run(a: { range?: Range; control?: string; filters?: Filter[]; mode?: 'merge' | 'replace' }, e) {
-      if (a.control && e.control(a.control).kind !== 'date') fail(`查询控件 ${a.control} 不是日期控件；筛选条件写在 filters 里`);
-      const r = a.range && e.checkRange(a.range), f = a.filters && await e.checkFilters(a.filters);
+    params: O({ range: RANGE_REF, control: S('有多个日期控件时写改哪个'), ranges: { type: 'object', description: '一次改几个日期控件 { 控件 id: 时间范围 }' }, filters: FILTERS_REF, mode: S('合并方式', { enum: ['merge', 'replace'] }) }),
+    say: (a, e) => [a.range && rtxt(a.range), ...Object.values(a.ranges ?? {}).map(r => rtxt(r as Range)), a.filters && ftxt(e, a.filters)].filter(Boolean).join('，'),
+    async run(a: { range?: Range; control?: string; ranges?: Record<string, Range>; filters?: Filter[]; mode?: 'merge' | 'replace' }, e) {
+      for (const id of [a.control, ...Object.keys(a.ranges ?? {})]) if (id && e.control(id).kind !== 'date') fail(`查询控件 ${id} 不是日期控件；筛选条件写在 filters 里`);
+      const r = a.range && e.checkRange(a.range), rs = Object.entries(a.ranges ?? {}).map(([id, x]) => [id, e.checkRange(x)] as const), f = a.filters && await e.checkFilters(a.filters);
       if (r) e.setRange(r, a.control);
+      for (const [id, x] of rs) e.setRange(x, id);
       if (f) { e.setFilters(a.filters!, f, a.mode === 'replace'); await e.trimChildren(); }
       e.state.link = null;
       resetPages(e);

@@ -44,6 +44,17 @@ describe('选表生成数据集', () => {
     expect(t({}, [{ name: '件均价', sql: 'SELECT SUM(amt) / NULLIF(SUM(qty), 0) FROM ads.x_d' }]).ratio).toEqual(['amt', 'qty']);
     expect(t({}).ratio).toBeUndefined();
   });
+  test('平台登记的指标：去重、相除按登记的公式加，已有的补口径和单位；带其他条件的不照搬，提醒自己加', () => {
+    const sql = (x: string, w = '') => `SELECT ${x} FROM default_catalog.dwd.x_d WHERE dt BETWEEN :from AND :to${w}`;
+    const { dataset, notes } = draftDataset({ name: 'dwd.x_d', columns: [c('dt', 'DATE'), c('client_id', 'BIGINT', '客户号'), c('fee', 'DOUBLE', '手续费'), c('amt', 'DOUBLE', '成交额')], metrics: [
+      { name: '成交客户数', unit: '户', desc: '去重', sql: sql('COUNT(DISTINCT client_id)') }, { name: '费率', unit: '%', desc: '先汇总再相除', sql: sql('SUM(fee) / NULLIF(SUM(amt), 0)') }, { name: '手续费', desc: '不含返还', sql: 'SUM(fee)' },
+      { name: '法人成交额', sql: sql('SUM(amt)', " AND kind = '法人'") }, { name: '户均', sql: sql('SUM(amt) / COUNT(DISTINCT client_id)') }
+    ] });
+    expect(dataset.measures).toEqual({
+      fee: { label: '手续费', desc: '不含返还' }, amt: { label: '成交额' }, client_cnt: { label: '成交客户数', agg: 'distinct', column: 'client_id', decimals: 0, unit: '户', desc: '去重' }, fee_per_amt: { label: '费率', ratio: ['fee', 'amt'], format: 'percent', desc: '先汇总再相除' }
+    });
+    expect(notes.join('\n')).toContain('口径按平台登记的带进来：成交客户数、费率（手续费 ÷ 成交额）、手续费'); expect(notes.join('\n')).toContain('平台登记了 法人成交额、户均，公式不能直接照搬');
+  });
   test('按月的表、实时表、只有时间列的表、没有日期的表', () => {
     const m = draftDataset({ name: 'ads.income_m', columns: [c('month', 'DATE', '月份'), c('income', 'DOUBLE', '收入')] }).dataset;
     expect(m).toMatchObject({ dateField: 'month', timeGrain: 'month', id: 'income' });
@@ -97,9 +108,9 @@ describe('血缘', () => {
     published: {}
   };
   conf.published.a = conf.dashboards.a;
-  test('改一列影响哪些图：公式展开到基础指标，查询条件也算', () => {
+  test('改一列影响哪些图：公式里用到的也算，查询条件也算', () => {
     const [t] = lineage(conf, { table: 'ads.fund_d', column: 'fee' }).tables, f = t.datasets.find(d => d.id === 'f')!;
-    expect(f).toMatchObject({ owner: '甲', level: 'column', fields: [{ column: 'fee', key: 'fee', label: '手续费', kind: 'measure' }], boards: [{ id: 'a', published: true, widgets: [{ id: 'w1', fields: ['fee'] }], controls: [] }] });
+    expect(f).toMatchObject({ owner: '甲', level: 'column', fields: [{ column: 'fee', key: 'fee', label: '手续费', kind: 'measure' }], boards: [{ id: 'a', published: true, widgets: [{ id: 'w1', fields: ['fee', 'rate'] }], controls: [] }] });
     expect(lineage(conf, { table: 'ads.fund_d', column: 'branch_id' }).tables[0].datasets.find(d => d.id === 'f')!.boards[0]).toMatchObject({ widgets: [], controls: [{ id: 'branch', label: '营业部' }] });
     expect(lineage(conf, { table: 'ads.fund_d', column: 'dt', dataset: 'f' }).tables[0].datasets[0].boards[0].widgets).toHaveLength(2);
   });

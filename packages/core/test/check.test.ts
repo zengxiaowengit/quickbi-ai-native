@@ -70,7 +70,7 @@ describe('检查规则', () => {
   test('没有问题的看板不误报', async () => { expect(await run(await boot(pair({})))).toEqual([]); });
   test.each(Object.entries(CASES))('%s', async (rule, c) => {
     const e = await boot(c.ws, c.board, c.more), ps = await run(e), p = ps.find(x => x.rule === rule);
-    expect(p, JSON.stringify(ps)).toMatchObject({ level: c.level, how: expect.any(String) });
+    expect(p, JSON.stringify(ps)).toMatchObject({ level: c.level, how: expect.any(String), ...(rule === 'unit' && { dataset: 'a' }) });
     if (c.text) expect(p!.text).toMatch(c.text);
     expect(!!p!.fix).toBe(!!c.fixed);
     if (!c.fixed) return;

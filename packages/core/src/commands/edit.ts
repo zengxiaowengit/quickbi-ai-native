@@ -259,8 +259,13 @@ export const editCommands: Record<string, CommandDef> = {
         l.splice(i, 1);
         to.splice(a.index ?? (to === l ? i : to.length), 0, next);
       });
-      e.state.filters = e.state.filters.filter(f => f.control !== a.control);
-      e.applyDefaults();
+      // 只改名称、顺序、作用范围、对应字段时，正在用的条件不变；换了字段、类型或默认值才按新的默认重来
+      if (Object.keys(a.patch ?? {}).some(k => !['label', 'only', 'map', 'parent'].includes(k))) {
+        e.state.filters = e.state.filters.filter(f => f.control !== a.control);
+        delete e.state.ranges[a.control];
+        if (e.control(a.control).kind === 'date') e.resetRange(a.control);
+        e.applyDefaults();
+      }
       return { page: 1, control: a.control };
     }
   },

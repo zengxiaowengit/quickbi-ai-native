@@ -116,6 +116,8 @@ export class Engine {
   private live: boolean;
   private subs = new Set<Listener>();
   private dates: Record<string, DateInfo & { error?: string }> = {};
+  /** 日期范围要重新取的数据集。取到之前先用旧的，界面不会因为一时没有日期而报错 */
+  private stale = new Set<string>();
   private dateReq = new Map<string, Promise<void>>();
   private valueReq = new Map<string, Promise<string[]>>();
   private valueMap = new Map<string, string[]>();
@@ -226,10 +228,16 @@ export class Engine {
   /** 某个日期控件当前的区间 */
   rangeOf(c: PlacedControl): Range { return this.mainDate()?.id === c.id ? this.state.range : this.state.ranges[c.id] ?? this.defaultRange(c); }
   private defaultRange(c?: PlacedControl, dsId = this.board().dataset): Range { return this.presetRange(c?.default?.preset ?? (this.dataset(dsId).realtime ? 'last1' : this.settings.defaultRange), dsId); }
-  /** 级联和取值：控件现在能选哪些值 */
-  async controlValues(c: PlacedControl): Promise<string[]> {
-    const p = c.parent && this.allControls().find(x => x.id === c.parent), f = p ? this.state.filters.find(x => x.control === p.id || (!x.control && x.field === p.field)) : undefined;
-    return this.values(c.field!, this.board().dataset, f && isActive(f) ? [f] : undefined);
+  /** 级联和取值：控件现在能选哪些值。上级、上级的上级……设了条件的都算进去；filters 可以是还没提交的条件（界面上先改后查）；q 只要包含这些字的，取值太多一次列不全时用 */
+  async controlValues(c: PlacedControl, filters = this.state.filters, q = ''): Promise<string[]> {
+    const within: Filter[] = [], seen = new Set([c.id]), all = this.allControls();
+    for (let p = all.find(x => x.id === c.parent); p && !seen.has(p.id); p = all.find(x => x.id === p!.parent)) {
+      seen.add(p.id);
+      const f = filters.find(x => x.control === p!.id || (!x.control && x.field === p!.field));
+      if (f && isActive(f)) { const { control: _c, ...x } = f; within.push(x); }
+    }
+    if (q) within.push({ field: c.field!, values: [q], op: 'contains' });
+    return this.values(c.field!, this.board().dataset, within.length ? within : undefined);
   }
   /** 当前页签；看板没有页签时为 null */
   tab(): string | null { const ts = this.board().tabs; return ts?.length ? (ts.some(t => t.id === this.state.tab) ? this.state.tab : ts[0].id) : null; }
@@ -252,13 +260,13 @@ export class Engine {
   /** 载入数据集的日期范围（打开看板前需要） */
   prepare(dsId: string): Promise<void> {
     this.dataset(dsId);
-    if (this.dates[dsId] && !this.dates[dsId].error) return Promise.resolve();
+    if (this.dates[dsId] && !this.dates[dsId].error && !this.stale.has(dsId)) return Promise.resolve();
     let p = this.dateReq.get(dsId);
     if (!p) {
       p = this.source.dateRange(dsId, this.via).then(
-        r => { this.dates[dsId] = r; },
+        r => { this.dates[dsId] = r; this.stale.delete(dsId); },
         e => { const m = (e as Error).message, t = this.dataset(dsId).title; throw new BIError(m.includes(t) ? m : `数据集「${t}」取不到日期范围：${m}`, (e as BIError).status); }
-      ).finally(() => this.dateReq.delete(dsId));
+      ).finally(() => { if (this.dateReq.get(dsId) === p) this.dateReq.delete(dsId); });
       this.dateReq.set(dsId, p);
     }
     return p;
@@ -272,16 +280,15 @@ export class Engine {
   }
   /** 数据集改过后，丢掉它的日期范围和取值缓存 */
   forget(dsId: string) {
-    delete this.dates[dsId];
+    this.stale.add(dsId); this.dateReq.delete(dsId);
     for (const k of this.valueReq.keys()) if (k.startsWith(dsId + '\u0001')) { this.valueReq.delete(k); this.valueMap.delete(k); }
   }
   /** 重新读取数据日期（刷新时）：跑出新的一天后，“本年”“最近 7 天”等快捷区间跟着往后走 */
   async reloadDates() {
     if (!this.hasBoard()) return;
-    const b = this.board(), old = this.dates;
-    this.dates = {};
+    Object.keys(this.dates).forEach(id => this.stale.add(id));
     this.valueReq.clear(); this.valueMap.clear();
-    await this.ready(b).catch(() => { this.dates = old; });
+    await this.ready();
     const s = this.state;
     if (s.range.preset) s.range = this.presetRange(s.range.preset);
     for (const [k, r] of Object.entries(s.ranges)) if (r.preset) s.ranges[k] = this.presetRange(r.preset);
@@ -542,14 +549,15 @@ export class Engine {
       if (!c) return f;
       return c.kind === 'tree' && op === 'in' ? { field: f.field, values: [], op: 'tree', levels: c.levels, paths: (f.values ?? []).map(v => [v]), control: c.id } : { ...f, control: c.id };
     };
-    // 只说清除某个字段时，不管原来是哪种方式都清掉
-    const gone = new Set(asked.flatMap(f => (isActive({ ...f, values: f.values ?? [] }) ? [key(bind(f))] : [f.control ?? '', `\u0001${f.field}`, ...on.filter(c => c.field === f.field || c.levels?.[0] === f.field).map(c => c.id)])));
+    // 只说清除某个字段时，不管原来是哪种方式都清掉；指明了控件就只清这一个，同字段的另一个控件（如页签自己的）不受影响
+    const gone = new Set(asked.flatMap(f => (isActive({ ...f, values: f.values ?? [] }) ? [key(bind(f))] : f.control ? [f.control] : [`\u0001${f.field}`, ...on.filter(c => c.field === f.field || c.levels?.[0] === f.field).map(c => c.id)])));
     s.filters = [...(replace ? [] : s.filters.filter(f => !gone.has(key(f)))), ...ok.map(bind)];
   }
-  /** 级联：上级条件变了以后，去掉下级控件里已经选不到的取值 */
+  /** 级联：上级条件变了以后，去掉下级控件里已经选不到的取值。先处理上级，再处理下级 */
   async trimChildren() {
-    for (const c of this.allControls()) {
-      const f = c.parent && c.kind === 'select' ? this.state.filters.find(x => x.control === c.id) : undefined;
+    const all = this.allControls(), depth = (c: PlacedControl, n = 0): number => { const p = n < 12 && c.parent ? all.find(x => x.id === c.parent) : undefined; return p ? depth(p, n + 1) : n; };
+    for (const c of all.filter(x => x.parent && x.kind === 'select').sort((a, b) => depth(a) - depth(b))) {
+      const f = this.state.filters.find(x => x.control === c.id);
       if (!f || (f.op ?? 'in') !== 'in') continue;
       const ok = await this.controlValues(c).catch(() => null), left = ok ? f.values.filter(v => ok.includes(v)) : f.values;
       if (left.length < f.values.length) this.state.filters = left.length ? this.state.filters.map(x => (x === f ? { ...f, values: left } : x)) : this.state.filters.filter(x => x !== f);
@@ -562,6 +570,8 @@ export class Engine {
   }
   /** 记录打开、导出，服务端写进审计 */
   track(e: TrackEvent) { this.store.track?.(e); }
+  /** 改了日期控件的默认区间：现在就按新的默认显示 */
+  resetRange(id: string) { const c = this.control(id); this.setRange(this.defaultRange(c), c.id); }
   /** 控件设置了默认取值、现在又没有条件时，套用默认取值 */
   applyDefaults() {
     for (const c of this.allControls()) {
@@ -576,7 +586,7 @@ export class Engine {
   /** 打开前的准备：取到用到的数据集的日期范围。换了查数账号时，之前缓存的日期和取值不能再用 */
   async enter(id: string) {
     const d = this.board(id), via = !this.drafting && (d.access === 'menu' || id.startsWith(SHARE_PREFIX)) ? id : undefined;
-    if (via !== this.via) { this.via = via; this.dates = {}; this.dateReq.clear(); this.valueReq.clear(); this.valueMap.clear(); }
+    if (via !== this.via) { this.via = via; Object.keys(this.dates).forEach(x => this.stale.add(x)); this.dateReq.clear(); this.valueReq.clear(); this.valueMap.clear(); }
     await this.ready(d);
   }
   /** 当前看板被删掉（撤销、别人删除）时换到第一个看板 */

@@ -20,11 +20,12 @@ export type Anchor = HTMLElement | { x: number; y: number };
 /** 编辑弹窗。打开它们不改变引擎状态；里面的保存、删除、恢复都是命令 */
 export type Panel =
   | { kind: 'widget'; id?: string }
-  | { kind: 'board'; id?: string; folder?: string }
+  | { kind: 'widgets'; ids: string[] }
+  | { kind: 'board'; id?: string; folder?: string; dataset?: string }
   | { kind: 'folder'; id?: string }
   | { kind: 'deleteFolder'; id: string }
   | { kind: 'datasets'; id?: string }
-  | { kind: 'history'; tab?: 'versions' | 'deleted' | 'releases' }
+  | { kind: 'history'; tab?: 'versions' | 'published' | 'deleted' | 'releases' }
   | { kind: 'check' }
   | { kind: 'connect' }
   | { kind: 'share'; widget?: string };

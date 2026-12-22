@@ -1,159 +1,126 @@
-// 数据集管理（语义层）：选 StarRocks 表 → 读字段 → 标出维度、指标、日期列 → 保存。
-// 保存走 save_dataset：校验字段、检查所有在用的看板，和 AI 建数据集是同一条命令。
-import { useMemo, useState } from 'react';
-import { checkDataset, clone, type Column, type Dataset, type DimDef, type MeasureDef } from '@anbi/core';
-import { useEngine } from '../context';
-import { Field, Group, Modal, Select, useRun } from './kit';
+// 数据集：找表或写 SQL → 自动带出字段 → 调整、预览 → 保存。人和 AI 建数据集走同一条命令 save_dataset，会检查所有在用的看板。
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { checkDataset, checkSql, clone, derived, isTime, TIME_DIMS, type Column, type Dataset, type Grain, type Lineage, type Preview, type TableMeta } from '@anbi/core';
+import { useEngine, useUI } from '../context';
+import { CalcList } from './dataset/Calc';
+import { FieldTable } from './dataset/Fields';
+import { boardsOf, clean, drop, type BoardUse } from './dataset/model';
+import { NewSource, PreviewTable, SqlBox } from './dataset/Source';
+import { dimOpts, fieldName, measureOpts } from './fields';
+import { Combo, Field, Line, Modal, Notice, Picker, Seg, Switch, Tabs, TextBox, useRead, useRun } from './kit';
 
-type Role = '' | 'dim' | 'measure';
-interface Row { col: string; type?: string; comment?: string; role: Role; key: string; label: string; agg?: MeasureDef['agg']; unit?: string; percent?: boolean; decimals?: number; keep: Partial<DimDef & MeasureDef> }
-interface Ratio { key: string; label: string; a: string; b: string; percent: boolean; unit?: string; desc?: string }
-
-const NUM = /int|decimal|double|float|numeric|real/i, DATE = /^date/i;
-const guessKey = (c: string) => c.replace(/[^\w]/g, '_').replace(/^(\d)/, 'f$1');
-
-function toRows(ds: Dataset): { rows: Row[]; ratios: Ratio[] } {
-  const rows: Row[] = [], ratios: Ratio[] = [];
-  for (const [k, d] of Object.entries(ds.dims)) { const { label, column, ...keep } = d; rows.push({ col: column ?? k, role: 'dim', key: k, label, keep }); }
-  for (const [k, m] of Object.entries(ds.measures)) {
-    if (m.ratio) { ratios.push({ key: k, label: m.label, a: m.ratio[0], b: m.ratio[1], percent: m.format === 'percent', unit: m.unit, desc: m.desc }); continue; }
-    const { label, column, agg, unit, format, decimals, ...keep } = m;
-    rows.push({ col: column ?? k, role: 'measure', key: k, label, agg, unit, percent: format === 'percent', decimals, keep });
-  }
-  return { rows, ratios };
-}
-function fromRows(base: Pick<Dataset, 'id' | 'title' | 'desc' | 'table' | 'dateField' | 'rowKey'>, rows: Row[], ratios: Ratio[]): Dataset {
-  const dims: Record<string, DimDef> = {}, measures: Record<string, MeasureDef> = {};
-  for (const r of rows) {
-    const col = r.key !== r.col ? { column: r.col } : {};
-    if (r.role === 'dim') dims[r.key] = { ...r.keep, label: r.label, ...col };
-    if (r.role === 'measure') measures[r.key] = { ...r.keep, label: r.label, ...col, ...(r.agg && r.agg !== 'sum' && { agg: r.agg }), ...(r.unit && { unit: r.unit }), ...(r.percent && { format: 'percent' }), ...(r.decimals != null && { decimals: r.decimals }) };
-  }
-  for (const x of ratios) measures[x.key] = { label: x.label, ratio: [x.a, x.b], ...(x.percent && { format: 'percent' }), ...(x.unit && { unit: x.unit }), ...(x.desc && { desc: x.desc }) };
-  // JSON 往返去掉值为 undefined 的属性（如没填的说明）
-  return JSON.parse(JSON.stringify({ ...base, dims, measures }));
-}
-
-export function DatasetPanel({ id, onClose }: { id?: string; onClose(): void }) {
-  const e = useEngine(), list = Object.values(e.conf.datasets), [cur, setCur] = useState<string | null>(id ?? list[0]?.id ?? null);
-  const used = (dsId: string) => Object.values(e.conf.dashboards).filter(d => d.dataset === dsId).length;
+type Tab = 'fields' | 'calc' | 'data' | 'base' | 'uses' | 'json';
+/** onSaved：从新建看板里打开时，建好后回到看板 */
+export function DatasetPanel({ id, onClose, onSaved }: { id?: string; onClose(): void; onSaved?(id: string): void }) {
+  const e = useEngine(), list = Object.values(e.conf.datasets), [cur, setCur] = useState<string>(id ?? list[0]?.id ?? ''), [q, setQ] = useState(''), dirty = useRef(false), ui = useUI();
+  const go = async (to: string) => { if (to === cur) return; if (dirty.current && !(await ui.confirm({ title: '还有没保存的修改', text: '离开后这些修改就没有了。', ok: '不保存，离开', danger: true }))) return; dirty.current = false; setCur(to); };
+  const close = async () => { if (!dirty.current || (await ui.confirm({ title: '还有没保存的修改', text: '关闭后这些修改就没有了。', ok: '不保存，关闭', danger: true }))) onClose(); };
+  const k = q.trim().toLowerCase(), boards = Object.values(e.conf.dashboards), used = (x: string) => boards.filter(d => d.dataset === x || d.widgets.some(w => w.dataset === x)).length;
   return (
-    <Modal size="lg" title="数据集" onClose={onClose}>
+    <Modal size="lg" title="数据集" onClose={() => void close()}>
       <div className="dsp">
         <nav className="dsl" aria-label="数据集列表">
-          {list.map(d => <button key={d.id} aria-current={cur === d.id || undefined} onClick={() => setCur(d.id)}><b>{d.title}</b><small>{d.table} · {used(d.id)} 个看板在用</small></button>)}
-          <button className="new" aria-current={cur === '' || undefined} onClick={() => setCur('')}>+ 新建数据集</button>
+          <button type="button" className="new" aria-current={cur === '' || undefined} onClick={() => void go('')}>+ 新建数据集</button>
+          {list.length > 8 && <input type="search" className="inp" placeholder="搜索" aria-label="搜索数据集" value={q} onChange={ev => setQ(ev.target.value)} />}
+          {list.filter(d => !k || `${d.title} ${d.table ?? ''} ${d.desc ?? ''}`.toLowerCase().includes(k)).map(d => <button type="button" key={d.id} aria-current={cur === d.id || undefined} onClick={() => void go(d.id)}><b>{d.title}</b><small>{used(d.id) ? `${used(d.id)} 个看板在用` : '没有看板在用'} · {d.table ?? 'SQL'}</small></button>)}
         </nav>
-        {cur != null ? <DatasetForm key={cur || '_new'} id={cur || undefined} onSaved={x => setCur(x)} onDeleted={() => setCur(Object.keys(e.conf.datasets)[0] ?? '')} /> : <p className="note">还没有数据集。点“新建数据集”，选一张 StarRocks 表开始。</p>}
+        <DatasetForm key={cur || '_new'} id={cur || undefined} dirty={v => { dirty.current = v; }} onSaved={x => { setCur(x); onSaved?.(x); }} onDeleted={() => setCur(Object.keys(e.conf.datasets)[0] ?? '')} />
       </div>
     </Modal>
   );
 }
 
-function DatasetForm({ id, onSaved, onDeleted }: { id?: string; onSaved(id: string): void; onDeleted(): void }) {
-  const e = useEngine(), orig = id ? e.conf.datasets[id] : undefined, { run, busy, err, setErr } = useRun();
-  const init = useMemo(() => (orig ? toRows(orig) : { rows: [], ratios: [] }), [orig]);
-  const [base, setBase] = useState({ id: orig?.id ?? '', title: orig?.title ?? '', desc: orig?.desc ?? '', table: orig?.table ?? '', dateField: orig?.dateField ?? '', rowKey: orig?.rowKey });
-  const [rows, setRows] = useState<Row[]>(init.rows), [ratios, setRatios] = useState<Ratio[]>(init.ratios), [cols, setCols] = useState<Column[] | null>(null);
-  const [tab, setTab] = useState<'fields' | 'json'>('fields'), [json, setJson] = useState('');
-  const usedBy = id ? Object.values(e.conf.dashboards).filter(d => d.dataset === id).map(d => d.title) : [];
+function DatasetForm({ id, dirty, onSaved, onDeleted }: { id?: string; dirty(v: boolean): void; onSaved(id: string): void; onDeleted(): void }) {
+  const e = useEngine(), ui = useUI(), orig = id ? e.conf.datasets[id] : undefined, { run, busy, err } = useRun(), [ds, setDs] = useState<Dataset | null>(orig ? clone(orig) : null), [tab, setTab] = useState<Tab>('fields'), [notes, setNotes] = useState<string[]>([]), [cols, setCols] = useState<Column[]>([]), [rows, setRows] = useState<Preview | null>(null);
+  const uses = useRead<Lineage>('list_lineage', { dataset: id }, [id, orig]), boards = useMemo(() => (id ? boardsOf(uses.data) : []), [uses.data, id]);
+  const checked = useMemo(() => { if (!ds) return ''; try { checkDataset(clone(ds)); return ''; } catch (x) { return (x as Error).message.replace(/^数据集 \S+?的?(?=[\u4e00-\u9fff])/, ''); } }, [ds]), changed = !!ds && JSON.stringify(ds) !== JSON.stringify(orig ?? null);
+  useEffect(() => dirty(changed)); // 切换、关闭前问一句
+  // 表里全部的列：没用到的也列出来，随时能加
+  const table = ds?.table, sql = ds?.sql;
+  useEffect(() => {
+    let live = true; if (sql) { try { setCols(checkSql(sql).columns.map(name => ({ name, type: '' }))); } catch { /* 正在改 SQL */ } }
+    if (table && e.source.table) void e.source.table(table).then((t: TableMeta) => { if (live) setCols(t.columns); }, () => {});
+    return () => { live = false; };
+  }, [table, sql, e]);
+  const preview = async () => { if (ds) setRows((await run<Preview>('preview_data', { dataset: ds, limit: 100 })) ?? null); };
+  useEffect(() => { if ((tab === 'data' || tab === 'calc') && !rows && ds && !checked && e.source.preview) void preview(); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!ds) return <div className="dsf"><h3>新建数据集</h3><NewSource onDraft={(d, n) => { setDs(d); setNotes(n); }} /></div>;
 
-  const draft = () => fromRows({ ...base, desc: base.desc || undefined, rowKey: base.rowKey }, rows, ratios);
-  const checked = useMemo(() => { try { return { ds: checkDataset(clone(draft())), err: '' }; } catch (x) { return { ds: null, err: (x as Error).message }; } }, [base, rows, ratios]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function readColumns() {
-    const r = await run<{ columns: Column[] }>('describe_table', { table: base.table.trim() });
-    if (!r) return;
-    setCols(r.columns);
-    const have = new Set(rows.map(x => x.col));
-    const add: Row[] = r.columns.filter(c => !have.has(c.name) && c.name !== base.dateField && !DATE.test(c.type)).map(c => ({
-      col: c.name, type: c.type, comment: c.comment, key: guessKey(c.name), label: (c.comment ?? c.name).replace(/[（(].*$/, '').slice(0, 20) || c.name,
-      role: NUM.test(c.type) && !/(_id|_no|_code)$/i.test(c.name) ? 'measure' : /char|string|text|varchar/i.test(c.type) && !/(_id|_no)$/i.test(c.name) ? 'dim' : '', keep: {}
-    }));
-    setRows(x => [...x.map(y => ({ ...y, type: r.columns.find(c => c.name === y.col)?.type, comment: r.columns.find(c => c.name === y.col)?.comment })), ...add]);
-    if (!base.dateField) { const d = r.columns.find(c => DATE.test(c.type)); if (d) setBase(b => ({ ...b, dateField: d.name })); }
-    if (!base.title) setBase(b => ({ ...b, title: base.table.split('.').pop()!.slice(0, 30) }));
-    if (!base.id && !orig) setBase(b => ({ ...b, id: guessKey(base.table.split('.').pop()!).slice(0, 32) }));
-  }
-  async function save() {
-    let ds: Dataset;
-    if (tab === 'json') { try { ds = JSON.parse(json); } catch (x) { return setErr('JSON 格式有误：' + (x as Error).message); } }
-    else { if (!checked.ds) return setErr(checked.err); ds = checked.ds; }
-    const r = await run<{ dataset: string }>('save_dataset', { dataset: ds });
-    if (r) onSaved(r.dataset);
-  }
-  const upd = (i: number, p: Partial<Row>) => setRows(x => x.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  const updR = (i: number, p: Partial<Ratio>) => setRatios(x => x.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  const plain = rows.filter(r => r.role === 'measure');
-  const dateCols = [...new Set([...(cols ?? []).filter(c => DATE.test(c.type)).map(c => c.name), ...(base.dateField ? [base.dateField] : [])])];
-
+  const base = Object.values(ds.measures).filter(m => !derived(m)).length, set = (d: Dataset) => { setDs(d); }, save = async () => { const r = await run<{ dataset: string }>('save_dataset', { dataset: ds }); if (r) { setNotes([]); dirty(false); onSaved(r.dataset); if (orig) ui.toast('已保存，用到它的看板马上生效'); } };
+  const ratio = (k: string) => { const m = ds.measures[k], [a, b] = Object.keys(ds.measures).filter(x => x !== k && !derived(ds.measures[x])); if (!a || !b) return ui.toast('先要有分子和分母两个指标'); const d = drop(ds, k, 'measure'); set(clean({ ...d, measures: { ...d.measures, [k]: { label: m.label, desc: m.desc, format: m.format, decimals: m.decimals, unit: m.unit, ratio: [a, b] } } })); setTab('calc'); ui.toast('选好分子和分母'); };
+  const tabs = [['fields', `字段 ${Object.keys(ds.dims).length + base}`], ['calc', `计算指标 ${Object.keys(ds.measures).length - base || ''}`], ['data', '预览数据'], ['base', '来源和说明'], ...(id ? [['uses', `用在哪里 ${boards.length || ''}`]] : []), ['json', 'JSON']] as [Tab, string][];
   return (
     <div className="dsf">
-      <div className="dsh">
-        <h3>{orig ? orig.title : '新建数据集'}</h3>
-        <div className="seg" role="group" aria-label="编辑方式">
-          <button aria-pressed={tab === 'fields'} onClick={() => setTab('fields')}>字段</button>
-          <button aria-pressed={tab === 'json'} onClick={() => { setJson(JSON.stringify(checked.ds ?? draft(), null, 2)); setTab('json'); }}>JSON</button>
-        </div>
+      <div className="ds-top"><TextBox label="数据集名称" max={30} placeholder="数据集名称" value={ds.title} onChange={title => set({ ...ds, title })} /><span className="sub">{ds.table ?? 'SQL 数据集'}{ds.owner && ` · 负责人 ${ds.owner}`}</span></div>
+      <Tabs label="数据集" items={tabs} cur={tab} onPick={setTab} />
+      <div className="ds-body" role="tabpanel" key={tab}>
+        {notes.length > 0 && tab === 'fields' && <Notice tone="warn">字段已经自动带出来，请核对：<ul>{notes.map(n => <li key={n}>{n}</li>)}</ul></Notice>}
+        {tab === 'fields' && <FieldTable ds={ds} cols={cols} boards={boards} saved={!!orig && !changed} set={set} onRatio={ratio} />}
+        {tab === 'calc' && <CalcList ds={ds} set={set} rows={rows?.rows} boards={boards} />}
+        {tab === 'data' && <>
+          <div className="ds-bar"><button type="button" className="btn" disabled={busy || !!checked} onClick={() => void preview()}>{busy ? '正在查…' : '重新预览'}</button><Dates ds={orig} /></div>
+          {rows ? <PreviewTable p={rows} names={{ [ds.dateField]: '日期', ...Object.fromEntries([...Object.entries(ds.dims), ...Object.entries(ds.measures)].map(([k, x]) => [x.column ?? k, x.label])) }} /> : !busy && !err && <Notice>{checked || '当前环境不能预览数据，保存后在图里看。'}</Notice>}
+        </>}
+        {tab === 'base' && <BaseForm ds={ds} cols={cols} isNew={!orig} set={set} />}
+        {tab === 'uses' && <Uses ds={ds} boards={boards} loading={uses.loading} err={uses.err} />}
+        {tab === 'json' && <JsonBox ds={ds} fixed={id} set={set} />}
       </div>
-      {tab === 'fields' ? <div className="form">
-        <div className="fgrid">
-          <Field label="物理表" hint="库名.表名；StarRocks 按当前用户的权限读取">
-            <div className="inl"><input className="inp" value={base.table} placeholder="db.table" onChange={ev => setBase({ ...base, table: ev.target.value })} /><button className="btn" disabled={busy || !base.table.trim()} onClick={readColumns}>读取字段</button></div>
-          </Field>
-          <Field label="日期列" hint="DATE 类型，查询控件和趋势图用它">
-            {dateCols.length ? <Select label="日期列" value={base.dateField} options={dateCols.map(c => [c, c] as const)} onChange={v => setBase({ ...base, dateField: v })} empty="请选择" />
-              : <input className="inp" value={base.dateField} placeholder="如 stat_date" onChange={ev => setBase({ ...base, dateField: ev.target.value })} />}
-          </Field>
-          <Field label="名称"><input className="inp" value={base.title} maxLength={30} onChange={ev => setBase({ ...base, title: ev.target.value })} /></Field>
-          <Field label="id" hint={orig ? '已创建的数据集不能改 id' : '英文，字母开头'}><input className="inp" value={base.id} disabled={!!orig} maxLength={32} onChange={ev => setBase({ ...base, id: ev.target.value })} /></Field>
-          <Field label="说明" wide><input className="inp" value={base.desc} maxLength={200} placeholder="这张表是什么口径、什么粒度" onChange={ev => setBase({ ...base, desc: ev.target.value })} /></Field>
-        </div>
-        <Group label="字段" hint="维度用来分组和筛选，指标用来汇总。没用到的列选“不用”。">
-          <div className="scroll fields">
-            <table>
-              <thead><tr><th>列</th><th>用途</th><th>字段 key</th><th>名称</th><th>汇总</th><th>单位</th><th>格式</th></tr></thead>
-              <tbody>{rows.map((r, i) => (
-                <tr key={r.col + i} className={r.role ? undefined : 'off'}>
-                  <td title={r.comment}>{r.col}{r.type && <small> {r.type}</small>}</td>
-                  <td><select className="inp" aria-label={`${r.col} 用途`} value={r.role} onChange={ev => upd(i, { role: ev.target.value as Role })}><option value="">不用</option><option value="dim">维度</option><option value="measure">指标</option></select></td>
-                  <td><input className="inp" aria-label={`${r.col} 字段 key`} value={r.key} disabled={!r.role} onChange={ev => upd(i, { key: ev.target.value })} /></td>
-                  <td><input className="inp" aria-label={`${r.col} 名称`} value={r.label} disabled={!r.role} maxLength={20} onChange={ev => upd(i, { label: ev.target.value })} /></td>
-                  <td>{r.role === 'measure' && <select className="inp" aria-label={`${r.col} 汇总方式`} value={r.agg ?? 'sum'} onChange={ev => upd(i, { agg: ev.target.value as MeasureDef['agg'] })}><option value="sum">求和</option><option value="count">计数</option><option value="distinct">去重计数</option><option value="max">最大</option><option value="min">最小</option><option value="avg">平均</option></select>}</td>
-                  <td>{r.role === 'measure' && <input className="inp" aria-label={`${r.col} 单位`} value={r.unit ?? ''} maxLength={10} onChange={ev => upd(i, { unit: ev.target.value || undefined })} />}</td>
-                  <td>{r.role === 'measure' && <select className="inp" aria-label={`${r.col} 格式`} value={r.percent ? 'p' : r.decimals != null ? String(r.decimals) : ''} onChange={ev => upd(i, ev.target.value === 'p' ? { percent: true, decimals: undefined } : { percent: false, decimals: ev.target.value ? +ev.target.value : undefined })}>
-                    <option value="">数值</option><option value="0">整数</option><option value="2">2 位小数</option><option value="p">百分比</option></select>}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-            {!rows.length && <p className="note" style={{ padding: 12 }}>填好物理表后点“读取字段”。</p>}
-          </div>
-        </Group>
-        <Group label="比率指标" hint="先分别汇总分子和分母再相除，如 利润率 = 利润 / 金额，任何维度下都不会算错">
-          {ratios.map((x, i) => (
-            <div key={i} className="ratio">
-              <input className="inp" aria-label="比率 key" value={x.key} placeholder="key" onChange={ev => updR(i, { key: ev.target.value })} />
-              <input className="inp" aria-label="比率名称" value={x.label} placeholder="名称" maxLength={20} onChange={ev => updR(i, { label: ev.target.value })} />
-              <span>=</span>
-              <Select label="分子" value={x.a} options={plain.map(r => [r.key, r.label] as const)} empty="分子" onChange={v => updR(i, { a: v })} />
-              <span>/</span>
-              <Select label="分母" value={x.b} options={plain.map(r => [r.key, r.label] as const)} empty="分母" onChange={v => updR(i, { b: v })} />
-              <label className="ck"><input type="checkbox" checked={x.percent} onChange={ev => updR(i, { percent: ev.target.checked })} />百分比</label>
-              <button className="link" onClick={() => setRatios(r => r.filter((_, j) => j !== i))}>删除</button>
-            </div>
-          ))}
-          <button className="link" disabled={plain.length < 2} onClick={() => setRatios(r => [...r, { key: '', label: '', a: '', b: '', percent: true }])}>+ 添加比率指标</button>
-        </Group>
-      </div> : <>
-        <p className="note">完整的数据集定义。维度可以加 values（固定取值，可作堆积系列）、desc（口径说明）。</p>
-        <textarea className="cfg" spellCheck={false} aria-label="数据集 JSON" value={json} onChange={ev => setJson(ev.target.value)} />
-      </>}
       <div className="df">
-        {orig && <button className="btn danger-text" disabled={busy || usedBy.length > 0} title={usedBy.length ? `在用：${usedBy.join('、')}` : undefined} onClick={async () => { if (await run('delete_dataset', { dataset: id })) onDeleted(); }}>删除数据集</button>}
-        <p className="err" role="alert">{err || (tab === 'fields' && rows.length ? checked.err : '')}</p>
-        <button className="btn pri" disabled={busy || (tab === 'fields' && !checked.ds)} onClick={save}>{orig ? '保存' : '创建数据集'}</button>
+        {orig && <button type="button" className="btn danger-text" disabled={busy || boards.length > 0} title={boards.length ? '还有看板在用，不能删' : undefined} onClick={async () => { if (await ui.confirm({ title: `删除数据集「${orig.title}」`, text: '没有看板在用它。删除后可以撤销，也能在历史里恢复。', ok: '删除', danger: true })) if (await run('delete_dataset', { dataset: id })) { dirty(false); onDeleted(); } }}>删除</button>}
+        <p className="err" role="alert">{err || checked}</p>
+        {changed && orig && <button type="button" className="btn" onClick={() => setDs(clone(orig))}>还原</button>}
+        <button type="button" className="btn pri" disabled={busy || !!checked || !changed} onClick={save}>{orig ? '保存' : '创建数据集'}</button>
       </div>
-      {orig && usedBy.length > 0 && <p className="sub">在用的看板：{usedBy.join('、')}。改名或删除字段时，会检查这些看板，用到的字段不能删。</p>}
     </div>
   );
+}
+/** 数据从哪天到哪天 */
+function Dates({ ds }: { ds?: Dataset }) {
+  const e = useEngine(), [t, setT] = useState('');
+  useEffect(() => { if (ds) e.prepare(ds.id).then(() => { const r = e.dataRange(ds.id); setT(`数据从 ${r.from} 到 ${r.to}`); }, x => setT((x as Error).message)); }, [e, ds]);
+  return <span className="sub">{t}</span>;
+}
+
+function BaseForm({ ds, cols, isNew, set }: { ds: Dataset; cols: Column[]; isNew: boolean; set(d: Dataset): void }) {
+  const p = (x: Partial<Dataset>) => set(clean({ ...ds, ...x })), dates = cols.filter(c => /^date$/i.test(c.type)), times = cols.filter(c => /^(datetime|timestamp)/i.test(c.type)), opts = (cs: Column[], cur?: string) => [...new Set([...cs.map(c => c.name), ...(cur ? [cur] : [])])].map(n => { const c = cols.find(x => x.name === n); return { value: n, label: n, hint: c?.label ?? c?.comment }; });
+  const all = [...Object.keys(TIME_DIMS).filter(isTime).filter(g => ['day', ...(ds.timeField ? ['minute'] : [])].includes(g)).map(g => ({ value: g, label: TIME_DIMS[g as Grain].label, group: '时间' })), ...dimOpts(ds), ...measureOpts(ds).filter(o => !derived(ds.measures[o.value]))];
+  return (
+    <div className="ds-base">
+      {ds.sql != null ? <Field label="SQL"><SqlBox value={ds.sql} onChange={sql => set({ ...ds, sql })} /></Field> : <Line label="表" hint="换成结构一样的另一张表时改这里。字段不一样的，新建一个数据集，再在看板设置里换。"><TextBox lazy mono label="表" value={ds.table ?? ''} onChange={v => v.trim() && set({ ...ds, table: v.trim() })} /></Line>}
+      <Line label="说明"><TextBox lazy label="说明" max={200} placeholder="这份数据是什么口径、什么粒度，选数据集的人看得到" value={ds.desc ?? ''} onChange={v => p({ desc: v.trim() || undefined })} /></Line>
+      <Line label="负责人"><TextBox lazy label="负责人" max={40} placeholder="口径有疑问时找谁" value={ds.owner ?? ''} onChange={v => p({ owner: v.trim() || undefined })} /></Line>
+      <Line label="日期列" hint="看板的日期条件、按日周月看走势都用它，要是 DATE 类型。">{(dates.length ? <Combo label="日期列" value={ds.dateField} options={opts(dates, ds.dateField)} onChange={v => p({ dateField: v })} /> : <TextBox lazy mono label="日期列" value={ds.dateField} onChange={v => v.trim() && p({ dateField: v.trim() })} />)}</Line>
+      <Line label="最细看到"><Seg label="时间最细看到" items={[['day', '按日'], ['month', '按月'], ['time', '按小时、分钟']] as const} cur={ds.timeField ? 'time' : ds.timeGrain ?? 'day'} onPick={v => p({ timeGrain: v === 'month' ? 'month' : undefined, timeField: v === 'time' ? ds.timeField ?? times[0]?.name ?? 'event_time' : undefined })} />{ds.timeField && <Combo label="时间列" value={ds.timeField} options={opts(times, ds.timeField)} onChange={v => p({ timeField: v })} />}</Line>
+      <Switch label="实时数据" hint="数据一直在进，看板默认看今天，可以自动刷新。" checked={!!ds.realtime} onChange={v => p({ realtime: v || undefined })} />
+      <Line label="一行代表什么" hint="除日期外，哪几个维度确定一行。有“表里已经算好、不能再加”的指标时才需要：看图时按这几个维度分开才出数。"><Picker label="一行由哪几个维度确定" value={ds.grain ?? []} options={dimOpts(ds)} onChange={v => p({ grain: v.length ? v : undefined })} /></Line>
+      <Line label="明细里显示" hint="点数字看明细时默认显示哪些字段，按顺序。不选显示前 12 个。"><Picker label="明细里显示" max={40} value={ds.detail ?? []} options={all} onChange={v => p({ detail: v.length ? v : undefined })} /></Line>
+      <Line label="编号" hint="看板和 AI 用它找到这个数据集，建好后不能改。"><TextBox mono label="数据集编号" max={32} disabled={!isNew} value={ds.id} onChange={v => set({ ...ds, id: v.trim() })} /></Line>
+    </div>
+  );
+}
+
+/** 用在哪些看板的哪些图；选一个字段，看改它会影响谁 */
+function Uses({ ds, boards, loading, err }: { ds: Dataset; boards: BoardUse[]; loading: boolean; err?: string }) {
+  const e = useEngine(), ui = useUI(), [k, setK] = useState(''), hit = (fs: string[]) => !k || fs.includes(k), shown = boards.map(b => ({ ...b, widgets: b.widgets.filter(w => hit(w.fields)), controls: b.controls.filter(c => hit(c.fields)) })).filter(b => b.widgets.length || b.controls.length), n = shown.reduce((s, b) => s + b.widgets.length, 0);
+  if (err) return <Notice tone="bad">{err}</Notice>;
+  if (loading && !boards.length) return <p className="ds-none">正在读取…</p>;
+  if (!boards.length) return <Notice>还没有看板用它。<button type="button" className="link" onClick={() => ui.panel({ kind: 'board', dataset: ds.id })}>用它新建看板</button></Notice>;
+  return <>
+    <div className="ds-bar"><Combo label="看哪个字段的影响" value={k} empty="全部字段" options={[...dimOpts(ds), ...measureOpts(ds)]} onChange={setK} /><span className="sub">{shown.length ? `${k ? `改「${fieldName(ds, k)}」会影响` : '用在'} ${shown.length} 个看板、${n} 个图` : `没有图用到「${fieldName(ds, k)}」，可以放心改`}</span></div>
+    {shown.map(b => (
+      <section key={b.id} className="ds-card" aria-label={b.title}>
+        <div className="ds-ch"><b>{b.title}</b><span className="sub">{b.published ? '已发布' : '只有草稿在用'}</span><button type="button" className="link" onClick={() => { ui.panel(null); void ui.act('open_dashboard', { dashboard: b.id }); }}>打开</button>{e.canEdit && <button type="button" className="link" onClick={() => ui.panel({ kind: 'board', id: b.id })}>换数据集</button>}</div>
+        <ul className="ds-uses">{b.widgets.map(w => <li key={w.id}><span>{w.title || e.types[w.type]?.label}</span><small>{w.fields.map(f => (isTime(f) ? TIME_DIMS[f as Grain].label : fieldName(ds, f))).join('、')}</small></li>)}{b.controls.map(c => <li key={`c${c.id}`}><span>查询条件「{c.label}」</span><small>{c.fields.map(f => fieldName(ds, f)).join('、')}</small></li>)}</ul>
+      </section>
+    ))}
+  </>;
+}
+
+function JsonBox({ ds, fixed, set }: { ds: Dataset; fixed?: string; set(d: Dataset): void }) {
+  const [text, setText] = useState(() => JSON.stringify(ds, null, 2)), [err, setErr] = useState('');
+  return <>
+    <p className="we-n">完整的数据集定义，AI 改的是同一份。</p>
+    <textarea className="cfg" spellCheck={false} aria-label="数据集 JSON" value={text} onChange={ev => { setText(ev.target.value); try { const x = JSON.parse(ev.target.value) as Dataset; if (!x || typeof x !== 'object' || Array.isArray(x) || !x.dims || !x.measures) throw new Error('应为数据集对象，要有 dims 和 measures'); setErr(''); set({ ...x, id: fixed ?? x.id }); } catch (x) { setErr(`JSON 格式有误：${(x as Error).message}`); } }} />
+    {err && <p className="err">{err}</p>}
+  </>;
 }

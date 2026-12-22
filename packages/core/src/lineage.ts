@@ -52,14 +52,14 @@ export function lineage(conf: BIConfig, q: LineageQuery = {}): Lineage {
       }).filter(f => !q.column || f.column == null || f.column.toLowerCase() === q.column.toLowerCase());
       if (q.column && !fields.length) continue;
       const keys = new Set(fields.map(f => f.key)), every = fields.some(f => f.kind === 'date' || f.kind === 'time');
-      const boards = [...new Set([...Object.keys(conf.dashboards), ...Object.keys(conf.published)])].flatMap(id => boardOf(conf, id, ds, k => keys.has(k), every || !q.column));
+      const boards = [...new Set([...Object.keys(conf.dashboards), ...Object.keys(conf.published)])].flatMap(id => boardOf(conf, id, ds, k => expandMeasures(ds, [k]).some(x => keys.has(x)), every || !q.column));
       const item: LineageDataset = { id: ds.id, title: ds.title, owner: ds.owner ?? null, level: fields.some(f => f.column == null) ? 'table' : 'column', fields, boards };
       tables.set(table, [...(tables.get(table) ?? []), item]);
     }
   }
   return { version: 1, tables: [...tables].sort(([a], [b]) => (a < b ? -1 : 1)).map(([table, datasets]) => ({ table, datasets })) };
 }
-/** 看板里哪些图、哪些条件用到了这个数据集的这些字段。every：日期列变了，用这个数据集的图都受影响 */
+/** 看板里哪些图、哪些条件用到了这个数据集的这些字段，公式里用到的也算，公式指标自己也列出来。every：日期列变了，用这个数据集的图都受影响 */
 function boardOf(conf: BIConfig, id: string, ds: Dataset, use: (k: string) => boolean, every: boolean): LineageBoard[] {
   const live = conf.published[id], draft = conf.dashboards[id], widgets = new Map<string, LineageWidget>(), controls = new Map<string, LineageBoard['controls'][number]>();
   let published = false;

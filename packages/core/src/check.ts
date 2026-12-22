@@ -15,7 +15,7 @@ import { hasData } from './widgets';
 /** 一键修：执行这条命令就行，label 是按钮上的字 */
 export interface Fix { command: string; args: Record<string, unknown>; label: string }
 /** error 要修；warn 建议修；tip 供参考 */
-export interface Problem { level: 'error' | 'warn' | 'tip'; /** 哪条规则，见 RULES */ rule: string; text: string; /** 怎么改 */ how?: string; fix?: Fix; widget?: string; tab?: string }
+export interface Problem { level: 'error' | 'warn' | 'tip'; /** 哪条规则，见 RULES */ rule: string; text: string; /** 怎么改 */ how?: string; fix?: Fix; widget?: string; tab?: string; /** 要到这个数据集里改 */ dataset?: string }
 export interface BoardCheck {
   ok: boolean;
   problems: Problem[];
@@ -50,8 +50,8 @@ const rawName = (k: string, label: string) => !/[一-龥]/.test(label) && (/_/.t
 
 export async function checkBoard(e: Engine, brief: (r: Record<string, unknown>) => unknown = r => r): Promise<BoardCheck> {
   const d = e.board(), problems: Problem[] = [], widgets: BoardCheck['widgets'] = [], live = d.widgets.filter(w => !e.types[w.type]?.still), opens = e.allControls().find(c => c.kind === 'date' && c.tab == null)?.default?.preset;
-  const add = (level: Problem['level'], rule: string, text: string, how: string, o: { w?: WidgetDef; tab?: string | null; fix?: Fix | null } = {}) =>
-    problems.push({ level, rule, text: o.w && !text.startsWith('「') ? `「${o.w.title}」${text}` : text, how, ...(o.fix && { fix: o.fix }), ...(o.w && { widget: o.w.id }), ...((o.tab ?? o.w?.tab) && { tab: o.tab ?? o.w!.tab }) });
+  const add = (level: Problem['level'], rule: string, text: string, how: string, o: { w?: WidgetDef; tab?: string | null; fix?: Fix | null; dataset?: string } = {}) =>
+    problems.push({ level, rule, text: o.w && !text.startsWith('「') ? `「${o.w.title}」${text}` : text, how, ...(o.fix && { fix: o.fix }), ...(o.w && { widget: o.w.id }), ...(o.dataset && { dataset: o.dataset }), ...((o.tab ?? o.w?.tab) && { tab: o.tab ?? o.w!.tab }) });
   /** 改组件的修法：依次试几种改法，用第一种能通过校验的；都不行就不给，免得点了报错 */
   const patch = (w: WidgetDef, label: string, ...tries: Record<string, unknown>[]): Fix | null => {
     for (const p of tries) try { e.checkWidget(patchWidget(w, p), e.conf, d.dataset); return { command: 'update_widget', args: { widget: w.id, patch: p }, label }; } catch { /* 换下一种改法 */ }
@@ -74,7 +74,7 @@ export async function checkBoard(e: Engine, brief: (r: Record<string, unknown>) 
       const by = [...(w.dims ?? []), ...(w.series ? [w.series] : [])], fs = e.conditions(w).filters, off = ms.filter(m => expandMeasures(ds, [m]).some(k => blockedReason(ds, k, by, fs)));
       add('warn', 'notes', x.notes.join('；'), '比率用 ratio（分子 ÷ 分母）、去重人数用 agg: distinct，在底表上算（save_dataset）；不需要的话去掉这个指标', { w, fix: off.length && off.length < ms.length ? patch(w, `去掉${off.map(k => ds.measures[k].label).join('、')}`, { measures: ms.filter(m => !off.includes(m)) }) : null });
     }
-    for (const k of ms) if (ds.measures[k]?.format === 'percent' && x.rows.length && x.rows.every(r => r[k] == null || Math.abs(r[k]) > 1.5) && x.rows.some(r => Math.abs(r[k]) > 10)) add('warn', 'scale', `的${ds.measures[k].label}大得不正常，像是已经乘过 100`, 'format: percent 的指标按小数存（0.56 表示 56%）；用 save_dataset 改成 expr 除以 100，或去掉 format 写单位 %', { w });
+    for (const k of ms) if (ds.measures[k]?.format === 'percent' && x.rows.length && x.rows.every(r => r[k] == null || Math.abs(r[k]) > 1.5) && x.rows.some(r => Math.abs(r[k]) > 10)) add('warn', 'scale', `的${ds.measures[k].label}大得不正常，像是已经乘过 100`, 'format: percent 的指标按小数存（0.56 表示 56%）；用 save_dataset 改成 expr 除以 100，或去掉 format 写单位 %', { w, dataset: ds.id });
     if (['goal', 'gauge'].includes(w.type) && x.rows.length && x.rows.every(r => r.goal == null)) {
       const t = Object.keys(ds.measures).find(k => /目标|计划|预算/.test(ds.measures[k].label) && (ds.measures[k].unit ?? '') === (ds.measures[ms[0]].unit ?? ''));
       add('warn', 'goal-none', '没有目标，看不出完成率', '写 target（表里的目标指标）；没有目标指标时要有去年同期的数据', { w, fix: t ? patch(w, `目标用${ds.measures[t].label}`, { target: t }) : null });
@@ -136,8 +136,8 @@ export async function checkBoard(e: Engine, brief: (r: Record<string, unknown>) 
   for (const [ds, ks] of groups(used.values(), u => u.ds)) {
     const none = ks.filter(({ k }) => { const m = ds.measures[k]; return !m.unit && m.format !== 'percent' && !derived(m); }), dims = uniq(live.filter(w => e.dsOf(w) === ds).flatMap(w => [...(w.dims ?? []), ...(w.series ? [w.series] : []), ...(w.cols ? [w.cols] : [])])).filter(k => ds.dims[k] && rawName(k, ds.dims[k].label));
     const raw = [...dims.map(k => ds.dims[k].label), ...ks.filter(({ k }) => rawName(k, ds.measures[k].label)).map(({ k }) => ds.measures[k].label)];
-    if (none.length) add('tip', 'unit', `${none.map(({ k }) => ds.measures[k].label).join('、')}没写单位，看的人不知道是元还是万元`, `用 save_dataset 给数据集 ${ds.id} 的指标写 unit`);
-    if (raw.length) add('tip', 'label', `${raw.join('、')} 显示的是字段名`, `用 save_dataset 给数据集 ${ds.id} 的字段写中文 label`);
+    if (none.length) add('tip', 'unit', `${none.map(({ k }) => ds.measures[k].label).join('、')}没写单位，看的人不知道是元还是万元`, `用 save_dataset 给数据集 ${ds.id} 的指标写 unit`, { dataset: ds.id });
+    if (raw.length) add('tip', 'label', `${raw.join('、')} 显示的是字段名`, `用 save_dataset 给数据集 ${ds.id} 的字段写中文 label`, { dataset: ds.id });
   }
   // 同一个取值在不同图里固定成不同颜色
   const seen = new Map<string, { w: WidgetDef; c: unknown }>();

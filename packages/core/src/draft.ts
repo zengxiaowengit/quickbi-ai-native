@@ -63,6 +63,17 @@ function partsOf(c: Column, label: string, t: TableMeta, ms: { key: string; labe
 }
 
 /**
+ * 登记的指标公式里能直接照搬的写法：SUM(a)、COUNT(DISTINCT a)、SUM(a) / SUM(b)，条件只能是日期。
+ * 带其他条件、关联、嵌套的返回 null：带进来就和登记的口径不一样了
+ */
+function readMetric(sql: string, dateField: string): { sum?: string; uniq?: string; ratio?: [string, string] } | null {
+  const [, expr = '', where = ''] = /^(?:SELECT\s+)?(.+?)(?:\s+AS\s+\w+)?(?:\s+FROM\s+[\w.`]+(?:\s+WHERE\s+(.+))?)?$/i.exec(sql.replace(/\s+/g, ' ').replace(/;\s*$/, '').trim()) ?? [];
+  if (where.replace(new RegExp(`\\b${dateField}\\s*(BETWEEN\\s+\\S+\\s+AND\\s+\\S+|(>=|<=|=|<|>)\\s*\\S+)`, 'gi'), '').replace(/\bAND\b/gi, '').trim()) return null;
+  const sum = /^SUM\( ?(\w+) ?\)$/i.exec(expr), uniq = /^COUNT\( ?DISTINCT (\w+) ?\)$/i.exec(expr), two = /^SUM\( ?(\w+) ?\) ?\/ ?(?:NULLIF\( ?SUM\( ?(\w+) ?\) ?, ?0 ?\)|SUM\( ?(\w+) ?\))$/i.exec(expr);
+  return sum ? { sum: sum[1] } : uniq ? { uniq: uniq[1] } : two ? { ratio: [two[1], two[2] ?? two[3]] } : null;
+}
+
+/**
  * SQL 数据集的“表详情”：columns 是预览得到的输出列，tables 是 SQL 里引用的表。
  * 能确定来自哪张表哪一列的，中文名、单位、编码照搬；经过汇总的按汇总方式改写。lost 是没找到说明的列
  */
@@ -175,6 +186,20 @@ export function draftDataset(t: TableMeta, from?: { sql: string; lost: string[] 
     labels.add(l);
     measures[keyOf(`${x.key.replace(/_(id|no|code)$/i, '').slice(0, 26)}_cnt`)] = { label: cut(l, 20), agg: 'distinct', column: x.c.name, decimals: 0, desc: `按${x.label}去重计数` };
   }
+  // 平台登记了口径的指标：已经有的补上口径，没有的按登记的公式加进来
+  const byCol = (n: string) => Object.keys(measures).find(k => !measures[k].ratio && !measures[k].agg && (measures[k].column ?? k) === n), taken: string[] = [], left: string[] = [];
+  for (const m of t.metrics ?? []) {
+    const label = cut(m.name, 20), unit = m.unit && !RATE_UNIT.test(m.unit) ? cut(m.unit, 10) : undefined, said = { ...(m.desc && { desc: cut(m.desc, 200) }), ...(unit && { unit }) }, f = readMetric(m.sql ?? '', dateField);
+    const set = (k: string, x: Partial<MeasureDef>) => { labels.delete(measures[k]?.label); labels.add(label); measures[k] = { ...measures[k], ...x, label, ...said }; };
+    const same = Object.keys(measures).find(k => measures[k].label === label), uniq = f?.uniq && Object.keys(measures).find(k => measures[k].agg === 'distinct' && measures[k].column === f.uniq), a = f?.ratio && byCol(f.ratio[0]), b = f?.ratio && byCol(f.ratio[1]);
+    if (same) { set(same, {}); if (a && b && !measures[same].ratio) left.push(label); else taken.push(label); }
+    else if (uniq) { set(uniq, {}); taken.push(label); }
+    else if (a && b && a !== b) { set(keyOf(`${a.slice(0, 13)}_per_${b.slice(0, 13)}`), { ratio: [a, b], ...(!unit && /(率|占比|比例|比重|度)$/.test(label) && { format: 'percent' }) }); taken.push(`${label}（${measures[a].label} ÷ ${measures[b].label}）`); }
+    else if (f?.sum && byCol(f.sum) && !labels.has(label)) { set(byCol(f.sum)!, {}); taken.push(label); }
+    else left.push(label);
+  }
+  if (taken.length) notes.push(`口径按平台登记的带进来：${taken.join('、')}`);
+  if (left.length) notes.push(`平台登记了 ${left.join('、')}，公式不能直接照搬，需要时对照口径自己加`);
   if (one) delete dims[one.key];
   if (!Object.keys(measures).length) measures[keyOf('row_cnt')] = { label: '行数', agg: 'count', column: dateField, decimals: 0 };
 

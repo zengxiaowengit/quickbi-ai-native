@@ -45,6 +45,7 @@ export function mapField(d: Dashboard, datasets: Record<string, Dataset>, field:
 export function mapFilter(d: Dashboard, datasets: Record<string, Dataset>, f: Filter, from: string, to: string, control?: Control, all: Control[] = []): Filter | null {
   if (from === to) return f;
   if (f.op === 'tree') {
+    if (control?.map?.[to] === null) return null;
     const levels = (f.levels ?? []).map(l => mapField(d, datasets, l, from, to, undefined, all));
     // 选中的节点用到的层级都要能对上
     const need = Math.max(0, ...(f.paths ?? []).map(p => p.length));

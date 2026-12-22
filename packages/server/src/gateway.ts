@@ -163,7 +163,7 @@ export function createGatewayMeta(o: GatewayOptions): GatewayMeta {
         values: (c.enum_values ?? []).map((x: any) => (typeof x === 'object' ? tidy({ value: String(x.value), label: x.label }) : { value: String(x) }))
       }));
       // 登记的口径只有编号，参考 SQL 要逐个取；取不到不影响看表
-      const metrics = await Promise.all(strings(d.metrics).slice(0, 20).map(id => read<any>(user, 'get_metric', { metric_id: id }).then(({ v }) => tidy({ name: v.name ?? id, desc: [v.definition, v.unit && `单位 ${v.unit}`, v.consensus === 'disputed' && '口径有分歧，用之前先确认'].filter(Boolean).join('；'), // 参考 SQL 里的日期占位符换成 reconcile 认的写法
+      const metrics = await Promise.all(strings(d.metrics).slice(0, 20).map(id => read<any>(user, 'get_metric', { metric_id: id }).then(({ v }) => tidy({ name: v.name ?? id, unit: v.unit, desc: [v.definition, v.consensus === 'disputed' && '口径有分歧，用之前先确认'].filter(Boolean).join('；'), // 参考 SQL 里的日期占位符换成 reconcile 认的写法
         sql: v.reference_sql?.replace(/'?\{start_date\}'?/g, ':from').replace(/'?\{end_date\}'?/g, ':to') }), () => null)));
       const isDate = (n?: string) => columns.find(c => c.name === n)?.type, time = d.time_column as string | undefined, t = isDate(time) ?? '';
       const part = strings(d.partition_columns), day = columns.find(c => part.includes(c.name) && /^date$/i.test(c.type))?.name;
