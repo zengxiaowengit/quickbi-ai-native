@@ -2,7 +2,8 @@
 import { checkBoard } from '../check';
 import { docKey, parseKey } from '../docs';
 import { derived, NATURE_NAME, TIME_AGG_NAME, timeAggOf } from '../measure';
-import { A, B, I, O, S } from '../schema';
+import { reconcile } from '../reconcile';
+import { A, B, I, N, O, S } from '../schema';
 import { embedCode, MAX_SHARE_WIDGETS } from '../share';
 import { isActive } from '../sql';
 import { tablesOf } from '../sql-check';
@@ -176,6 +177,12 @@ export const readCommands: Record<string, CommandDef> = {
       const summary = r.problems.length ? `${n('error')} 个要修、${n('warn')} 个建议修、${n('tip')} 个供参考${fix ? `，其中 ${fix} 个能用 fix_dashboard 自动改` : ''}` : '没有发现问题';
       return { dashboard: e.state.dash, summary, range: e.state.range, filters: e.state.filters, ...r };
     }
+  },
+  reconcile: {
+    kind: 'read', title: '核对数字', desc: '把看板上的数和另一条口径比，列出对不上的和可能的原因。传 widget 和参考 sql（一条 SELECT，日期写 :from、:to，列名用维度和指标的 key，条件自己写全）；不传 sql 时用表上登记的口径算一遍，没有登记的查各分组相加和总数是否一致。',
+    params: O({ widget: WID, sql: S('参考 SQL，如 SELECT area, SUM(fee) AS fee FROM dw.t WHERE dt BETWEEN :from AND :to GROUP BY area'), tolerance: N('允许的相对误差，默认 0.0001') }),
+    say: (a, e) => (a.widget ? e.widget(a.widget).title : ''),
+    run: (a: { widget?: string; sql?: string; tolerance?: number }, e) => reconcile(e, a)
   },
   list_versions: {
     kind: 'read', rare: true, board: false, title: '查看历史版本', desc: '历史版本（新的在前）：版本号、谁改的、人还是 AI、改了什么。默认当前看板。',
