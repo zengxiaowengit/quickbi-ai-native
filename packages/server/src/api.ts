@@ -19,7 +19,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type TrackEvent, type User, type WidgetType } from '@anbi/core';
 import type { DataService } from './data';
 import { ASK_TOOL, createAsk } from './ask';
-import { handleMcp } from './mcp';
+import { createMcpStreams, handleMcp, MCP_VERSIONS } from './mcp';
 import type { Repo } from './repo';
 import { createSessions, shareUrl, type Sessions } from './sessions';
 import { eventFor, viewOf } from './view';
@@ -101,6 +101,8 @@ function discard(req: IncomingMessage, limit: number) {
   req.on('data', (c: Buffer) => { n += c.length; if (n > limit * 8) req.destroy(); });
   req.resume();
 }
+/** 对方断开时触发，正在执行的问数跟着停 */
+const goneOf = (res: ServerResponse) => { const c = new AbortController(); res.on('close', () => { if (!res.writableEnded) c.abort(); }); return c.signal; };
 const hostOf = (origin: string) => { try { return new URL(origin).host; } catch { return null; } };
 const first = (v: string | string[] | undefined) => String(Array.isArray(v) ? v[0] : v ?? '').split(',')[0].trim();
 /** 对外地址：按反向代理的头和挂载前缀推算（/api/openapi.json → https://host/api） */
@@ -162,7 +164,7 @@ export function createApi(o: ApiOptions) {
   if (asker) titles.ask = { kind: 'read', title: ASK_TOOL.title };
   const toolsFor = async (user: User) => [...(await sessions.tools(user)), ...(asker ? [{ name: ASK_TOOL.name, description: ASK_TOOL.description, inputSchema: ASK_TOOL.inputSchema }] : [])];
   const pageOf = (req: IncomingMessage, path: string) => o.pageUrl ?? pageFrom(o.publicUrl ?? publicBase(req, path));
-  const clients = new Map<ServerResponse, { edit: boolean }>();
+  const clients = new Map<ServerResponse, { edit: boolean }>(), streams = createMcpStreams({ repo: o.repo, sessions });
   o.repo.subscribe((ev: ConfigEvent) => { for (const [c, v] of clients) { const x = eventFor(ev, v); if (x) c.write(`data: ${JSON.stringify(x)}\n\n`); } });
   const beat = setInterval(() => { for (const c of clients.keys()) c.write(': ping\n\n'); }, 25_000);
   beat.unref?.();
@@ -220,7 +222,12 @@ export function createApi(o: ApiOptions) {
       case 'POST /llm/v1/messages': await need('ai'); return llm(req, res, user, q, 'anthropic');
       case 'POST /llm/chat/completions': await need('ai'); return llm(req, res, user, q, 'openai');
       case 'POST /mcp': return mcp(req, res, user, await body());
-      case 'GET /mcp': return send(res, 405, { message: '本服务只支持 POST（JSON 响应模式）' }, { allow: 'POST, DELETE' });
+      case 'GET /mcp': {
+        await need('ai');
+        if (!sameOrigin(req)) throw new HttpError(403, `不允许来自 ${req.headers.origin} 的 MCP 请求`);
+        if (!String(req.headers.accept ?? '').includes('text/event-stream')) return send(res, 405, { message: '请求用 POST；GET 只用来打开事件流（Accept: text/event-stream）' }, { allow: 'POST, GET, DELETE' });
+        return streams.open(req, res, user);
+      }
       case 'DELETE /mcp': { const sid = req.headers['mcp-session-id']; if (typeof sid === 'string') sessions.end(sid); return send(res, 200, { ok: true }); }
     }
     // 打开分享链接：只要登录就能打开，数据照常按打开人的身份查
@@ -247,7 +254,7 @@ export function createApi(o: ApiOptions) {
       await need('ai');
       const name = decodeURIComponent(path.slice(7)), sid = String(req.headers['x-anbi-session'] ?? `api:${user.id}`);
       if (!Object.hasOwn(titles, name)) throw new HttpError(404, `没有命令 ${name}`);
-      if (name === 'ask' && asker) return send(res, 200, { result: await asker.ask(user, await body(), { req, page: pageOf(req, path) }) });
+      if (name === 'ask' && asker) return send(res, 200, { result: await asker.ask(user, await body(), { req, page: pageOf(req, path), signal: goneOf(res) }) });
       const result = await sessions.call(sid, user, name, await body(), String(req.headers['x-anbi-actor'] ?? 'ai'), { page: pageOf(req, path) });
       return send(res, 200, { result }, { 'x-anbi-session': sid });
     }
@@ -281,7 +288,9 @@ export function createApi(o: ApiOptions) {
     if (!sameOrigin(req)) throw new HttpError(403, `不允许来自 ${req.headers.origin} 的 MCP 请求`);
     const given = req.headers['mcp-session-id'], init = !Array.isArray(msg) && msg?.method === 'initialize';
     const sid = init ? randomUUID() : typeof given === 'string' && given ? given : `mcp:${user.id}`;
-    const page = pageOf(req, '/mcp'), ctx = { user, session: sid, sessions, titles, version, page, ...(asker && { ask: { tool: ASK_TOOL, run: (args: Record<string, unknown>) => asker.ask(user, args, { req, page }) } }) };
+    const asked = req.headers['mcp-protocol-version'];
+    if (!init && typeof asked === 'string' && !MCP_VERSIONS.includes(asked)) throw new HttpError(400, `不支持 MCP 协议版本 ${asked}，支持：${MCP_VERSIONS.join('、')}`);
+    const page = pageOf(req, '/mcp'), ctx = { user, session: sid, sessions, titles, version, page, signal: goneOf(res), ...(asker && { ask: { tool: ASK_TOOL, run: (args: Record<string, unknown>, signal: AbortSignal) => asker.ask(user, args, { req, page, signal }) } }) };
     const out = Array.isArray(msg) ? (await Promise.all(msg.map(x => handleMcp(x, ctx)))).filter(Boolean) : await handleMcp(msg, ctx);
     const headers = init ? { 'mcp-session-id': sid } : ({} as Record<string, string>);
     if (out == null || (Array.isArray(out) && !out.length)) { res.writeHead(202, headers); res.end(); return; }
@@ -305,5 +314,5 @@ export function createApi(o: ApiOptions) {
       send(res, status, { message: status >= 500 && !(e instanceof BIError || e instanceof HttpError) ? '服务出错了，请稍后重试' : err.message, ...(e instanceof ConflictError && { docs: err.docs }) });
     }
   }
-  return Object.assign(handle, { sessions, close() { clearInterval(beat); for (const c of clients.keys()) c.end(); clients.clear(); sessions.close(); asker?.close(); } });
+  return Object.assign(handle, { sessions, close() { clearInterval(beat); for (const c of clients.keys()) c.end(); clients.clear(); streams.close(); sessions.close(); asker?.close(); } });
 }

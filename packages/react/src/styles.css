@@ -5,5 +5,7 @@
 @import './styles/shell.css';
 @import './styles/canvas.css';
 @import './styles/widgets.css';
+@import './styles/text.css';
 @import './styles/pop.css';
 @import './styles/edit.css';
+@import './styles/print.css';
