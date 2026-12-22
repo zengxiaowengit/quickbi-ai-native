@@ -1,4 +1,5 @@
 // 修改类命令：改目录、看板、组件、数据集。改的都是草稿，发布后看的人才能看到；都能撤销，每一步都有历史版本。
+import { checkBoard, RULES, type Problem } from '../check';
 import { expandControl } from '../controls';
 import { docKey, DOC_NAMES, MENU_KEY, parseKey } from '../docs';
 import type { Engine } from '../engine';
@@ -429,6 +430,27 @@ export const editCommands: Record<string, CommandDef> = {
         d.widgets = [...d.widgets.filter(w => !ids.has(w.id)), ...done];
       });
       return { page: 1, ...layoutOf(e) };
+    }
+  },
+  fix_dashboard: {
+    kind: 'edit', title: '修复检查出的问题', desc: '把 check_dashboard 里带 fix 的问题一次改完，算一步，能一次撤销。rules、widgets 只改这些规则、这些组件的。返回改了什么、还剩什么。',
+    params: O({ rules: A(S('规则名', { enum: Object.keys(RULES) }), '只改这些规则的问题'), widgets: WIDS }),
+    say: a => (a.rules ?? []).map((r: string) => RULES[r]).join('、'),
+    async run(a: { rules?: string[]; widgets?: string[] }, e) {
+      // 改的是草稿，检查的也要是草稿
+      if (!e.draft) e.state.layout.edit = true;
+      const done: { rule: string; text: string; fix: string }[] = [], mine = (p: Problem) => (!a.rules?.length || a.rules.includes(p.rule)) && (!a.widgets?.length || (!!p.widget && a.widgets.includes(p.widget)));
+      await e.asOne(`修复检查出的问题${a.rules?.length ? `：${a.rules.map(r => RULES[r]).join('、')}` : ''}`, async () => {
+        // 改一处可能带出新的问题（去掉重复的图后右边空了），所以多查几轮；排版放在每轮最后，改完大小再排
+        for (let i = 0; i < 3; i++) {
+          const ps = (await checkBoard(e)).problems.filter(p => p.fix && mine(p) && !done.some(x => x.text === p.text)).sort((x, y) => Number(x.fix!.command === 'auto_layout') - Number(y.fix!.command === 'auto_layout'));
+          if (!ps.length) break;
+          for (const p of ps) try { await e.commands[p.fix!.command].run(p.fix!.args, e); done.push({ rule: p.rule, text: p.text, fix: p.fix!.label }); } catch { /* 前面的修改已经让它不再需要，或改不了，留到结果里 */ }
+          await e.ready();
+        }
+      });
+      const left = (await checkBoard(e)).problems;
+      return { page: 1, fixed: done, left: left.map(({ rule, level, text, how, widget }) => ({ rule, level, text, how, ...(widget && { widget }) })), ...(!done.length && { note: '没有能自动改的问题' }) };
     }
   },
   remove_widget: {

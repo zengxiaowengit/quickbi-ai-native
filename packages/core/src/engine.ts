@@ -499,18 +499,18 @@ export class Engine {
 
   // ———————————————————— 状态变更（只给命令用） ————————————————————
 
-  /** 打开看板，清掉联动、组件查看状态和弹窗，套用看板的默认条件。同一个数据集之间切换时保留时间和筛选。调用前要 await prepare */
+  /** 打开看板，清掉联动、组件查看状态和弹窗，套用看板的默认条件。同一个数据集之间切换时保留时间和筛选；从实时看板出来时不带走“今天”。调用前要 await prepare */
   open(id: string, tab?: string) {
     const s = this.state, prev = s.dash && this.conf.dashboards[s.dash]?.dataset, same = id === s.dash;
     s.dash = id;
-    const d = this.board(id), ds = this.dataset(d.dataset), all = this.allControls(), main = this.mainDate();
+    const d = this.board(id), ds = this.dataset(d.dataset), all = this.allControls(), main = this.mainDate(), daily = !!prev && !!this.conf.datasets[prev]?.realtime;
     Object.assign(s, { tab: tab ?? (same ? s.tab : '') , ranges: {}, link: null, widgets: {}, dialog: null, selected: [] });
     if (tab && !d.tabs?.some(t => t.id === tab)) fail(`看板「${d.title}」没有页签 ${tab}。可用：${(d.tabs ?? []).map(t => `${t.id}（${t.title}）`).join('、') || '（没有页签）'}`);
     s.tab = this.tab() ?? '';
     if (prev !== d.dataset || !s.range.from || main?.default?.preset) {
       s.filters = s.filters.filter(f => f.op !== 'tree' && Object.hasOwn(ds.dims, f.field));
       const r = s.range;
-      try { s.range = main?.default?.preset || !r.from || ds.realtime ? this.defaultRange(main) : r.preset ? this.presetRange(r.preset) : this.checkRange(r); }
+      try { s.range = main?.default?.preset || !r.from || ds.realtime || daily ? this.defaultRange(main) : r.preset ? this.presetRange(r.preset) : this.checkRange(r); }
       catch { s.range = this.defaultRange(main); }
     }
     // 上一个看板的控件条件：这个看板有同字段的控件就接上，没有就变成临时条件；再补上这个看板的默认条件
@@ -594,6 +594,16 @@ export class Engine {
     this.settle();
     this.queueSave(meta);
     return out;
+  }
+  /** 把 fn 里的几次修改合成一条撤销记录：一次撤销全部退回 */
+  async asOne<T>(text: string, fn: () => Promise<T>): Promise<T> {
+    const top = this.undoStack.at(-1);
+    try { return await fn(); }
+    finally {
+      const steps = this.undoStack.splice(top ? this.undoStack.lastIndexOf(top) + 1 : 0), docs: Patch['docs'] = {};
+      for (const s of steps) for (const [k, d] of Object.entries(s.docs)) docs[k] = { before: k in docs ? docs[k].before : d.before, after: d.after };
+      if (steps.length) this.pushUndo(this.undoStack, { text, docs });
+    }
   }
   /** 配置变化后，去掉已经不存在的选中组件、弹窗、页签 */
   private settle() {

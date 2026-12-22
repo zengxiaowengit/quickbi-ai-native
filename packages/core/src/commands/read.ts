@@ -171,7 +171,11 @@ export const readCommands: Record<string, CommandDef> = {
     kind: 'read', title: '检查看板',
     desc: '逐个运行当前看板的组件，返回问题清单：error 要修、warn 建议修、tip 供参考，每条有怎么改，能自动改的带 fix（用 fix_dashboard 一次改完）。搭完、大改后都要调用。',
     params: O(),
-    run: async (_a, e) => ({ dashboard: e.state.dash, range: e.state.range, filters: e.state.filters, ...(await checkBoard(e, round)) })
+    async run(_a, e) {
+      const r = await checkBoard(e, round), n = (l: string) => r.problems.filter(p => p.level === l).length, fix = r.problems.filter(p => p.fix).length;
+      const summary = r.problems.length ? `${n('error')} 个要修、${n('warn')} 个建议修、${n('tip')} 个供参考${fix ? `，其中 ${fix} 个能用 fix_dashboard 自动改` : ''}` : '没有发现问题';
+      return { dashboard: e.state.dash, summary, range: e.state.range, filters: e.state.filters, ...r };
+    }
   },
   list_versions: {
     kind: 'read', rare: true, board: false, title: '查看历史版本', desc: '历史版本（新的在前）：版本号、谁改的、人还是 AI、改了什么。默认当前看板。',

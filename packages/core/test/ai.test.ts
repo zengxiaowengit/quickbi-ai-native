@@ -21,21 +21,23 @@ const source: DataSource = {
   async dateRange() { return { from: '2025-01-01', to: '2026-03-31' }; },
   async values(ds, k) { return SETS[ds].dims[k]?.values ?? ['甲', '乙', '丙']; },
   async query(q) {
-    const vals = (k: string) => (k === 'month' ? ['2026-02', '2026-03'] : /day|week|hour|quarter|year/.test(k) ? ['2026-03-30', '2026-03-31'] : SETS[q.dataset].dims[k]?.values ?? ['甲', '乙', '丙']);
+    const vals = (k: string) => (k === 'month' ? ['2026-02', '2026-03'] : k === 'hour' ? ['2026-03-31 09:00', '2026-03-31 10:00'] : /day|week|quarter|year/.test(k) ? ['2026-03-30', '2026-03-31'] : SETS[q.dataset].dims[k]?.values ?? ['甲', '乙', '丙']);
     const rows = q.dims.reduce<Record<string, unknown>[]>((acc, k) => acc.flatMap(r => vals(k).map(v => ({ ...r, [k]: v }))), [{}]);
     return { rows: rows.map((r, i) => ({ ...r, ...Object.fromEntries(q.measures.map(m => [m, 100 + i])) })) };
   },
-  async detail() { return { rows: [{ day: '2026-03-31' }], total: 1 }; }
+  async detail(q) { return { rows: [Object.fromEntries([...q.dims.map(k => [k, '2026-03-31']), ...q.measures.map(m => [m, 1])])], total: 1 }; }
 };
 const boot = (ds: Dataset, widgets: WidgetDef[] = [], o: Partial<Dashboard> = {}) => createEngine({ store: createMemoryStore(conf(ds, { widgets, ...o }), { types: builtinWidgets }), source });
 
 describe('模板', () => {
-  for (const ds of Object.values(SETS)) test.each(Object.keys(TEMPLATES) as TemplateId[])(`${ds.title}用模板 %s：能通过校验，每行排满`, async id => {
+  for (const ds of Object.values(SETS)) test.each(Object.keys(TEMPLATES) as TemplateId[])(`${ds.title}用模板 %s：能通过校验，检查不出问题`, async id => {
     const t = fromTemplate(id, ds);
     expect(() => checkConfig(conf(ds, t), builtinWidgets)).not.toThrow();
     expect(t.widgets[0]).toMatchObject({ type: 'text', style: { look: 'banner' } });
     expect(t.widgets.some(w => w.type === 'kpi')).toBe(true);
     expect(t.refresh).toBe(ds.realtime ? 60 : undefined);
+    const e = await boot(ds, t.widgets, t);
+    expect((await e.run('check_dashboard')).problems).toEqual([]);
   });
   test('新建看板用模板时，自动刷新也带上；用不能相加的指标时不画构成图', async () => {
     const e = await boot(SETS.live);

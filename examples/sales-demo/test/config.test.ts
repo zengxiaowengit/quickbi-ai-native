@@ -150,7 +150,9 @@ describe('目录、看板、组件', () => {
     await e.run('create_dashboard', { title: '调试', widgets: [{ type: 'bar', title: '城市', w: 6, dims: ['city'], measures: ['amount'] }] });
     const r = await e.run('check_dashboard', {});
     expect(r.widgets[0]).toMatchObject({ ok: true, rows: 40 });
-    expect(r.problems.map((x: { text: string }) => x.text).join('\n')).toMatch(/top/);
+    expect(r.problems.map((x: { rule: string }) => x.rule)).toEqual(['crowded', 'gap']);
+    expect(r.problems[0]).toMatchObject({ how: expect.stringContaining('top'), fix: { command: 'update_widget' } });
+    expect(r.summary).toMatch(/1 个建议修.*2 个能用 fix_dashboard/);
   });
 });
 
