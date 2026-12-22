@@ -12,11 +12,13 @@ export interface BatchChange {
   filters: { mode: 'keep' | 'add' | 'replace'; list: Filter[] };
   range?: { preset: PresetKey } | null;
 }
+/** 这个组件要不要取数：网页和没有插入数值的文字不用 */
+export const usesData = (w: WidgetDef) => w.type !== 'web' && (w.type !== 'text' || /\{\{/.test(w.text ?? ''));
 export function batchItems(ws: WidgetDef[], c: BatchChange, types: Record<string, WidgetType>, main: string): { widget: string; patch: Record<string, unknown> }[] {
   return ws.flatMap(w => {
     const t = types[w.type]; if (!t) return [];
     let n = w;
-    if (c.swap && !(t.still && w.type !== 'text') && (w.dataset ?? main) === c.swap.from) n = { ...fitDataset(n, c.swap.map, types, c.swap.to), dataset: c.swap.to.id === main ? undefined : c.swap.to.id };
+    if (c.swap && usesData(w) && (w.dataset ?? main) === c.swap.from) n = { ...fitDataset(n, c.swap.map, types, c.swap.to), dataset: c.swap.to.id === main ? undefined : c.swap.to.id };
     const st = Object.fromEntries(Object.entries(c.style).filter(([k]) => k === 'look' || (t.styles as string[] | undefined)?.includes(k)));
     if (Object.keys(st).length) n = withStyle(n, st);
     if (!t.still) {

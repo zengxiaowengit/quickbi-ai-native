@@ -5,7 +5,7 @@ import { useEngine, useUI } from '../context';
 import { FieldMap, mapOf, startMap, type FieldMapping } from './FieldMap';
 import { Combo, Line, Modal, Notice, NumBox, Section, Seg, Select, useRun } from './kit';
 import { widgetFields } from './match';
-import { batchItems, type BatchChange } from './widget/batch';
+import { batchItems, usesData, type BatchChange } from './widget/batch';
 import { Filters, ready } from './widget/Filters';
 
 const KEEP = ['', '不改'] as const, YN = [KEEP, ['on', '开'], ['off', '关']] as const;
@@ -13,7 +13,7 @@ const SWITCHES = [['labels', '显示数值'], ['smooth', '线条平滑'], ['mark
 
 export function BatchEditor({ ids, onClose }: { ids: string[]; onClose(): void }) {
   const e = useEngine(), ui = useUI(), { run, busy, err } = useRun(), main = e.board().dataset, ws = e.board().widgets.filter(w => ids.includes(w.id));
-  const used = [...new Set(ws.filter(w => w.type !== 'web' && (w.type !== 'text' || /\{\{/.test(w.text ?? ''))).map(w => w.dataset ?? main))], [from, setFrom] = useState(used[0] ?? main), [to, setTo] = useState(''), [map, setMap] = useState<FieldMapping>({});
+  const used = [...new Set(ws.filter(usesData).map(w => w.dataset ?? main))], [from, setFrom] = useState(used[0] ?? main), [to, setTo] = useState(''), [map, setMap] = useState<FieldMapping>({});
   const [style, setStyle] = useState<BatchChange['style']>({}), [size, setSize] = useState<{ w?: number; h?: number }>({}), [mode, setMode] = useState<BatchChange['filters']['mode']>('keep'), [list, setList] = useState<Filter[]>([]), [range, setRange] = useState<BatchChange['range']>();
   const fds = e.dataset(from), after = to && used.length === 1 ? e.dataset(to) : fds, any = (k: string) => ws.some(w => (e.types[w.type]?.styles as string[] | undefined)?.includes(k)), draw = ws.filter(w => !e.types[w.type]?.still);
   const { items, bad } = useMemo(() => {
