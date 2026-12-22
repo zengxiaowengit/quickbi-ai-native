@@ -1,18 +1,14 @@
 // 登录和令牌：本地起一个假的 IAM（自己生成的 RSA 密钥），走完整的授权码流程，再逐个试各种伪造和重放。
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createHash, createHmac, createSign, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { bearerAuth, combineAuth, createLoginSessions, createOidc, jwksKeys, openSqlite, pemKey, tokenOf, type SqlDb } from '../src';
-import { cleanTemp, replica, tempDb } from './fixtures';
+import { b64, cleanTemp, later, replica, rsa, sign, tempDb } from './fixtures';
 
 const closers: (() => Promise<unknown>)[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const f of closers.splice(0).reverse()) await f(); });
 afterAll(cleanTemp);
-const b64 = (x: unknown) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url');
-const rsa = () => generateKeyPairSync('rsa', { modulusLength: 2048 });
-const sign = (claims: object, key: KeyObject, head: object = {}) => { const d = `${b64({ alg: 'RS256', typ: 'JWT', ...head })}.${b64(claims)}`; return `${d}.${createSign('RSA-SHA256').update(d).sign(key, 'base64url')}`; };
-const later = (s = 600) => Math.floor(Date.now() / 1000) + s;
 
 /** 假的 IAM。claims 改 id_token 的内容，mint 整个换掉签发方式 */
 async function iam() {

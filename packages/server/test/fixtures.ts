@@ -1,4 +1,5 @@
 // 服务端测试共用的东西：小配置、临时库文件、用 SQLite 顶替的 MySQL 连接池。
+import { createSign, generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -96,4 +97,10 @@ export async function replica(o: { db?: SqlDb; file?: string; repoOptions?: Repo
   const tool = async (user: string, name: string, args: object = {}, session?: string) => { const r = await call(user, 'POST', `/tools/${name}`, args, session ? { 'x-anbi-session': session } : {}); if (r.status !== 200) throw new BIError(r.body.message, r.status); return r.body.result; };
   return { repo, api, audit, metrics, data, base, call, tool, errors, close: async () => { await api.close(); server.closeAllConnections(); await new Promise(r => server.close(r)); await audit.close(); await repo.close(); } };
 }
+
+/** 自己签发令牌用的 */
+export const b64 = (x: unknown) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url');
+export const rsa = () => generateKeyPairSync('rsa', { modulusLength: 2048 });
+export const sign = (claims: object, key: KeyObject, head: object = {}) => { const d = `${b64({ alg: 'RS256', typ: 'JWT', ...head })}.${b64(claims)}`; return `${d}.${createSign('RSA-SHA256').update(d).sign(key, 'base64url')}`; };
+export const later = (s = 600) => Math.floor(Date.now() / 1000) + s;
 export const query = (dataset = 'a', o: object = {}) => ({ dataset, dims: ['area'], measures: ['fee'], filters: [], range: { from: '2026-01-01', to: '2026-01-31' }, ...o });

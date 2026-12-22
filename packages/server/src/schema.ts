@@ -33,4 +33,3 @@ export function schemaSql(dialect: SqlDb['dialect']): string {
   }).join('\n');
 }
 /** 全部表名，清理和检查用 */
-export const TABLE_NAMES = Object.keys(TABLES);

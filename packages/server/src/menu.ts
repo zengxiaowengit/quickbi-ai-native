@@ -150,12 +150,12 @@ export function memoryMenu(grants: Record<string, string[] | '*'>, fallback: str
  * - 菜单编码（待确认）：看板 id 前加 anbi:，免得和别的系统重复
  * - 签名（待确认）：沿用 字典平台 的应用签名，X-App-Code、X-Timestamp（毫秒）、X-Signature = HMAC-SHA256(密钥, 应用\n时间\n方法\n带参数的路径\n请求体) 的十六进制
  */
-export function httpMenu(o: { url: string; appCode: string; secret: string; prefix?: string; timeout?: number; fetch?: typeof fetch }): MenuSource {
-  const base = o.url.replace(/\/+$/, ''), prefix = o.prefix ?? 'anbi:', get = o.fetch ?? fetch;
+export function httpMenu(o: { url: string; appCode: string; secret: string; fetch?: typeof fetch }): MenuSource {
+  const base = o.url.replace(/\/+$/, ''), prefix = 'anbi:', get = o.fetch ?? fetch;
   async function call<T>(method: 'GET' | 'POST', path: string, data?: object): Promise<T> {
     const body = data ? JSON.stringify(data) : '', time = String(Date.now()), url = new URL(base + path);
     const sign = createHmac('sha256', o.secret).update([o.appCode, time, method, url.pathname + url.search, body].join('\n')).digest('hex');
-    const res = await get(url, { method, redirect: 'error', signal: AbortSignal.timeout(o.timeout ?? 5000), headers: { accept: 'application/json', 'x-app-code': o.appCode, 'x-timestamp': time, 'x-signature': sign, ...(data && { 'content-type': 'application/json' }) }, ...(data && { body }) });
+    const res = await get(url, { method, redirect: 'error', signal: AbortSignal.timeout(5000), headers: { accept: 'application/json', 'x-app-code': o.appCode, 'x-timestamp': time, 'x-signature': sign, ...(data && { 'content-type': 'application/json' }) }, ...(data && { body }) });
     if (!res.ok) throw new Error(`菜单服务返回 ${res.status}`);
     return (await res.json()) as T;
   }

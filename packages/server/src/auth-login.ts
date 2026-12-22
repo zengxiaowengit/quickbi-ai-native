@@ -11,12 +11,12 @@ import { isDown, type SqlDb } from './db';
 import { every, sha256 } from './util';
 
 export interface CookieOptions { /** 只在 https 下发送 */ secure: boolean; /** 页面所在的路径 */ path: string }
-export const cookieOf = (req: IncomingMessage, name: string): string | undefined => {
+const cookieOf = (req: IncomingMessage, name: string): string | undefined => {
   for (const x of (req.headers.cookie ?? '').split(';')) { const i = x.indexOf('='); if (i > 0 && x.slice(0, i).trim() === name) return x.slice(i + 1).trim(); }
   return undefined;
 };
 /** maxAge 为 0 时让浏览器删掉 */
-export const setCookie = (name: string, value: string, maxAge: number, c: CookieOptions) => `${name}=${value}; Path=${c.path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${c.secure ? '; Secure' : ''}`;
+const setCookie = (name: string, value: string, maxAge: number, c: CookieOptions) => `${name}=${value}; Path=${c.path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${c.secure ? '; Secure' : ''}`;
 
 export interface LoginSessionOptions {
   db: SqlDb;
@@ -25,7 +25,7 @@ export interface LoginSessionOptions {
   ttl?: number;
   onError?(e: unknown): void;
 }
-export const SESSION_COOKIE = 'anbi_sid';
+const SESSION_COOKIE = 'anbi_sid';
 /** 多久回库里确认一次会话还在（别的副本上退出登录后，最多这么久失效） */
 const RECHECK = 60_000;
 
@@ -215,4 +215,3 @@ export function createOidc(o: OidcOptions) {
     }
   };
 }
-export type Oidc = ReturnType<typeof createOidc>;

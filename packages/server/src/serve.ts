@@ -81,10 +81,10 @@ export async function serve(o: ServeOptions) {
     closing = true;
     const done = new Promise<void>(r => server.close(() => r()));
     o.api.disconnect();
-    server.closeIdleConnections();
-    const late = setTimeout(() => { log('还有请求没做完，不等了'); server.closeAllConnections(); }, o.grace ?? 30_000);
+    // 在途请求做完后，它的连接还会空着等下一个请求：不断清掉，不然要等到空闲超时才退得出去
+    const sweep = setInterval(() => server.closeIdleConnections(), 100), late = setTimeout(() => { log('还有请求没做完，不等了'); server.closeAllConnections(); }, o.grace ?? 30_000);
     await done;
-    clearTimeout(late);
+    clearTimeout(late); clearInterval(sweep);
   })());
   return { port: (server.address() as AddressInfo).port, stop };
 }

@@ -40,7 +40,7 @@ export function trustedOrigin(req: IncomingMessage, allowed: (string | undefined
 // 公司其他系统（中台拉血缘、采集访问记录和指标）用的固定令牌，只能读指定的几个接口，不代表任何人。
 
 /** 能开放给系统读的接口。别的接口都要登录人的身份 */
-export const SERVICE_PATHS = ['/lineage', '/access-log', '/metrics'];
+const SERVICE_PATHS = ['/lineage', '/access-log', '/metrics'];
 export interface ServiceToken { name: string; /** 令牌的 SHA-256，不留明文 */ hash: string; paths: string[] }
 
 /**

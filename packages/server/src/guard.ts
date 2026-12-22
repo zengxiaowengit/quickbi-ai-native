@@ -8,8 +8,8 @@ import { callInfo, withCall } from './util';
 import { rangeKey, type Rights } from './view';
 
 /** 一次取的明细超过这么多行，就算导出 */
-export const BROWSE_ROWS = 200;
-export const EXPORT_LIMIT = 50_000;
+const BROWSE_ROWS = 200;
+const EXPORT_LIMIT = 50_000;
 
 /** 没有真的查库的取数：用了缓存，或者被拦下来了 */
 export interface AccessNote { user: User; purpose: 'query' | 'detail'; board?: string; widget?: string; dataset?: string; account: 'self' | 'platform'; rows: number; ms: number; error?: string }
@@ -96,4 +96,3 @@ export function createGuard(o: GuardOptions) {
   }
   return { source, exportLimit: max };
 }
-export type Guard = ReturnType<typeof createGuard>;

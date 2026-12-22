@@ -50,16 +50,12 @@ export type Metrics = ReturnType<typeof createMetrics>;
 
 // ———————————————— 健康检查 ————————————————
 // /health 只说明进程活着；/ready 逐项检查依赖，决定要不要给这个副本分流量。
-// 已经在正常服务的副本，某个依赖断了仍然能看配置和缓存里的数据：只算降级，不摘流量 —— 否则一个依赖断了，全部副本一起下线，什么都看不了。
+// 启动后还没连通过的依赖算不可用。连通过以后再断，仍然能看配置和缓存里的数据：只算降级，不摘流量 —— 否则一个依赖断了，全部副本一起下线，什么都看不了。
 
 export interface Check {
   id: string;
   /** 显示的名称，如“配置库” */
   title: string;
-  /**
-   * 不通时怎么算。start（默认）：启动后还没连通过算不可用，连通过以后再断算降级；always：任何时候不通都算不可用；optional：只算降级
-   */
-  need?: 'start' | 'always' | 'optional';
   /** 不通时还剩什么能用，给值班的人看 */
   effect?: string;
   run(): Promise<unknown>;
@@ -72,8 +68,6 @@ export interface HealthOptions {
   timeout?: number;
   /** 结果留多久，默认 5 秒：探针很频繁时不会一直去连 */
   ttl?: number;
-  /** 任何一项不通都算不可用 */
-  strict?: boolean;
   /** 具体原因只写日志，不出现在接口里（里面有内部地址） */
   onError?(e: unknown): void;
 }
@@ -82,7 +76,7 @@ export function createHealth(o: HealthOptions) {
   const seen = new Set<string>(), bad = new Set<string>();
   let last: { at: number; v: Promise<ReadyReport> } | null = null, stopping = false;
   async function one(c: Check): Promise<CheckResult> {
-    const at = Date.now(), need = o.strict ? 'always' : c.need ?? 'start';
+    const at = Date.now();
     try {
       await within(Promise.resolve().then(c.run), o.timeout ?? 3000, 'timeout');
       seen.add(c.id); bad.delete(c.id);
@@ -90,7 +84,7 @@ export function createHealth(o: HealthOptions) {
     } catch (e) {
       // 一直不通时只在第一次写日志
       if (!bad.has(c.id)) { bad.add(c.id); o.onError?.(new Error(`${c.title}检查没有通过：${(e as Error)?.message}`, { cause: e })); }
-      const down = need === 'always' || (need === 'start' && !seen.has(c.id));
+      const down = !seen.has(c.id);
       return { id: c.id, title: c.title, ok: false, ms: Date.now() - at, status: down ? 'down' : 'degraded', message: (e as Error)?.message === 'timeout' ? '没有响应' : '连不上', ...(c.effect && { effect: down ? '启动以来还没有连通过，先不接请求' : c.effect }) };
     }
   }

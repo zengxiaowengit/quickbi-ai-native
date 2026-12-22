@@ -133,7 +133,7 @@ export interface BearerOptions {
   nameFields?: string[];
   onError?(e: unknown): void;
 }
-export const bearerOf = (req: IncomingMessage) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+const bearerOf = (req: IncomingMessage) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
 
 /** 返回认证函数。没带令牌返回 null；带了但不对直接拒绝，不会退回去认 Cookie */
 export function bearerAuth(o: BearerOptions) {
