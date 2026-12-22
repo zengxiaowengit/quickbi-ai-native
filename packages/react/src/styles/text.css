@@ -53,8 +53,6 @@
 .anbi .tx-note .tx-i path{stroke:var(--tx-dot);stroke-width:1.8;stroke-linecap:round}
 .anbi .tx-note .rich{flex:1}
 .anbi .tx-plain{padding:4px 2px}
-/* 这几种外观不要卡片的底色、边框和内边距（标题由 Card.tsx 去掉） */
-.anbi .card.bare{padding:0;background:none;border-color:transparent}
 
 /* 网页组件 */
 .anbi .web{height:100%;min-height:200px;display:flex;flex-direction:column;position:relative}

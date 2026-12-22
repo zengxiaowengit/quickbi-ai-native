@@ -14,7 +14,8 @@ import { limitOf } from './files';
 import { breathe, type Job } from './job';
 import { bands, paginate, splitCols, type Block, type Item, type Piece } from './paginate';
 import { notesOf } from './sheets';
-import { chartHeight, isBare, isChart, isTable, StaticBody, StaticContext, type TablePart } from './Static';
+import { chartHeight, isChart, isTable, StaticBody, StaticContext, type TablePart } from './Static';
+import { isBare } from '../widgets/text';
 import { tableOf, type Table } from './table';
 
 /** 一张表最多打印多少行：明细一百行已经是三四页，再多没人在纸上看，完整数据用 Excel */

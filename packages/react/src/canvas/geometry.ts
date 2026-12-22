@@ -21,9 +21,9 @@ export function narrowSpans(ws: { id: string; w: number }[]): Map<string, 1 | 2>
   }
   return out;
 }
-/** 单列、两列时的高度：图表不要太高也不要太扁，表格在框里滚动，指标卡和文字按内容（null） */
+/** 单列、两列时的高度：图表不要太高也不要太扁，表格在框里滚动；指标卡、文字、手机上的排行按内容（null） */
 export function flowHeight(kind: string | undefined, type: string, h: number, mode: 'phone' | 'narrow'): number | null {
-  if (type === 'text' || kind === 'tiles' || !kind) return null;
+  if (type === 'text' || kind === 'tiles' || !kind || (kind === 'list' && mode === 'phone')) return null;
   return kind === 'table' || kind === 'list' ? Math.min(h, 460) : clamp(h, 240, mode === 'phone' ? 340 : 420);
 }
 

@@ -22,8 +22,6 @@ export function StaticContext({ e, colors, children }: { e: Engine; colors: Colo
   return <EngineContext.Provider value={e}><UIContext.Provider value={ui}>{children}</UIContext.Provider></EngineContext.Provider>;
 }
 
-/** 通栏标题、提示条、不要底色的文字：没有卡片的边框和标题 */
-export const isBare = (w: WidgetDef) => w.type === 'text' && !!w.style?.look && w.style.look !== 'card';
 const kindOf = (w: WidgetDef) => renderers[w.type]?.kind;
 export const isTable = (g: Got) => !g.error && kindOf(g.x) === 'table' && g.d.rows.length > 0;
 /** 大小可以随意调的图表 */

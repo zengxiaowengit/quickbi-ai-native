@@ -127,6 +127,8 @@ describe('排布', () => {
   });
   test('指标卡：放不下一行时各行尽量一样多', () => {
     expect([kpiCols(6, 1200, 150), kpiCols(6, 700, 150), kpiCols(5, 700, 150), kpiCols(4, 340, 140), kpiCols(1, 1200, 150)]).toEqual([6, 3, 3, 2, 1]);
+    // 矮卡片排得更密：同样的宽度多放一列，不用折成两行
+    expect([kpiCols(6, 818, 128), kpiCols(6, 818, 100, 20)]).toEqual([3, 6]);
   });
   test('交叉表收起一级时，它下面的各级都不显示；单独展开的优先于全部', () => {
     const p = (...xs: string[]) => xs.join('\u0001'), rows: Row[] = [{ _sub: 1, _path: 'a' }, { _sub: 2, _path: p('a', 'x') }, { _path: p('a', 'x', '1') }, { _sub: 1, _path: 'ab' }, { _path: p('ab', 'y') }];

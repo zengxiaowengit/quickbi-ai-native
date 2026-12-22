@@ -354,18 +354,30 @@ export const lonely = (vals: (number | null)[], color: string) => vals.map((v, i
 export interface Rect { x: number; y: number; width: number; height: number }
 const overlap = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 /**
- * 散点的名称：默认在点的上方；超出绘图区或压住固定的文字（四角的象限名称）时，依次换到下方、右侧、左侧。
- * 都会压住时选绘图区里压得最少的位置，都超出绘图区才留在上方。名称之间的重叠仍由 hideOverlap 处理。
+ * 散点的名称：默认在点的上方；超出绘图区，或压住固定的文字（四角的象限名称）、别的点、前面已经放好的名称时，依次换到下方、右侧、左侧。
+ * 都会压住时选绘图区里压得最少的位置，都超出绘图区才留在上方。最后还叠在一起的名称由 hideOverlap 隐藏。
  * 位置从点的位置算，不用名称当前的位置：重新布局时名称可能还带着上一次的偏移。
+ * dots 是每个点的数值和大小：知道两个点画在哪以后，其余的点在哪都能算出来。
  */
-export function placeLabel(plot: Rect, blocked: Rect[]) {
-  return (p: { rect: Rect; labelRect: Rect }) => {
-    const r = p.rect, { width: w, height: h } = p.labelRect, cy = r.y + r.height / 2;
-    const top = { x: r.x + r.width / 2 - w / 2, y: r.y - 5 - h };
+export function placeLabel(plot: Rect, blocked: Rect[], dots: { x: number; y: number; size: number }[] = []) {
+  const at = new Map<number, Rect>(), put = new Map<number, Rect>();
+  const scale = (k: 'x' | 'y') => {
+    const mid = (r: Rect) => (k === 'x' ? r.x + r.width / 2 : r.y + r.height / 2), [i, a] = [...at][0] ?? [], other = [...at].find(([j]) => dots[j][k] !== dots[i!][k]);
+    if (!a || !other) return null;
+    const per = (mid(other[1]) - mid(a)) / (dots[other[0]][k] - dots[i!][k]);
+    return (v: number) => mid(a) + (v - dots[i!][k]) * per;
+  };
+  return (p: { rect: Rect; labelRect: Rect; dataIndex?: number }) => {
+    const i = dots[p.dataIndex!] ? p.dataIndex! : -1, r = p.rect, { width: w, height: h } = p.labelRect, cy = r.y + r.height / 2;
+    if (i === 0) { at.clear(); put.clear(); }
+    if (i >= 0) at.set(i, r);
+    const sx = scale('x'), sy = scale('y'), around = sx && sy ? dots.map(o => ({ x: sx(o.x) - o.size / 2, y: sy(o.y) - o.size / 2, width: o.size, height: o.size })) : [...at.values()];
+    const avoid = [...blocked, ...put.values(), ...around], top = { x: r.x + r.width / 2 - w / 2, y: r.y - 5 - h };
     const inside = [top, { x: top.x, y: r.y + r.height + 5 }, { x: r.x + r.width + 5, y: cy - h / 2 }, { x: r.x - 5 - w, y: cy - h / 2 }]
       .filter(s => s.x >= plot.x && s.y >= plot.y && s.x + w <= plot.x + plot.width && s.y + h <= plot.y + plot.height)
-      .map(s => ({ ...s, cost: blocked.reduce((a, b) => a + overlap({ ...s, width: w, height: h }, b), 0) }));
+      .map(s => ({ ...s, cost: avoid.reduce((a, b) => a + overlap({ ...s, width: w, height: h }, b), 0) }));
     const s = inside.find(s => !s.cost) ?? inside.sort((a, b) => a.cost - b.cost)[0] ?? top;
+    if (i >= 0) put.set(i, { x: s.x, y: s.y, width: w, height: h });
     return { hideOverlap: true, dx: s.x - top.x, dy: s.y - top.y };
   };
 }

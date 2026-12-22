@@ -10,6 +10,7 @@ import { hasData, num, periods, type Engine, type WidgetData, type WidgetDef } f
 import { charts, clip, textWidth, type Box, type ChartSpec } from '../src/widgets/charts';
 import { chartOption, renderers } from '../src/widgets/registry';
 import { UIContext, type UI } from '../src/context';
+import { placeLabel } from '../src/widgets/base';
 import { bootScenario, LIGHT, SCENARIOS, WIDGETS } from './scenarios';
 
 echarts.use([SVGRenderer]);
@@ -303,6 +304,17 @@ describe('散点图', () => {
     expect(at(g.left + 30, g.top - 5).dy).toBe(11 + 5 + 5 + 14);
     // 面积很小，哪都放不下：留在上方
     expect((fit(s, 120, 90).series[0].labelLayout as (p: any) => any)({ rect: { x: 60, y: 40, width: 11, height: 11 }, labelRect: { x: 0, y: 0, width: 30, height: 14 } })).toMatchObject({ dx: 0, dy: 0 });
+  });
+  test('点挤在一起时，名称避开别的点和前面放好的名称', () => {
+    // 第二个点正上方紧挨着第三个点
+    const dots = [{ x: 10, y: 10, size: 10 }, { x: 0, y: 0, size: 10 }, { x: 0, y: 2, size: 10 }, { x: 0, y: -2, size: 10 }], px = (d: { x: number; y: number }) => ({ x: 95 + d.x * 10, y: 195 - d.y * 10, width: 10, height: 10 });
+    const lay = placeLabel({ x: 0, y: 0, width: 400, height: 300 }, [], dots), at = (i: number) => lay({ dataIndex: i, rect: px(dots[i]), labelRect: { x: 0, y: 0, width: 30, height: 14 } });
+    const round = () => dots.map((_, i) => { const r = at(i); return [r.dx, r.dy]; }), side = [5 + 5 + 15, 5 + 5 + 7];
+    // 第二个点：上面、下面都有点，换到右侧；第一、第三个点上面空着，不动
+    const first = round();
+    expect(first.slice(0, 3)).toEqual([[0, 0], side, [0, 0]]);
+    // 重新布局结果不变
+    expect(round()).toEqual(first);
   });
   test('点多时默认不显示名称，明确打开时显示', async () => {
     expect((await spec('many', 'scatter')).option.series[0].label.show).toBe(false);

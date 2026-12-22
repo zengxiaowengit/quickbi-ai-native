@@ -19,6 +19,8 @@ describe('位置计算', () => {
     expect(flowHeight('chart', 'bar', 120, 'phone')).toBe(240);
     expect(flowHeight('chart', 'bar', 900, 'phone')).toBe(340);
     expect(flowHeight('table', 'detail', 900, 'phone')).toBe(460);
+    // 排行在手机上按条目数定高，不留空白
+    expect([flowHeight('list', 'rank', 400, 'phone'), flowHeight('list', 'rank', 400, 'narrow')]).toEqual([null, 400]);
   });
   test('12 栅格铺满画布宽度，空隙在格子里', () => {
     const cw = colWidth(1188);

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { clone, defaultHeight, PRESETS, widgetPatch, type Dataset, type WidgetDef } from '@anbi/core';
 import { TypeIcon } from '../canvas/TypeIcon';
-import { isBare, WidgetBody } from '../Card';
+import { cardClass, WidgetBody } from '../Card';
+import { isBare } from '../widgets/text';
 import { useEngine, useUI } from '../context';
 import { DatasetPanel } from './DatasetPanel';
 import { fieldName } from './fields';
@@ -100,7 +101,7 @@ export function WidgetEditor({ id, onClose }: { id?: string; onClose(): void }) 
           </>}
         </div>
         <div className="we-r" role="region" aria-label="预览">
-          <div className={`card${isBare(full) ? ` bare look-${full.style!.look}` : ''}`} style={{ '--w': 12 } as CSSProperties}>
+          <div className={cardClass(full)} style={{ '--w': 12 } as CSSProperties}>
             {!isBare(full) && <div className="ch"><h3>{title || '（没有标题）'}</h3></div>}
             {/* 换了类型就重新开始：旧类型的数据不能拿给新图画 */}
             {still && !draft.text && !draft.url ? <div className="none">在左边写好内容，这里马上能看到</div> : preview ? <WidgetBody key={preview.type} w={preview} /> : <div className="none">{checked.err || '…'}</div>}

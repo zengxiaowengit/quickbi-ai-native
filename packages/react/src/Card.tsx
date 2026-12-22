@@ -10,11 +10,12 @@ import type { Cell } from './widgets/types';
 import { Popover } from './Popover';
 import { Apply, denied, scopeBrief, useScope } from './scope';
 import { renderers } from './widgets/registry';
+import { isBare } from './widgets/text';
 
 export { useWidgetData } from './data';
 
-/** 不是白卡片的外观（通栏标题、提示条、无底色）：不显示卡片的标题和内边距 */
-export const isBare = (w: WidgetDef) => !!w.style?.look && w.style.look !== 'card';
+/** 卡片的样式类：文字的几种外观不要卡片；其他组件选“无底色”只去掉底色 */
+export const cardClass = (w: WidgetDef) => `card${isBare(w) ? ' bare' : w.style?.look === 'plain' ? ' plain' : ''}`;
 
 function Seg({ items, cur, onPick }: { items: [string | number, string][]; cur: string | number; onPick(v: string | number): void }) {
   return <div className="seg" role="group">{items.map(([v, t]) => <button key={v} aria-pressed={String(v) === String(cur)} onClick={() => onPick(v)}>{t}</button>)}</div>;
@@ -167,7 +168,7 @@ export function WidgetBody({ w, inDialog }: { w: WidgetDef; inDialog?: boolean }
 export function WidgetCard({ w }: { w: WidgetDef }) {
   const e = useEngine(), ref = useRef<HTMLElement>(null), near = useNear(ref), data = useWidgetData(e, w, near === 'yes'), src = e.state.link?.widget === w.id;
   return (
-    <section ref={ref} className={`card${src ? ' src' : ''}${isBare(w) ? ` bare look-${w.style!.look}` : ''}`} id={`anbi-w-${w.id}`} aria-label={w.title}>
+    <section ref={ref} className={cardClass(w) + (src ? ' src' : '')} id={`anbi-w-${w.id}`} aria-label={w.title}>
       <CardHeader w={w} data={data} />
       <Body w={w} data={data} away={near === 'left'} />
     </section>

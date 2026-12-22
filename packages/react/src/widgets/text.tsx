@@ -2,7 +2,11 @@
 import { MarkdownOptions, Blocks } from '../text/Markdown';
 import { parse, type Block } from '../text/parse';
 import { useMemo } from 'react';
+import type { WidgetDef } from '@anbi/core';
 import type { RenderProps } from './types';
+
+/** 通栏标题、提示条、不要底色的文字：没有卡片的边框、内边距和标题。图表选“无底色”只去掉底色，标题和操作还在 */
+export const isBare = (w: WidgetDef) => w.type === 'text' && !!w.style?.look && w.style.look !== 'card';
 
 /** 通栏标题：第一个一级标题是大标题，后面的文字是副标题 */
 export function TextBody({ look, blocks }: { look?: string; blocks: Block[] }) {

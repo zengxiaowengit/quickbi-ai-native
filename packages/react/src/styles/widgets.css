@@ -20,9 +20,9 @@
 .anbi .noted>div{flex:1;min-height:0}
 
 /* 指标卡。列数、数字大小由 kpi.tsx 按宽高算好 */
-.anbi .kpis{height:100%;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:16px 32px}
+.anbi .kpis{height:100%;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-auto-rows:minmax(min-content,1fr);gap:16px var(--gap)}
 .anbi .kpis>div{position:relative;display:flex;flex-direction:column}
-.anbi .kpis>div:not(.first)::before{content:"";position:absolute;left:-16px;top:4px;bottom:4px;width:1px;background:var(--line2)}
+.anbi .kpis>div:not(.first)::before{content:"";position:absolute;left:calc(var(--gap)/-2);top:4px;bottom:4px;width:1px;background:var(--line2)}
 .anbi .kpis p{margin:0;flex:none;color:var(--ink2);font-size:13px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .anbi .kpis b{display:block;flex:none;font-size:var(--big);line-height:1.35;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .anbi .kpis b small{margin-left:2px;font-size:max(12px,calc(var(--big)*.54));font-weight:500}
@@ -34,10 +34,9 @@
 .anbi .kpis dl>div{display:flex;gap:6px;white-space:nowrap}
 .anbi .kpis dd{margin:0;color:var(--ink);font-variant-numeric:tabular-nums}
 .anbi .kpis .why{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:normal}
-.anbi .kpis.tight{gap:8px 32px}
+.anbi .kpis.tight{row-gap:8px;overflow:hidden auto}
 .anbi .kpis.tight dl,.anbi .kpis.tight p{line-height:17px;font-size:12px}
-.anbi .kpis.small{gap:12px 24px}
-.anbi .kpis.small>div:not(.first)::before{left:-12px}
+.anbi .kpis.small{row-gap:12px}
 .anbi .spark{position:relative;display:block;flex:1 1 30px;min-height:20px;max-height:56px;margin:6px 4px 0 0}
 .anbi .spark svg{width:100%;height:100%;overflow:visible}
 .anbi .spark path{fill:none;stroke:var(--t1);stroke-width:1.5;stroke-linejoin:round;vector-effect:non-scaling-stroke}
@@ -77,7 +76,7 @@
 .anbi .gsum{flex:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin-bottom:6px}
 .anbi .gsum b{font-size:24px;font-weight:600}
 .anbi .gsum span{font-size:12px;color:var(--ink2)}
-.anbi .ranks>.sub{flex:none;margin:6px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .ranks>.sub{flex:none;margin:6px 0 0}
 .anbi .off{opacity:.35}
 
 /* 普通表格（弹窗里的数据、版本等） */

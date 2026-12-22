@@ -276,7 +276,7 @@ export function scatter(x: ChartInput): ChartSpec {
       ] : [];
       return {
         ...(note && { title: { textStyle: { width: Math.max(60, plot.width) } } }), ...(quad && { graphic: [0, 1, 2, 3].map(i => ({ id: `q${i}`, invisible: !named })) }),
-        series: [{ labelLayout: placeLabel(plot, corners) }]
+        series: [{ labelLayout: placeLabel(plot, corners, order.map(i => ({ x: rows[i][mx], y: rows[i][my], size: size(i) }))) }]
       };
     },
     option: {

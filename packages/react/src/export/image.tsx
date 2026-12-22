@@ -10,7 +10,8 @@ import { asOf, fileName, load, stamp, titleOf, watermarkText, widgetConditions, 
 import { breathe, type Job } from './job';
 import { Watermark } from './pages';
 import { notesOf } from './sheets';
-import { chartHeight, isBare, isTable, StaticBody, StaticContext } from './Static';
+import { chartHeight, isTable, StaticBody, StaticContext } from './Static';
+import { isBare } from '../widgets/text';
 import { tableOf } from './table';
 
 /** 表格最多画多少行：再长就看不清了，完整数据用 Excel */

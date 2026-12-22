@@ -17,7 +17,7 @@ const DIRS: Dir[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 function useWidth(ref: RefObject<HTMLElement | null>) {
   const [w, setW] = useState(0);
   useLayoutEffect(() => {
-    const el = ref.current!, read = () => setW(el.clientWidth), ro = new ResizeObserver(read);
+    const el = ref.current!, read = () => { if (el.clientWidth) setW(el.clientWidth); }, ro = new ResizeObserver(read);
     read();
     ro.observe(el);
     return () => ro.disconnect();
