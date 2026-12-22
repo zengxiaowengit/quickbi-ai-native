@@ -304,11 +304,11 @@ export const builtinWidgets: Record<string, WidgetType> = {
   },
 
   trend: {
-    label: '趋势图', group: '趋势', place: 'wide', measures: [1, 5], grain: true, split: true, hint: '折线，粒度按时间范围自动选。一个指标时叠加去年同期（lastYear 可关）；可以放多个同单位指标，或用 series 拆成多条线；calc 用 cum 累计、ytd 年累计、mtd 月累计、roll 近 N 期',
+    label: '趋势图', group: '趋势', place: 'wide', measures: [1, 5], grain: true, split: true, hint: '折线，横轴就是时间，不写 dims；粒度按时间范围自动选，要固定写 grain。一个指标时叠加去年同期（lastYear 可关）；可以放多个同单位指标，或用 series 拆成多条线；calc 用 cum 累计、ytd 年累计、mtd 月累计、roll 近 N 期',
     styles: ['labels', 'legend', 'smooth', 'ref', 'colors', 'axis', 'zoom', 'marks'], calc: ['cum', 'ytd', 'mtd', 'roll'], check: sameUnit, size: chart, data: overTime
   },
   area: {
-    label: '面积图', group: '趋势', place: 'wide', measures: [1, 1], grain: true, split: true, hint: '强调总量随时间的变化。带 series 时堆积显示构成，percent=true 按 100% 显示占比', styles: ['legend', 'smooth', 'colors', 'ref', 'axis', 'zoom'], size: chart,
+    label: '面积图', group: '趋势', place: 'wide', measures: [1, 1], grain: true, split: true, hint: '强调总量随时间的变化，横轴就是时间，不写 dims。带 series 时堆积显示构成，percent=true 按 100% 显示占比', styles: ['legend', 'smooth', 'colors', 'ref', 'axis', 'zoom'], size: chart,
     check(w, { ds, at }) { if (w.series && !additive(ds.measures[w.measures![0]])) fail(`${at}的指标不能相加，不能堆积；请用趋势图（trend）`); if (w.percent && !w.series) fail(`${at}的 percent 要和 series 一起用`); },
     data: overTime
   },

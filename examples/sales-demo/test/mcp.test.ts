@@ -57,6 +57,7 @@ test('建看板后返回草稿链接和状态；发布后换成正式链接', as
 test('报错说明下一步：缺参数列出参数，写错组件指向 describe_widget', async () => {
   expect((await tool('update_widget', { widget: 'kpi' })).text).toMatch(/缺少参数 patch。update_widget 的参数：widget\*/);
   expect((await tool('add_widget', { widget: { type: 'combo', title: 'x', w: 6, dims: ['area'], measures: ['amount'] } })).text).toMatch(/describe_widget \{ types: \["combo"\] \}/);
+  expect((await tool('add_widget', { widget: { type: 'trend', title: 'x', w: 6, dims: ['month'], measures: ['amount'] } })).text).toMatch(/不用写 dims，横轴就是时间；要按月看写 grain: month/);
 });
 
 test('结果省 token：行写成表格，字段名只出现一次；太长时截断并说明怎么取剩下的', async () => {

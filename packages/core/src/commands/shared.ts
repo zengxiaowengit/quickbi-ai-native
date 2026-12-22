@@ -113,7 +113,7 @@ export const WIDGET: Schema = {
     type: 'object',
     description: '组件定义。type 有 kpi 指标卡、gauge 仪表盘、trend 趋势、area 面积、bar 柱图、combo 组合图、stack 堆积、pie 环图、treemap 矩形树图、rank 排行榜、funnel 漏斗、waterfall 瀑布、scatter 散点、radar 雷达、sankey 桑基、heat 热力、goal 目标完成率、cross 交叉表、detail 明细表、text 文字、web 网页。这里只列常用属性，其他（series、drill、top、calc、filters、style 等）和例子先用 describe_widget 查',
     properties: {
-      type: { type: 'string' }, title: { type: 'string', description: '1–40 字' }, dims: { type: 'array', items: { type: 'string' }, description: '维度字段；时间写 day、week、month、quarter、year' }, measures: { type: 'array', items: { type: 'string' }, description: '指标字段' },
+      type: { type: 'string' }, title: { type: 'string', description: '1–40 字' }, dims: { type: 'array', items: { type: 'string' }, description: '维度字段；时间写 day、week、month、quarter、year。trend、area 不写，横轴就是时间' }, measures: { type: 'array', items: { type: 'string' }, description: '指标字段' },
       w: { type: 'number', description: '宽度，12 栅格，同一行合计 12' }, tab: { type: 'string', description: '页签 id' }
     },
     required: ['type', 'title']

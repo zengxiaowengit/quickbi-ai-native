@@ -170,7 +170,7 @@ export async function checkBoard(e: Engine, brief: (r: Record<string, unknown>) 
       const solid = areaWidgets(d, t).filter(w => w.type !== 'text' && w.style?.look !== 'plain').map(w => ({ w, r: m.get(w.id)! }));
       for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) {
         const a = solid[i].r, b = solid[j].r, over = overlaps(a, b) ? (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * (Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)) : 0;
-        if (over > 0.3 * Math.min(a.w * a.h, b.w * b.h)) add('warn', 'overlap', `盖住了「${solid[i].w.title}」`, '用 move_widget 错开', { w: solid[j].w });
+        if (over > 0.3 * Math.min(a.w * a.h, b.w * b.h)) add('warn', 'overlap', `盖住了「${solid[i].w.title}」`, '用 arrange_widgets 错开', { w: solid[j].w });
       }
     } else {
       // 每个组件所在的横条，右边有没有空着一截
