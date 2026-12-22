@@ -71,7 +71,9 @@ describe('数据网关', () => {
   });
   test('核对数字：用登记的参考 SQL 真的算一遍；数据集写错列时查得出来', async () => {
     const { meta } = gateway(), run = async (board: string, conf = seedConfig) => (await createEngine({ config: conf, source: service({ meta }, conf).forUser(me) }, board)).run('reconcile') as Promise<{ ok: boolean; note?: string; items: { widget: string; by: string; diffs?: { measure: string; board: number; ref: number; sql: string }[] }[] }>;
-    for (const b of ['branch', 'clients']) { const r = await run(b); expect(r, b).toMatchObject({ ok: true }); expect(r.note).toBeUndefined(); expect(r.items.find(x => x.widget === 'kpi')!.by).toBe('登记的口径'); }
+    for (const b of ['branch', 'clients', 'company']) { const r = await run(b); expect(r, b).toMatchObject({ ok: true }); expect(r.note).toBeUndefined(); expect(r.items.find(x => x.widget === 'kpi')!.by).toBe('登记的口径'); }
+    // 公共账号的看板：自己只能看一部分时不拿自己的数去比
+    const part = await (await createEngine({ config: seedConfig, source: service({ meta }).forUser(east) }, 'company')).run('reconcile') as { ok: boolean; items: { by: string }[] }; expect(part.ok).toBe(true); expect(part.items.every(x => x.by === '分组相加')).toBe(true);
     const bad = structuredClone(seedConfig); bad.datasets.fund.measures.fee.column = 'fee_target';
     const x = (await run('branch', bad)).items.find(i => i.widget === 'kpi')!; expect(x.diffs!.map(d => d.measure)).toEqual(['手续费收入']); expect(x.diffs![0].sql).toMatch(/BETWEEN '\d{4}-\d\d-\d\d' AND '/); expect(x.diffs![0].ref).toBeGreaterThan(0);
   });

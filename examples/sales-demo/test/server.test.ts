@@ -214,6 +214,17 @@ describe('HTTP 接口', () => {
     expect((await call('GET', '/prefs', undefined, 'viewer')).body).toEqual({ prefs: { favorites: ['region'], theme: 'dark' } });
   });
 
+  test('对接：网关找表和生成草稿、血缘、申请权限；只读用户看不到草稿里的血缘', async () => {
+    expect((await call('POST', '/data/tables', { q: '客户成交' })).body.tables[0]).toMatchObject({ name: 'demo.dwd_client_trade_d', status: 'authoritative' });
+    const d = await tool('draft_dataset', { table: 'demo.dwd_client_trade_d' }); expect(d.json().dataset.measures.client_cnt).toMatchObject({ agg: 'distinct', column: 'client_id' });
+    const lin = async (q: string, user: string) => (await call('GET', `/lineage?${q}`, undefined, user)).body, q = 'table=demo.dwd_client_trade_d&column=client_id';
+    expect(await lin(q, 'viewer')).toMatchObject({ version: 1, tables: [{ datasets: [{ id: 'clients', boards: [{ id: 'clients', published: true }] }] }] });
+    const e = await browser('demo'); await e.run('create_dashboard', { title: '草稿里的看板', dataset: 'clients', widgets: [{ type: 'bar', title: '客户数', w: 12, dims: ['sector'], measures: ['clients'] }] }); await e.whenSaved();
+    const boards = (x: any) => x.tables[0].datasets[0].boards.length; expect(boards(await lin(q, 'demo'))).toBe(2); expect(boards(await lin(q, 'viewer'))).toBe(1);
+    await e.run('undo'); await e.whenSaved();
+    expect((await call('POST', '/data/access', { table: 'demo.dim_client_contact', purpose: '客户回访', days: 30 }, 'viewer')).body).toMatchObject({ status: 'pending', approver: '客户数据组负责人' });
+    expect((await call('POST', '/data/access', { table: 'demo.dim_client_contact', purpose: '', days: 30 }, 'viewer')).status).toBe(400);
+  });
   test('提交：冲突 409 带上是谁改的；不合法 422', async () => {
     const snap = (await call('GET', '/config')).body, base0 = snap.meta['dashboard:product'].version;
     const body = { ...snap.config.dashboards.product, title: '产品（小王）' };

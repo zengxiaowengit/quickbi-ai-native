@@ -123,7 +123,9 @@ interface SelfItem { widget: string; title: string; ok: boolean; by: '登记的�
 async function selfCheck(e: Engine, w: WidgetDef, tol: number): Promise<SelfItem> {
   const ds = e.dsOf(w), c = e.conditions(w), ms = w.measures ?? [], dims = groupOf(e, w).filter(k => !isTime(k)), base = { widget: w.id, title: w.title }, diffs: NonNullable<SelfItem['diffs']> = [];
   try {
-    const table = ds.table && e.source.table && e.source.preview && !c.having ? await e.source.table(tablesOf(ds)[0]).catch(() => null) : null, total = (await query(e, w, ds, [], ms))[0] ?? {};
+    // 参考 SQL 用自己的账号算。公共账号的看板，只有自己也能看全部时两边才是同一批数据
+    const mine = e.board().access === 'menu' ? await e.source.scope?.(ds.id).catch(() => null) : null, same = e.board().access !== 'menu' || (!!mine && !mine.error && mine.rules.every(r => r.values === 'all'));
+    const table = same && ds.table && e.source.table && e.source.preview && !c.having ? await e.source.table(tablesOf(ds)[0]).catch(() => null) : null, total = (await query(e, w, ds, [], ms))[0] ?? {};
     let used = 0;
     for (const m of ms) {
       const def = ds.measures[m], reg = table?.metrics?.find(x => x.sql && (x.name === def.label || x.name === m)), aggs = new Set(expandMeasures(ds, [m]).filter(k => !derived(ds.measures[k])).map(k => timeAggOf(ds.measures[k], w.time?.[k]))), agg = aggs.size === 1 ? [...aggs][0] : null;
