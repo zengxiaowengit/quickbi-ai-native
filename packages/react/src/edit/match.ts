@@ -1,5 +1,5 @@
 // 换数据集时的字段对应：先按 key，再按名称、按底层的列名、最后按相近的名称猜一个。猜的要让人确认。
-import { renameWidget, type Dataset, type WidgetDef } from '@anbi/core';
+import { renameWidget, type Dashboard, type Dataset, type WidgetDef } from '@anbi/core';
 
 export type How = 'same' | 'label' | 'column' | 'like' | 'pick' | 'none';
 export interface Match { to: string | null; how: How }
@@ -34,5 +34,11 @@ export const matchFields = (from: Dataset, to: Dataset, ks: string[]): Record<st
 export function widgetFields(w: WidgetDef, ds: Dataset): string[] {
   const out = new Set<string>();
   renameWidget(w, k => { if (Object.hasOwn(ds.dims, k) || Object.hasOwn(ds.measures, k)) out.add(k); return k; });
+  return [...out];
+}
+/** 看板里用这个数据集的图和查询条件用到的字段；换数据集时要一一对应 */
+export function boardFields(d: Dashboard, ds: Dataset): string[] {
+  const out = new Set(d.widgets.filter(w => (w.dataset ?? d.dataset) === ds.id).flatMap(w => widgetFields(w, ds)));
+  if (d.dataset === ds.id) for (const c of [...(d.controls ?? []), ...(d.tabs ?? []).flatMap(t => t.controls ?? [])]) for (const k of typeof c === 'string' ? [c] : [c.field, ...(c.levels ?? [])]) if (k && (Object.hasOwn(ds.dims, k) || Object.hasOwn(ds.measures, k))) out.add(k);
   return [...out];
 }

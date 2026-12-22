@@ -1,7 +1,8 @@
 // 组件编辑器的计算：换图、换数据集、放字段后，配置仍然有效，能留的设置都留着。
-import { builtinWidgets, checkWidget, type BIConfig, type Dataset, type WidgetDef } from '@anbi/core';
+import { builtinWidgets, checkWidget, type BIConfig, type Dashboard, type Dataset, type WidgetDef } from '@anbi/core';
 import { describe, expect, test } from 'vitest';
-import { matchFields, widgetFields } from '../src/edit/match';
+import { boardFields, matchFields, widgetFields } from '../src/edit/match';
+import { tabCommands } from '../src/edit/tabs';
 import { batchItems } from '../src/edit/widget/batch';
 import { addField, autoTitle, fitDataset, fitType, restore, setSlot, toType, withStyle } from '../src/edit/widget/model';
 
@@ -72,4 +73,17 @@ test('批量修改：只改支持的图，条件同字段的换成新的，没�
   expect(swap.map(i => i.widget)).toEqual(['x', 'c']);
   expect(swap[1].patch).toMatchObject({ dataset: 'b', dims: ['region'], measures: ['amount'] });
   expect(batchItems(ws, { style: {}, filters: { mode: 'keep', list: [] } }, types, 'a')).toEqual([]);
+});
+test('改页签换算成命令：先加、再移除、最后改名和排序，结果和表单一致', () => {
+  const before = [{ id: 'a', title: '甲' }, { id: 'b', title: '乙' }, { id: 'c', title: '丙' }];
+  expect(tabCommands(before, before, [])).toEqual([]);
+  expect(tabCommands(before, [{ id: 'c', title: '丙' }, { id: 'n', title: '新 ' }, { id: 'a', title: '甲甲' }], [{ id: 'b', title: '乙', to: 'n' }])).toEqual([
+    ['add_tab', { id: 'n', title: '新' }], ['remove_tab', { tab: 'b', moveTo: 'n' }], ['update_tab', { tab: 'c', index: 0 }], ['update_tab', { tab: 'n', index: 1 }], ['update_tab', { tab: 'a', title: '甲甲' }]
+  ]);
+  expect(tabCommands(before, before.slice(0, 2), [{ ...before[2], to: null }])).toEqual([['remove_tab', { tab: 'c' }]]);
+});
+test('换看板的数据集：图和查询条件用到的字段都要对应，别的数据集的图不算', () => {
+  const d = { title: 'd', dataset: 'a', controls: ['date', 'kind', { id: 'x', kind: 'tree', levels: ['area', 'branch'] }], tabs: [{ id: 't', title: 't', controls: ['city'] }], widgets: [{ id: 'x', type: 'bar', title: '', w: 6, dims: ['area'], measures: ['fee'] }, { id: 'y', type: 'bar', title: '', w: 6, dataset: 'b', dims: ['region'], measures: ['cnt'] }] } as Dashboard;
+  expect(boardFields(d, ds).sort()).toEqual(['area', 'branch', 'city', 'fee', 'kind']);
+  expect(boardFields(d, other).sort()).toEqual(['cnt', 'region']);
 });

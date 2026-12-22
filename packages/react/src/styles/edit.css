@@ -97,9 +97,27 @@
 .anbi .k-opt>i{font-style:normal;flex:none}
 .anbi .k-optn{margin:0;padding:10px 8px;color:var(--ink2);font-size:13px}
 .anbi .k-table{font-size:13px}
-.anbi .k-table th{text-align:left;font-weight:400;font-size:12px;color:var(--ink2);padding:6px 8px;background:var(--bg);white-space:nowrap}
+.anbi .k-table th{position:static;text-align:left;font-weight:400;font-size:12px;color:var(--ink2);padding:6px 8px;background:var(--bg);white-space:nowrap}
 .anbi .k-table td{padding:5px 8px;border-bottom:1px solid var(--line2)}
 .anbi .fm{display:flex;flex-direction:column;gap:8px}
+.anbi .k-choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.anbi .k-choice label{position:relative;display:flex;flex-direction:column;gap:2px;padding:9px 12px 10px 32px;border:1px solid var(--line);border-radius:5px;cursor:pointer}
+.anbi .k-choice label:hover{border-color:var(--pri)}
+.anbi .k-choice label:has(:checked){border-color:var(--pri);background:var(--pri-bg)}
+.anbi .k-choice label:has(:focus-visible){outline:2px solid var(--pri);outline-offset:1px}
+.anbi .k-choice input{position:absolute;left:11px;top:13px;margin:0;accent-color:var(--pri);outline:0}
+.anbi .k-choice b{font-weight:500;font-size:13px}
+.anbi .k-choice small{font-size:12px;color:var(--ink2);line-height:1.55}
+/* 看板设置 */
+.anbi .bf{display:flex;flex-direction:column;gap:10px}
+.anbi .bf-tpl .k-choice{grid-template-columns:repeat(auto-fit,minmax(168px,1fr))}
+.anbi .bf-mini{display:flex;gap:6px;align-items:center;height:32px;margin:0 0 4px -20px;padding-left:20px;color:var(--ink2);font-size:22px}
+.anbi .bf-mini .ti{width:26px;height:20px}
+.anbi .bf-tabs{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.anbi .bf-tabs>div:not(.k-note){display:flex;align-items:center;gap:10px;width:100%}
+.anbi .bf-tabs .inp{flex:1}
+.anbi .bf-tabs small,.anbi .bf-tabs s{font-size:12px;color:var(--ink2);flex:none}
+.anbi .bf-tabs s{min-width:7em}
 /* 拖拽时跟着走的文字和插入位置 */
 .anbi .dragghost{position:fixed;z-index:90;pointer-events:none;background:var(--pri);color:var(--on);border-radius:4px;padding:4px 10px;font-size:13px;box-shadow:var(--shade);opacity:.94;white-space:nowrap}
 .anbi .dragmark{position:fixed;z-index:89;pointer-events:none;background:var(--pri);border-radius:1px}

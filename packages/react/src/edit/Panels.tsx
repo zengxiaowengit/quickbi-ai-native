@@ -15,7 +15,7 @@ export function Panels({ panel }: { panel: Panel | null }) {
   switch (panel.kind) {
     case 'widget': return e.hasBoard() ? <WidgetEditor key={panel.id ?? '_new'} id={panel.id} onClose={close} /> : null;
     case 'widgets': return e.hasBoard() ? <BatchEditor ids={panel.ids} onClose={close} /> : null;
-    case 'board': return <BoardForm key={panel.id ?? '_new'} id={panel.id && e.conf.dashboards[panel.id] ? panel.id : undefined} folder={panel.folder} onClose={close} onDelete={id => { close(); void deleteBoard(ui, e.conf.dashboards[id]?.title ?? id, id); }} />;
+    case 'board': return <BoardForm key={panel.id ?? '_new'} id={panel.id && e.conf.dashboards[panel.id] ? panel.id : undefined} folder={panel.folder} dataset={panel.dataset} onClose={close} onDelete={id => { close(); void deleteBoard(ui, e.conf.dashboards[id]?.title ?? id, id); }} />;
     case 'folder': return <FolderForm id={panel.id} onClose={close} />;
     case 'deleteFolder': return <DeleteFolder id={panel.id} onClose={close} />;
     case 'datasets': return <DatasetPanel id={panel.id} onClose={close} />;

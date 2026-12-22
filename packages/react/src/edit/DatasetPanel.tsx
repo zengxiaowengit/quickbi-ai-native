@@ -59,7 +59,7 @@ function DatasetForm({ id, dirty, onSaved, onDeleted }: { id?: string; dirty(v: 
         {tab === 'calc' && <CalcList ds={ds} set={set} rows={rows?.rows} boards={boards} />}
         {tab === 'data' && <>
           <div className="ds-bar"><button type="button" className="btn" disabled={busy || !!checked} onClick={() => void preview()}>{busy ? '正在查…' : '重新预览'}</button><Dates ds={orig} /></div>
-          {rows ? <PreviewTable p={rows} names={Object.fromEntries([[ds.dateField, '日期'], ...Object.entries(ds.dims), ...Object.entries(ds.measures)].map(([k, x]) => [x.column ?? k, x.label]))} /> : !busy && !err && <Notice>{checked || '当前环境不能预览数据，保存后在图里看。'}</Notice>}
+          {rows ? <PreviewTable p={rows} names={{ [ds.dateField]: '日期', ...Object.fromEntries([...Object.entries(ds.dims), ...Object.entries(ds.measures)].map(([k, x]) => [x.column ?? k, x.label])) }} /> : !busy && !err && <Notice>{checked || '当前环境不能预览数据，保存后在图里看。'}</Notice>}
         </>}
         {tab === 'base' && <BaseForm ds={ds} cols={cols} isNew={!orig} set={set} />}
         {tab === 'uses' && <Uses ds={ds} boards={boards} loading={uses.loading} err={uses.err} />}
