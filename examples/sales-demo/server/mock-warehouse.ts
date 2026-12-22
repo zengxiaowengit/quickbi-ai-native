@@ -155,7 +155,7 @@ function warehouse(o: MockOptions): DatabaseSync {
   const book = BRANCHES.flatMap(([ci, , bi], i) => ['P', 'G', 'S'].map((ty, k) => ({ ci, bi, ty, k, eq: (3.2 - i * 0.13) * [1.6e8, 2.6e8, 1.9e8][k] * between(r4, 0.7, 1.25), no: +bi * 1000 + k * 100, n: Math.round([20, 8, 3][k] * between(r4, 0.6, 1.4)) })));
   days.forEach((dt, d) => {
     if (dt.getDay() % 6 === 0) return;
-    const day = iso(dt), mood = 1 + 0.18 * Math.sin(d / 23) + 0.1 * Math.sin(d / 7);
+    const day = iso(dt), mi = dt.getFullYear() * 12 + dt.getMonth(), mood = 1 + 0.18 * Math.sin(d / 23) + 0.1 * Math.sin(d / 7);
     for (const b of book) {
       // 3701 从 2025 年 7 月起停业
       if (b.bi === '3701' && day >= '2025-07-01') continue;
@@ -163,11 +163,11 @@ function warehouse(o: MockOptions): DatabaseSync {
       b.eq = Math.max(2e6, b.eq + dep + pl);
       const turn = b.eq * between(r4, 0.35, 0.8) * mood * [1.9, 1.1, 0.7][b.k], fee = turn * [6.4e-5, 3.1e-5, 1.5e-5][b.k] * between(r4, 0.92, 1.08), used = cent(b.eq * between(r4, 0.28, 0.46)), opened = Math.round([1.6, 0.25, 0.04][b.k] * between(r4, 0, 2.2)), on = Math.min(b.n, Math.max(1, Math.round(b.n * between(r4, 0.32, 0.55) * mood)));
       fund(day, b.ci, b.bi, b.ty, cent(b.eq), used, cent(turn), cent(fee), cent(b.eq * [7.3e-5, 2e-5, 6e-6][b.k]), cent(dep), opened, on);
-      // 拆到当天成交的客户头上，加起来和上面这一行一致
-      const ws = Array.from({ length: on }, () => between(r6, 0.2, 1.8)), sum = ws.reduce((x, y) => x + y, 0), from = Math.floor(r6() * b.n), k = `${day.slice(0, 7)}-01|${b.ci}|${b.bi}|${b.ty}|${b.n}`, m = months.get(k) ?? { seen: new Set<number>(), turn: 0, fee: 0 };
+      // 拆到当天成交的客户头上，加起来和上面这一行一致。有一部分客户整年都不做交易
+      const ws = Array.from({ length: on }, () => between(r6, 0.2, 1.8)), sum = ws.reduce((x, y) => x + y, 0), pool = Math.min(b.n, Math.max(on, Math.ceil(b.n * (0.55 + 0.15 * Math.sin(mi * 0.9 + b.no))))), from = Math.floor(r6() * pool), k = `${day.slice(0, 7)}-01|${b.ci}|${b.bi}|${b.ty}|${b.n}`, m = months.get(k) ?? { seen: new Set<number>(), turn: 0, fee: 0 };
       let t0 = cent(turn), f0 = cent(fee);
       ws.forEach((w, i) => {
-        const id = b.no + ((from + i) % b.n), last = i === on - 1, t = last ? t0 : cent((turn * w) / sum), f = last ? f0 : cent((fee * w) / sum);
+        const id = b.no + ((Math.floor(mi / 5) + ((from + i) % pool)) % b.n), last = i === on - 1, t = last ? t0 : cent((turn * w) / sum), f = last ? f0 : cent((fee * w) / sum);
         t0 = cent(t0 - t); f0 = cent(f0 - f); m.seen.add(id);
         client(day, `C${id}`, b.ci, b.bi, b.ty, SECTOR[Math.floor(r6() * 6)], t, f);
       });

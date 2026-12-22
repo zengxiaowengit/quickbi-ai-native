@@ -34,6 +34,10 @@ describe('选表生成数据集', () => {
     expect(ds.measures.fee_rate).toMatchObject({ nature: 'rate', format: 'percent' }); expect(ds.measures.yield).toMatchObject({ nature: 'rate', unit: '%' }); expect(ds.measures.yield.format).toBeUndefined();
     expect(say).toContain('只有按营业部编码 × 客户类型看时才出数');
   });
+  test('分子是算好的去重数：同表有 BITMAP 列就用它，没有就说明合并时不出数', () => {
+    const t = (bm: boolean) => draftDataset({ name: 'ads.x_d', columns: [c('dt', 'DATE'), c('n', 'BIGINT', '客户总数'), c('a', 'BIGINT', '活跃客户数'), c('r', 'DOUBLE', '活跃率', { comment: '活跃客户数/客户总数' }), ...(bm ? [c('b', 'BITMAP', '活跃客户')] : [])] });
+    expect(t(true).dataset.measures.r.ratio).toEqual(['b', 'n']); expect(t(false).dataset.measures.r.ratio).toEqual(['a', 'n']); expect(t(false).notes.join()).toContain('活跃客户数是算好的去重数，要合并时仍然不出数');
+  });
   test('说明里写了算法、登记了参考 SQL 的比率也能认出来', () => {
     const t = (x: Partial<Column>, m?: TableMeta['metrics']) => draftDataset({ name: 'ads.x_d', columns: [c('dt', 'DATE'), c('amt', 'DOUBLE', '成交金额'), c('qty', 'BIGINT', '成交件数'), c('r', 'DOUBLE', '件均价', x)], ...(m && { metrics: m }) }).dataset.measures.r;
     expect(t({ comment: '成交金额/成交件数' }).ratio).toEqual(['amt', 'qty']); expect(t({ comment: 'amt ÷ qty' }).ratio).toEqual(['amt', 'qty']);
@@ -66,6 +70,11 @@ describe('写 SQL 生成数据集', () => {
     expect(dataset).toMatchObject({ sql: SQL, id: 'branch_fund_sql', dateField: 'stat_date', owner: '示例负责人', dims: { branch_id: { label: '营业部编码', dict: 'branch' } }, measures: { eq: { label: '客户权益', nature: 'stock', unit: '元' }, kinds: { additive: false } } });
     expect(dataset.table).toBeUndefined(); expect(notes.join('\n')).toContain('没有找到说明，名称、单位和数值性质请自己补：odd');
     expect(() => draftDataset(describeSql('SELECT f.branch_id FROM ads.ads_branch_fund_d f', [cols[1]], [FUND]).meta, { sql: 'x', lost: [] })).toThrow('要输出一个 DATE 类型的日期列');
+  });
+  test('汇总过的 SQL：分组的列就是粒度，去重数按粒度看时能出数', () => {
+    const q = 'SELECT f.stat_date, f.branch_id, COUNT(DISTINCT f.client_type) AS kinds FROM ads.ads_branch_fund_d f GROUP BY 1, 2', { meta, lost } = describeSql(q, [cols[0], cols[1], cols[3]], [FUND]), { dataset, notes } = draftDataset(meta, { sql: q, lost });
+    expect(dataset.grain).toEqual(['branch_id']); expect(notes.join()).not.toContain('请选好表的粒度');
+    expect(describeSql('SELECT f.stat_date, f.branch_id FROM ads.ads_branch_fund_d f', cols.slice(0, 2), [FUND]).meta.keys).toBeUndefined();
   });
   test('命令：表和 SQL 二选一；先检查 SQL 再预览；引用的表没有登记时照样能建', async () => {
     const asked: string[] = [], source = { table: async (n: string) => { asked.push(n); if (n !== FUND.name) throw new Error('没有登记'); return FUND; }, preview: async () => ({ columns: cols, rows: [{}], sql: '' }) } as unknown as DataSource;

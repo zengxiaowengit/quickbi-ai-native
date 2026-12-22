@@ -11,7 +11,7 @@ import { checkSql } from './sql-check';
 import { fail } from './util';
 import { checkDataset, isTime, MAX_SERIES } from './validate';
 
-const NUM = /^(tinyint|smallint|int|integer|bigint|largeint|decimal|numeric|double|float|real)/i, INT = /^(tinyint|smallint|int|integer|bigint|largeint)/i, TEXT = /^(char|varchar|string|text|boolean|bool)/i, DATE = /^date$/i, STAMP = /^(datetime|timestamp)/i;
+const NUM = /^(tinyint|smallint|int|integer|bigint|largeint|decimal|numeric|double|float|real)/i, INT = /^(tinyint|smallint|int|integer|bigint|largeint)/i, TEXT = /^(char|varchar|string|text|boolean|bool)/i, SKETCH = /^(bitmap|hll)/i, DATE = /^date$/i, STAMP = /^(datetime|timestamp)/i;
 /** 装载时间这类只给数据平台自己看的列 */
 const SYSTEM = /^(etl|dw|sys|gmt)_|(^|_)(load|insert|create|created|update|updated|modify|etl)_?(time|date|at|dt|ts)$/i;
 const RATE = /(率|占比|比例|比重|均价|单价|价格|同比|环比|增速|人均|户均|笔均|手均|平均|指数|净值|系数|风险度|比)$/, RATE_NAME = /(^|_)(rate|ratio|pct|percent|price|avg|yoy|mom|qoq|nav)(_|$)/i, RATE_UNIT = /^(%|‰|百分点|万分之.?|bp|倍)$/i;
@@ -41,7 +41,7 @@ const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s);
 const labelOf = (c: Column) => cut((c.label || (c.comment ?? '').split(/[（(：:，,；;。\s/]/)[0] || c.name).trim() || c.name, 20);
 const noteOf = (c: Column, label: string) => { const t = [c.comment && c.comment !== label ? c.comment : '', c.synonyms?.length ? `也叫 ${c.synonyms.join('、')}` : ''].filter(Boolean).join('；'); return t ? cut(t, 200) : undefined; };
 
-export function natureOf(c: Column, label = labelOf(c)): Nature {
+function natureOf(c: Column, label = labelOf(c)): Nature {
   if (c.nature) return c.nature;
   if (RATE_UNIT.test(c.unit ?? '') || RATE.test(label)) return 'rate';
   if (STOCK_END.test(label)) return 'stock';
@@ -49,6 +49,9 @@ export function natureOf(c: Column, label = labelOf(c)): Nature {
   if (STOCK.test(label) || STOCK.test(c.comment ?? '') || (HEAD.test(label) && !UNIQUE.test(label) && !/去重/.test(c.comment ?? ''))) return 'stock';
   return RATE_NAME.test(c.name) ? 'rate' : STOCK_NAME.test(c.name) ? 'stock' : 'flow';
 }
+
+/** 表里算好的去重数，不能再加总 */
+const lone = (c: Column, label: string) => c.additive === false || (c.additive == null && natureOf(c, label) !== 'rate' && (UNIQUE.test(label) || /去重/.test(c.comment ?? '')));
 
 /** 比率是由同一张表里哪两列相除得到的：先看说明里写的算法和登记的参考 SQL，再按常见名称认 */
 function partsOf(c: Column, label: string, t: TableMeta, ms: { key: string; label: string; c: Column }[]): [string, string] | null {
@@ -76,7 +79,9 @@ export function describeSql(sql: string, columns: Column[], tables: TableMeta[])
     if (/^(avg|max|min)$/.test(f.fn) && NUM.test(type)) return { ...c, ...said, label, type, additive: false, ...(f.fn === 'avg' && { nature: 'rate' as const }) };
     return { ...c, label };
   });
-  return { meta: { name: info.tables[0], title: base?.title && `${base.title}（SQL）`, owner: base?.owner, realtime: tables.some(t => t.realtime), access: tables.some(t => t.access === false) ? false : undefined, columns: out }, lost };
+  // 汇总过的 SQL：没有汇总的那几列就是它的粒度
+  const grouped = !lost.length && Object.values(info.from).some(f => f.fn), keys = columns.map(c => c.name).filter(n => !info.from[n]?.fn);
+  return { meta: { ...(grouped && { keys }), name: info.tables[0], title: base?.title && `${base.title}（SQL）`, owner: base?.owner, realtime: tables.some(t => t.realtime), access: tables.some(t => t.access === false) ? false : undefined, columns: out }, lost };
 }
 
 /** 表详情 → 数据集草稿。notes 是需要人核对的判断。sql：建 SQL 数据集，t 是 describeSql 的结果 */
@@ -106,7 +111,7 @@ export function draftDataset(t: TableMeta, from?: { sql: string; lost: string[] 
   const name = (c: Column) => { let l = labelOf(c); if (labels.has(l)) l = cut(`${cut(l, 18 - Math.min(8, c.name.length))}(${cut(c.name, 8)})`, 20); labels.add(l); return l; };
   for (const c of t.columns) {
     if (c.name === dateField || c.name === timeField || SYSTEM.test(c.name)) continue;
-    const sketch = /^(bitmap|hll)/i.test(c.type);
+    const sketch = SKETCH.test(c.type);
     if (!/^[A-Za-z_]\w{0,63}$/.test(c.name) || !(NUM.test(c.type) || TEXT.test(c.type) || DATE.test(c.type) || STAMP.test(c.type) || sketch) || used.size >= 190) { skipped.push(c.name); continue; }
     const label = name(c), key = keyOf(c.name), code = CODE.test(label) || CODE_NAME.test(c.name), flag = /^(is|has)_|_flag$/i.test(c.name);
     if (sketch || (NUM.test(c.type) && !code && !flag && !c.values?.length && !c.dict && !ATTR.test(label) && !ATTR_NAME.test(c.name))) { ms.push({ key, label, c }); continue; }
@@ -142,17 +147,19 @@ export function draftDataset(t: TableMeta, from?: { sql: string; lost: string[] 
   for (const { key, label, c } of ms) {
     const desc = noteOf(c, label), out: MeasureDef = { label, ...(key !== c.name && { column: c.name }) };
     measures[key] = out;
-    if (/^(bitmap|hll)/i.test(c.type)) { Object.assign(out, { agg: 'distinct', sketch: /^bitmap/i.test(c.type) ? 'bitmap' : 'hll', decimals: 0, ...(c.unit && { unit: cut(c.unit, 10) }), ...(desc && { desc }) }); continue; }
-    const nature = natureOf(c, label), alone = c.additive === false || (c.additive == null && nature !== 'rate' && (UNIQUE.test(label) || /去重/.test(c.comment ?? '')));
-    if (!c.nature) guessed[nature].push(label);
-    const ratio = nature === 'rate' ? partsOf(c, label, t, ms) : null;
-    if (ratio) {
+    if (SKETCH.test(c.type)) { Object.assign(out, { agg: 'distinct', sketch: /^bitmap/i.test(c.type) ? 'bitmap' : 'hll', decimals: 0, ...(c.unit && { unit: cut(c.unit, 10) }), ...(desc && { desc }) }); continue; }
+    const nature = natureOf(c, label), alone = lone(c, label);
+    const found = nature === 'rate' ? partsOf(c, label, t, ms) : null;
+    if (found) {
+      // 分子、分母是算好的去重数时，同表有对应的 BITMAP 列就换成它，合并时才不会重复计算
+      const ratio = found.map(k => { const m = ms.find(x => x.key === k)!; return ms.find(x => SKETCH.test(x.c.type) && x.label.replace(/数$/, '') === m.label.replace(/数$/, ''))?.key ?? k; }) as [string, string], stuck = ratio.map(k => ms.find(x => x.key === k)!).filter(x => !SKETCH.test(x.c.type) && lone(x.c, x.label));
       Object.assign(out, { ratio, format: 'percent', ...(desc && { desc }) }); delete out.column;
       const unit = c.unit && !RATE_UNIT.test(c.unit) ? c.unit : /价$/.test(label) ? '元' : '';
       if (unit) { delete out.format; out.unit = cut(unit, 10); }
-      notes.push(`“${label}”表里有算好的值，已经改成 ${ms.find(m => m.key === ratio[0])!.label} ÷ ${ms.find(m => m.key === ratio[1])!.label}：先汇总再相除，按哪个维度、哪段时间看都对`);
+      notes.push(`“${label}”表里有算好的值，已经改成 ${ms.find(m => m.key === ratio[0])!.label} ÷ ${ms.find(m => m.key === ratio[1])!.label}：${stuck.length ? `先汇总再相除。${stuck.map(x => x.label).join('、')}是算好的去重数，要合并时仍然不出数` : '先汇总再相除，按哪个维度、哪段时间看都对'}`);
       continue;
     }
+    if (!c.nature && !alone) guessed[nature].push(label);
     // 存成 12.3 的百分数单位写 %，存成 0.123 的按百分比显示
     const pct = nature === 'rate' && !c.unit && /(率|占比|比例|比重|同比|环比|增速|度)$/.test(label);
     Object.assign(out, {

@@ -72,8 +72,8 @@ describe('数据网关', () => {
   test('选表建数据集：编码换名称、时点值、算好的比率改成公式、去重用 BITMAP；算出来和底表一致', async () => {
     const { meta } = gateway(), d = draftDataset((await meta.table(MONTH_TABLE, me))!), ds = d.dataset;
     expect(ds).toMatchObject({ timeGrain: 'month', dateField: 'stat_month', owner: '零售业务数据组', grain: ['branch_id', 'client_type'] });
-    expect(ds.measures).toMatchObject({ total_clients: { nature: 'stock' }, active_clients: { additive: false }, active_bm: { agg: 'distinct', sketch: 'bitmap' }, active_rate: { ratio: ['active_clients', 'total_clients'] }, fee_rate: { ratio: ['fee', 'turnover'] } });
-    expect(d.notes.join()).toContain('已经改成');
+    expect(ds.measures).toMatchObject({ total_clients: { nature: 'stock' }, active_clients: { additive: false }, active_bm: { agg: 'distinct', sketch: 'bitmap' }, active_rate: { ratio: ['active_bm', 'total_clients'] }, fee_rate: { ratio: ['fee', 'turnover'] } });
+    expect(d.notes.join()).toContain('已经改成 活跃客户 ÷ 客户总数'); expect(d.notes.find(n => n.startsWith('按名称判断为发生额'))).not.toContain('活跃客户数'); expect(d.notes.join()).not.toContain('按名称判断为比率');
     const raw = draftDataset((await meta.table(CLIENT_TABLE, me))!).dataset, data = createDataService({ load: async () => ({ config: { menu: [], dashboards: {}, published: {}, datasets: { m: { ...ds, id: 'm' }, c: { ...raw, id: 'c' } } }, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute: createMockExecute(), dict: mockDict }).forUser(me);
     const range = { from: '2026-01-01', to: '2026-03-31' }, q = (dataset: string, measures: string[]) => data.query({ dataset, dims: ['company_id'], measures, filters: [], range }), sort = (rows: any[]) => rows.sort((a, b) => a.company_id.localeCompare(b.company_id));
     const a = sort((await q('m', ['active_bm', 'fee', 'fee_rate'])).rows), b = sort((await q('c', ['client_cnt', 'fee', 'turnover'])).rows);

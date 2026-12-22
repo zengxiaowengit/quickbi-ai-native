@@ -238,7 +238,7 @@ export class Engine {
     if (!p) {
       p = this.source.dateRange(dsId, this.via).then(
         r => { this.dates[dsId] = r; },
-        e => { throw new BIError(`数据集 ${this.dataset(dsId).title} 取不到日期范围：${(e as Error).message}`, (e as BIError).status); }
+        e => { const m = (e as Error).message, t = this.dataset(dsId).title; throw new BIError(m.includes(t) ? m : `数据集「${t}」取不到日期范围：${m}`, (e as BIError).status); }
       ).finally(() => this.dateReq.delete(dsId));
       this.dateReq.set(dsId, p);
     }
