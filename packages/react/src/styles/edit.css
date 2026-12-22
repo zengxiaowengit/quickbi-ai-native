@@ -77,6 +77,7 @@
 .anbi .k-num{position:relative;display:inline-flex;align-items:center}
 .anbi .k-num i{position:absolute;right:8px;font-style:normal;font-size:12px;color:var(--ink2);pointer-events:none}
 .anbi .k-num:has(i) .inp{padding-right:26px}
+.anbi .k-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .anbi .k-mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
 .anbi .k-combo{display:flex;align-items:center;gap:6px;text-align:left}
 .anbi .k-combo>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
@@ -231,27 +232,90 @@
 .anbi .we-ins{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;color:var(--ink2)}
 .anbi .we-ins button{border:1px solid var(--line);color:var(--ink)}
 
-/* 数据集 */
-.anbi .dsp{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;min-height:0}
-.anbi .dsl{display:flex;flex-direction:column;gap:2px;overflow:auto;border-right:1px solid var(--line);padding-right:12px}
-.anbi .dsl button{text-align:left;padding:8px 10px;border-radius:4px;display:flex;flex-direction:column}
+/* 数据集：左边列表，右边一个数据集的各页 */
+.anbi .modal .db-body:has(>.dsp){padding:0;overflow:hidden}
+.anbi .dsp{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:0}
+.anbi .dsl{display:flex;flex-direction:column;gap:2px;overflow:auto;border-right:1px solid var(--line);padding:12px}
+.anbi .dsl button{text-align:left;padding:7px 10px;border-radius:4px;display:flex;flex-direction:column}
+.anbi .dsl button b{font-weight:500}
 .anbi .dsl button small{color:var(--ink2);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .anbi .dsl button:hover{background:var(--hover)}
 .anbi .dsl button[aria-current]{background:var(--pri-bg);color:var(--pri)}
-.anbi .dsl .new{color:var(--pri);margin-top:6px}
-.anbi .dsf{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;padding-right:6px}
-.anbi .dsh{display:flex;align-items:center;justify-content:space-between}
-.anbi .dsf .df{padding:12px 0 0}
-.anbi .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
-.anbi .fgrid .wide,.anbi .form .wide{grid-column:1/-1}
-.anbi .inl{display:flex;gap:6px}
-.anbi .fields{max-height:none}
-.anbi .fields td{padding:4px 6px}
-.anbi .fields td small{color:var(--ink2);font-size:11px}
-.anbi .fields .inp{height:28px;min-width:72px}
-.anbi .fields tr.off td:first-child{opacity:.5}
-.anbi .ratio{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.anbi .ratio .inp{width:auto;flex:1 1 90px}
+.anbi .dsl .new{color:var(--pri);margin-bottom:4px}
+.anbi .dsl .inp{margin-bottom:4px}
+.anbi .dsf{display:flex;flex-direction:column;gap:10px;min-height:0;padding:14px 20px 0}
+.anbi .dsf h3{margin:0}
+.anbi .dsf>.df{margin:0 -20px}
+.anbi .ds-top{display:flex;align-items:center;gap:12px}
+.anbi .ds-top .inp{width:280px;font-weight:600;font-size:15px}
+.anbi .ds-body{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:2px 2px 16px;overscroll-behavior:contain}
+.anbi .ds-body ul{margin:4px 0 0;padding-left:18px}
+.anbi .ds-body .cfg{min-height:360px}
+.anbi .ds-body .cfg.ds-sql,.anbi .ds-new .cfg.ds-sql{min-height:170px;height:200px}
+.anbi .ds-bar,.anbi .ds-batch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.anbi .ds-bar>.inp{width:240px}
+.anbi .ds-batch{position:sticky;top:-2px;z-index:3;gap:8px;padding:8px 10px;border-radius:5px;background:var(--pri-bg);font-size:13px}
+.anbi .ds-batch .btn{height:28px;padding:0 10px}
+.anbi .ds-batch .inp{width:120px;height:28px}
+.anbi .ds-f{display:flex;flex-direction:column;gap:10px}
+.anbi .ds-table{overflow-x:auto;border:1px solid var(--line);border-radius:5px}
+.anbi .ds-table td{vertical-align:middle}
+.anbi .ds-table td:first-child{width:30px}
+.anbi .ds-table td small{display:block;font-size:11px;color:var(--ink2)}
+.anbi .ds-table .inp{height:28px;min-width:96px}
+.anbi .ds-table tr:not(.ds-more)>td>.inp:not(:hover):not(:focus){border-color:transparent;background:none}
+.anbi .ds-table tr.off td{color:var(--ink2)}
+.anbi .ds-table tr.on td{border-bottom:0}
+.anbi .ds-how{color:var(--ink2);max-width:320px}
+.anbi .ds-how small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .ds-more>td{background:var(--bg);padding:12px 16px 14px 38px}
+.anbi .ds-more .inp{height:32px}.anbi .ds-more textarea.inp{height:auto}
+.anbi .ds-form{display:grid;grid-template-columns:1fr 1fr;gap:4px 32px;margin-bottom:8px}
+.anbi .ds-form>div{display:flex;flex-direction:column;gap:8px}
+.anbi .ds-more>td>.k-line{max-width:420px}
+.anbi .ds-pv{max-height:460px;overflow:auto}
+.anbi .ds-pv th{position:sticky;top:0;z-index:1;font-size:13px;color:var(--ink)}
+.anbi .ds-pv th small{display:block;font-size:11px;color:var(--ink2)}
+.anbi .ds-pv td{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.anbi .ds-pv td:first-child{width:auto}
+.anbi .ds-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.anbi .ds-dt{font-size:12px;color:var(--ink2)}
+.anbi .ds-dt pre{margin:6px 0 0;padding:10px 12px;white-space:pre-wrap;word-break:break-all}
+.anbi .ds-none{margin:0;padding:20px;text-align:center;color:var(--ink2)}
+/* 计算指标、使用情况 */
+.anbi .ds-calc{display:flex;flex-direction:column;gap:12px}
+.anbi .ds-card{border:1px solid var(--line);border-radius:5px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.anbi .ds-ch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.anbi .ds-ch>.inp{width:200px;font-weight:600}
+.anbi .ds-ch>.sub{flex:1}
+.anbi .ds-try{font-size:13px;color:var(--ink2)}
+.anbi .ds-try b{color:var(--ink);font-variant-numeric:tabular-nums}
+.anbi .ds-ratio{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;max-width:620px}
+.anbi .ds-formula{display:flex;flex-direction:column;gap:6px}
+.anbi .ds-formula .k-combo{width:180px;height:26px;border-style:dashed;font-size:12px}
+.anbi .ds-formula .we-ins>button:not(.k-combo){min-width:28px}
+.anbi .ds-formula [aria-invalid=true]{border-color:var(--bad)}
+.anbi .ds-cf{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
+.anbi .ds-cf .k-lt{width:auto}.anbi .ds-cf .k-line .inp{width:90px}.anbi .ds-cf>.inp{flex:1 1 200px}
+.anbi .ds-add{display:flex;gap:8px}
+.anbi .ds-uses{list-style:none;margin:0!important;padding:0!important;font-size:13px}
+.anbi .ds-uses li{display:flex;gap:16px;padding:5px 0;border-top:1px solid var(--line2)}
+.anbi .ds-uses span{flex:0 0 220px}
+.anbi .ds-uses small{flex:1;font-size:12px;color:var(--ink2)}
+.anbi .ds-base{display:flex;flex-direction:column;gap:8px;max-width:760px}
+.anbi .ds-base .k-lt{width:110px}
+/* 新建：找表、写 SQL */
+.anbi .ds-new{flex:1;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:2px 2px 20px}
+.anbi .ds-new>.seg{align-self:flex-start}
+.anbi .ds-tables{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:5px;overflow:auto}
+.anbi .ds-tables>button{display:flex;flex-direction:column;gap:1px;padding:9px 12px;text-align:left;border-bottom:1px solid var(--line2)}
+.anbi .ds-tables>button:hover:not(:disabled){background:var(--hover)}
+.anbi .ds-tables>button.deprecated b{color:var(--ink2);font-weight:400}
+.anbi .ds-tables b{font-weight:500;display:flex;align-items:center;gap:8px}
+.anbi .ds-tables small{font-size:12px;color:var(--ink2)}
+.anbi .ds-tables em{font:normal 11px/16px var(--font);padding:0 5px;border-radius:3px;border:1px solid currentColor}
+.anbi .ds-tables em.ds-ok{color:var(--good)}.anbi .ds-tables em.ds-wn{color:var(--warn)}.anbi .ds-tables em.ds-no{color:var(--bad)}
+.anbi .ds-tables .k-note{border-radius:0}
 
 /* 版本、回收站、发布、检查 */
 .anbi .bar{display:flex;gap:8px;align-items:end;margin-bottom:12px;flex-wrap:wrap}
@@ -293,5 +357,12 @@
 .anbi .we-m{border:0;order:3}
 .anbi .we-r{order:2;margin-top:12px;padding:12px 16px}
 .anbi .we-form,.anbi .we-types{overflow:visible}
-.anbi .dsl{border-right:0;padding-right:0;max-height:160px}
+.anbi .modal .db-body:has(>.dsp){overflow:auto}
+.anbi .dsp{display:flex;flex-direction:column}
+.anbi .dsf,.anbi .ds-body{overflow:visible}
+.anbi .ds-form,.anbi .ds-ratio{grid-template-columns:1fr}
+.anbi .ds-ratio>b{display:none}
+.anbi .ds-uses span{flex-basis:120px}
+.anbi .ds-more>td{padding-left:12px}
+.anbi .dsl{border-right:0;border-bottom:1px solid var(--line);max-height:170px;flex:none}
 }

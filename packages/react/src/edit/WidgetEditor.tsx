@@ -89,7 +89,7 @@ export function WidgetEditor({ id, onClose }: { id?: string; onClose(): void }) 
             <input className="inp" aria-label="标题" maxLength={40} placeholder={title || '标题'} value={named.current ? draft.title : title} onChange={ev => { named.current = !!ev.target.value; setDraft({ ...draft, title: ev.target.value }); }} />
           </div>
           {gallery ? <TypeGallery w={draft} ds={ds} onPick={changeType} /> : <>
-            <Tabs label="组件设置" items={tabs} cur={tab as string} onPick={v => setTab(v as Tab)} />
+            <Tabs label="组件设置" items={tabs} cur={tab} onPick={setTab} />
             <div className="we-form" role="tabpanel" key={tab}>
               {lost && <Notice tone="warn">{lost}</Notice>}
               {tab === 'data' && (draft.type === 'text' ? <TextForm w={draft} ds={ds} set={set} onDataset={changeDataset} /> : draft.type === 'web' ? <WebForm w={draft} set={set} /> : <DataForm w={draft} ds={ds} t={t} set={set} />)}

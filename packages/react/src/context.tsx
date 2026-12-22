@@ -21,7 +21,7 @@ export type Anchor = HTMLElement | { x: number; y: number };
 export type Panel =
   | { kind: 'widget'; id?: string }
   | { kind: 'widgets'; ids: string[] }
-  | { kind: 'board'; id?: string; folder?: string }
+  | { kind: 'board'; id?: string; folder?: string; dataset?: string }
   | { kind: 'folder'; id?: string }
   | { kind: 'deleteFolder'; id: string }
   | { kind: 'datasets'; id?: string }

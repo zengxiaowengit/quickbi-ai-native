@@ -133,7 +133,7 @@ export function Tip({ children }: { children: ReactNode }) {
 export function Notice({ tone = 'tip', children }: { tone?: 'tip' | 'warn' | 'bad' | 'good'; children: ReactNode }) {
   return <div className={`k-note ${tone}`} role={tone === 'bad' ? 'alert' : undefined}><i aria-hidden="true">{{ tip: 'i', warn: '!', bad: '×', good: '✓' }[tone]}</i><div>{children}</div></div>;
 }
-export function Tabs<T extends string>({ items, cur, onPick, label }: { items: readonly (readonly [T, ReactNode])[]; cur: T; onPick(v: T): void; label: string }) {
+export function Tabs<T extends string>({ items, cur, onPick, label }: { items: readonly (readonly [T, ReactNode])[]; cur: NoInfer<T>; onPick(v: NoInfer<T>): void; label: string }) {
   const key = (ev: KeyboardEvent<HTMLDivElement>) => {
     if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
     ev.preventDefault();
@@ -161,7 +161,7 @@ export function Select<T extends string>({ value, options, onChange, label, empt
     </select>
   );
 }
-export function Seg<T extends string | number>({ items, cur, onPick, label }: { items: readonly (readonly [T, string])[]; cur: T | undefined; onPick(v: T): void; label?: string }) {
+export function Seg<T extends string | number>({ items, cur, onPick, label }: { items: readonly (readonly [T, string])[]; cur: NoInfer<T> | undefined; onPick(v: NoInfer<T>): void; label?: string }) {
   return <div className="seg" role="group" aria-label={label}>{items.map(([v, t]) => <button type="button" key={String(v)} aria-pressed={v === cur} onClick={() => onPick(v)}>{t}</button>)}</div>;
 }
 /** 文字输入。lazy：离开输入框或按回车才算改完，用在“改一下就执行一条命令”的地方 */

@@ -37,7 +37,7 @@ export function BatchEditor({ ids, onClose }: { ids: string[]; onClose(): void }
       <button type="button" className="btn pri" disabled={busy || !items.length || !!bad.length} onClick={async () => { if (await run('update_widgets', { items })) onClose(); }}>保存</button>
     </>}>
       <Section title="大小和外观">
-        <Line label="宽度"><Seg label="宽度" items={[[0, '不改'], [3, '1/4'], [4, '1/3'], [6, '一半'], [8, '2/3'], [12, '整行']] as const} cur={size.w ?? 0} onPick={v => setSize(s => ({ ...s, w: v || undefined }))} /></Line>
+        <Line label="宽度"><Seg label="宽度" items={[[0, '不改'], [3, '1/4'], [4, '1/3'], [6, '一半'], [8, '2/3'], [12, '整行']] as const} cur={(size.w ?? 0) as 0} onPick={v => setSize(s => ({ ...s, w: v || undefined }))} /></Line>
         <Line label="高度"><NumBox int min={48} max={2000} label="高度" placeholder="不改" suffix="px" value={size.h} onChange={h => setSize(s => ({ ...s, h: h && Math.round(h / 8) * 8 }))} /></Line>
         <Line label="外观"><Seg label="外观" items={[KEEP, ['card', '卡片'], ['plain', '无底色']] as const} cur={(style.look as '') ?? ''} onPick={v => put('look', v || undefined)} /></Line>
         {any('legend') && <Line label="图例"><Seg label="图例" items={[KEEP, ['top', '上面'], ['bottom', '下面'], ['none', '不显示']] as const} cur={(style.legend as '') ?? ''} onPick={v => put('legend', v || undefined)} /></Line>}
