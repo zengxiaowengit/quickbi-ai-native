@@ -566,21 +566,21 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   create_release: {
-    kind: 'edit', rare: true, board: false, undoable: false, title: '打发布标签', desc: '给全部配置打一个标签（快照），大改前用。', params: O({ name: S('名称，1–40 字，如“v1.2 上线前”'), note: S('说明') }, ['name']),
+    kind: 'edit', rare: true, board: false, undoable: false, title: '存快照', desc: '把现在的全部看板、数据集和目录记下来，大改前用。', params: O({ name: S('名称，1–40 字，如“改版之前”'), note: S('说明') }, ['name']),
     say: a => a.name,
     async run(a: { name: string; note?: string }, e) {
       await e.whenSaved();
-      if (e.dirty()) fail('还有修改没有保存成功，请稍后再打标签');
+      if (e.dirty()) fail('还有修改没有保存成功，请稍后再存快照');
       const r = await e.store.createRelease(a.name, a.note ?? '');
       return { release: r.id, name: r.name, docs: Object.keys(r.docs).length };
     }
   },
   restore_release: {
-    kind: 'edit', rare: true, level: 'danger', board: false, title: '回到发布标签', desc: '把全部看板、数据集、目录回到某个标签时的状态，之后新建的会被删除。用户明确要求时才用。', params: O({ release: I('标签编号，见 list_releases', 1) }, ['release']),
+    kind: 'edit', rare: true, level: 'danger', board: false, title: '回到快照', desc: '把全部看板、数据集、目录回到某个快照时的样子，之后新建的进回收站。用户明确要求时才用。', params: O({ release: I('快照编号，见 list_releases', 1) }, ['release']),
     say: a => `#${a.release}`,
     async run(a: { release: number }, e) {
       if (!e.canPublish) fail('当前用户没有发布权限');
-      const r = (await e.store.releases()).find(x => x.id === a.release) ?? fail(`没有发布标签 ${a.release}`), next: Record<DocKey, unknown | null> = {};
+      const r = (await e.store.releases()).find(x => x.id === a.release) ?? fail(`没有快照 ${a.release}`), next: Record<DocKey, unknown | null> = {};
       for (const [k, v] of Object.entries(r.docs)) next[k] = await e.store.version(k, v);
       const { dashboards, datasets, published } = e.conf;
       for (const k of [MENU_KEY, ...Object.keys(dashboards).map(id => docKey('dashboard', id)), ...Object.keys(datasets).map(id => docKey('dataset', id)), ...Object.keys(published).map(id => docKey('published', id))]) if (!(k in next)) next[k] = null;

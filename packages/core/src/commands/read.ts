@@ -243,7 +243,7 @@ export const readCommands: Record<string, CommandDef> = {
     run: async (a: { kind?: DocKind }, e) => ({ items: await e.store.deleted(a.kind ?? 'dashboard') })
   },
   list_releases: {
-    kind: 'read', rare: true, board: false, title: '查看发布标签', desc: '发布标签列表。标签是某一时刻全部配置的快照。', params: O(),
+    kind: 'read', rare: true, board: false, title: '查看快照', desc: '快照列表。快照记下某一时刻的全部看板、数据集和目录。', params: O(),
     run: async (_a, e) => ({ items: (await e.store.releases()).map(({ docs, ...r }) => ({ ...r, docs: Object.keys(docs).length })) })
   },
 

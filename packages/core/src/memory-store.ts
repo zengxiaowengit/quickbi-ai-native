@@ -1,4 +1,4 @@
-// 内存配置库：和数据库版（@anbi/server）同样的语义——按文档加锁、留历史、回收站、发布标签、推送变更。
+// 内存配置库：和数据库版（@anbi/server）同样的语义——按文档加锁、留历史、回收站、快照、推送变更。
 // 用于测试、离线演示，以及接入方还没有配置服务时先跑起来。
 import { docKey, docsOf, docTitle, fromDocs, parseKey, putDoc } from './docs';
 import { checkShare, resolveShare } from './share';
@@ -93,7 +93,7 @@ export function createMemoryStore(seed?: BIConfig | null, o: MemoryStoreOptions 
       },
       async releases() { return clone(st.releases).reverse(); },
       async createRelease(name, note) {
-        if (!name?.trim() || name.length > 40) fail('发布标签需要 1–40 字的名称');
+        if (!name?.trim() || name.length > 40) fail('快照需要 1–40 字的名称');
         const r: Release = { id: st.releases.length + 1, name: name.trim(), note: note ?? '', by: user.name, at: now(), docs: Object.fromEntries([...st.docs].map(([k, rs]) => [k, rs.at(-1)!.version])) };
         st.releases.push(r);
         return clone(r);

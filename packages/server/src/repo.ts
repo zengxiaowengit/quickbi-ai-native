@@ -276,7 +276,7 @@ FROM anbi_doc_version v LEFT JOIN anbi_commit c ON c.revision = v.revision WHERE
       return rows.map(r => ({ id: Number(r.id), name: r.name, note: r.note, by: r.user_name, at: r.at, docs: Object.fromEntries(Object.entries(JSON.parse(r.docs) as Record<DocKey, number>).filter(([k]) => !hidden(k, visible))) }));
     },
     async createRelease(user: User, name: string, note = ''): Promise<Release> {
-      if (typeof name !== 'string' || !name.trim() || name.length > 40) fail('发布标签需要 1–40 字的名称');
+      if (typeof name !== 'string' || !name.trim() || name.length > 40) fail('快照需要 1–40 字的名称');
       if (typeof note !== 'string' || note.length > 500) fail('发布说明最多 500 字');
       return write(async x => {
         const docs = Object.fromEntries((await x.all<DocRow>('SELECT kind, id, version FROM anbi_doc')).map(r => [docKey(r.kind, r.id), Number(r.version)]));

@@ -5,7 +5,7 @@
 //   GET  /me                                   当前用户、能做什么、全局设置
 //   GET  /config                               配置快照           POST /config/commit      提交改动（乐观锁，冲突 409）
 //   GET  /config/history?key=                  文档历史           GET  /config/version?key=&v=  某个版本
-//   GET  /config/deleted?kind=                 回收站             GET|POST /config/releases   发布标签
+//   GET  /config/deleted?kind=                 回收站             GET|POST /config/releases   快照
 //   GET  /config/audit?limit=&before=          操作审计           GET  /config/events      变更推送（SSE）
 //   GET  /lineage?table=&column=&dataset=      血缘：库表字段 → 数据集 → 看板 → 图，给中台拉取
 //   GET|PUT /prefs                             个人偏好           POST /track              记下打开看板、导出

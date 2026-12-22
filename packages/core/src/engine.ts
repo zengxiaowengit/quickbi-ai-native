@@ -679,7 +679,7 @@ export class Engine {
     this.queueSave({ ...(this.current ?? { by: 'user', command: back ? 'undo' : 'redo' }), text: `${back ? '撤销' : '重做'}：${p.text}` });
     return p;
   }
-  /** 直接写入文档（恢复历史版本、发布标签用）。走 edit，所以可以撤销 */
+  /** 直接写入文档（恢复历史版本、快照用）。走 edit，所以可以撤销 */
   putDocs(docs: Record<DocKey, unknown | null>, then?: (c: BIConfig) => void) {
     this.edit(c => { for (const [k, v] of Object.entries(docs)) putDoc(c, k, v); then?.(c); });
   }

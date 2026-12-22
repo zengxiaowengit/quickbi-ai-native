@@ -49,7 +49,7 @@ describe('配置库（SQLite）', () => {
     await expect(repo.version('dashboard:overview', 9)).rejects.toThrow(/没有版本 9/);
   });
 
-  test('删除进回收站；发布标签记录所有文档的版本；偏好；审计', async () => {
+  test('删除进回收站；快照记录所有文档的版本；偏好；审计', async () => {
     const repo = await createRepo(openSqlite(':memory:'));
     await repo.seed(seedConfig);
     const menu = clone(seedConfig.menu);

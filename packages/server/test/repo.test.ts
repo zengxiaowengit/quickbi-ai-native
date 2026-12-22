@@ -92,7 +92,7 @@ describe('只能看一部分看板的编辑者', () => {
     const r = await open(), { a } = conf().datasets;
     await expect(r.commit(li, [{ kind: 'dataset', id: 'a', body: { ...a, dims: { city: { label: '城市' } } }, base: 1 }], {}, only('two'))).rejects.toThrow('这个改动会影响你看不到的看板，不能保存，请联系管理员');
   });
-  test('历史、回收站、审计、发布标签都不透露看不到的看板', async () => {
+  test('历史、回收站、审计、快照都不透露看不到的看板', async () => {
     const r = await open(), v = new Set(['two']);
     await r.commit(admin, [{ kind: 'dashboard', id: 'one', body: board('机密看板'), base: 1 }], { text: '修改看板：机密看板' });
     await r.createRelease(admin, 'v1');

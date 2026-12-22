@@ -57,7 +57,7 @@ describe('多人编辑', () => {
   });
 });
 
-describe('版本历史、回收站、发布标签', () => {
+describe('版本历史、回收站、快照', () => {
   test('历史版本、差别、恢复（恢复也是新版本）', async () => {
     const e = await boot();
     await e.run('update_widget', { widget: 'mix', patch: { title: '类型占比' } });
@@ -86,7 +86,7 @@ describe('版本历史、回收站、发布标签', () => {
     expect((await e.run('list_deleted', {})).items).toHaveLength(0);
   });
 
-  test('打发布标签后大改，可以整体回到标签时的状态', async () => {
+  test('存快照后大改，可以整体回到那时的状态', async () => {
     const e = await boot();
     const r = await e.run('create_release', { name: 'v1 上线' });
     const before = clone(e.conf);

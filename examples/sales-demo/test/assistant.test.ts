@@ -249,7 +249,7 @@ describe('演示助手', () => {
     expect(Object.keys(e.conf.dashboards)).toHaveLength(before);
   });
 
-  test('配置类说法：提示信息、目录、检查、版本历史、发布标签', async () => {
+  test('配置类说法：提示信息、目录、检查、版本历史、快照', async () => {
     const e = await createEngine({ store: createMemoryStore(seedConfig, { types: builtinWidgets }), source }, 'overview'), agent = createDemoAgent(e, { pace: 0 }), steps: AgentStep[] = [];
     expect(await agent.send('柱图提示里加上利润率', { onStep: s => steps.push(s) })).toMatch(/区域订单销售情况.+利润率/);
     expect(e.widget('area').tips).toEqual(['rate']);
@@ -258,7 +258,7 @@ describe('演示助手', () => {
     expect(await agent.send('检查一下这个看板')).toMatch(/检查了 \d+ 个组件/);
     await e.whenSaved();
     expect(await agent.send('这个看板谁改过')).toMatch(/v2 .+（AI）.+提示信息/);
-    expect(await agent.send('打个发布标签')).toMatch(/发布标签 #1/);
+    expect(await agent.send('存个快照')).toMatch(/已存快照/);
     expect(steps.every(s => s.ok)).toBe(true);
   });
 

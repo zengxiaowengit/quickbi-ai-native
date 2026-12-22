@@ -8,7 +8,7 @@ const TABLES: Record<string, Table> = {
   anbi_doc: { note: '每个文档的当前版本，body 为空表示已删除', cols: `kind VARCHAR(16) NOT NULL, id VARCHAR(64) NOT NULL, version INTEGER NOT NULL, body LONG, ${WHO}, actor VARCHAR(16) NOT NULL, at VARCHAR(32) NOT NULL, PRIMARY KEY (kind, id)` },
   anbi_doc_version: { note: '每个文档的全部历史版本', cols: `kind VARCHAR(16) NOT NULL, id VARCHAR(64) NOT NULL, version INTEGER NOT NULL, body LONG, ${WHO}, actor VARCHAR(16) NOT NULL, at VARCHAR(32) NOT NULL, text VARCHAR(500) NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY (kind, id, version)` },
   anbi_commit: { note: '每次提交一行：全局修订号、谁、哪条命令、涉及的文档', cols: `revision INTEGER NOT NULL PRIMARY KEY, at VARCHAR(32) NOT NULL, ${WHO}, actor VARCHAR(16) NOT NULL, command VARCHAR(200) NOT NULL, text VARCHAR(500) NOT NULL, docs LONG NOT NULL` },
-  anbi_release: { note: '发布标签：某一时刻所有文档的版本号', cols: `id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(40) NOT NULL, note VARCHAR(500) NOT NULL, ${WHO}, at VARCHAR(32) NOT NULL, docs LONG NOT NULL` },
+  anbi_release: { note: '快照：某一时刻所有文档的版本号', cols: `id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(40) NOT NULL, note VARCHAR(500) NOT NULL, ${WHO}, at VARCHAR(32) NOT NULL, docs LONG NOT NULL` },
   anbi_pref: { note: '个人偏好', cols: 'user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL' },
   anbi_share: { note: '分享链接：定义和条件，不含数据', cols: `id VARCHAR(32) NOT NULL PRIMARY KEY, body LONG NOT NULL, ${WHO}, at VARCHAR(32) NOT NULL, expires_at VARCHAR(32)` },
   anbi_state: { note: '库自身的状态，以及多个副本之间“谁来做这件事”的约定', cols: 'k VARCHAR(64) NOT NULL PRIMARY KEY, v VARCHAR(500) NOT NULL' },

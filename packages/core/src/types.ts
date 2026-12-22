@@ -333,19 +333,19 @@ export interface ConfigSnapshot {
   meta: Record<DocKey, DocMeta>;
   /** 全局修订号，每次提交加一 */
   revision: number;
-  /** 只含当前用户能看到的看板：还有别的看板没有列出来，新建看板自动起 id 时要避开它们 */
+  /** 只含当前用户能看到的看板：还有别的看板没有列出来 */
   partial?: boolean;
 }
 export interface CommitResult { meta: Record<DocKey, DocMeta>; revision: number; /** 目录和别人刚提交的改动合在了一起，实际保存的和提交的不完全一样 */ merged?: boolean }
 export interface VersionInfo extends DocMeta { text: string; deleted: boolean }
 export interface DeletedDoc { kind: DocKind; id: string; title: string; version: number; by: string; at: string }
-/** 发布标签：记下某一时刻所有文档的版本，可以整体回到这个状态 */
+/** 快照：记下某一时刻所有文档的版本，可以整体回到这个状态 */
 export interface Release { id: number; name: string; note: string; by: string; at: string; docs: Record<DocKey, number> }
 /** 配置库推送的变更：别人（或 AI 服务）提交后，打开的页面据此同步 */
 export interface ConfigEvent { revision: number; keys: DocKey[]; by: string; actor: Actor; text: string }
 
 // ———————————————————— 取数接口 ————————————————————
-// 产品只依赖这个接口。示例里是浏览器内的模拟数据；生产环境接查询服务（createHttpSource），
+// 产品只依赖这个接口。页面接查询服务（createHttpSource），
 // 由查询服务按 Dataset 把结构化请求编译成 SQL，用当前用户身份查 StarRocks，权限由 SR 控制。
 
 export interface QueryRequest {

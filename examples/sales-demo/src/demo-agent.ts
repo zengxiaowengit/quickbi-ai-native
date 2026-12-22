@@ -39,7 +39,7 @@ const HELP = `我是演示助手，没有接入大模型，只认得几类说法
 - 加一个各省份利润率排行、加一个明细页签、换成「另一个数据集」
 - 柱图显示数据标签、交叉表加上同比、柱图提示里加上利润
 - 检查一下、检查并修复、核对数字
-- 发布、撤销、这个看板谁改过、打个发布标签
+- 发布、撤销、这个看板谁改过、存个快照
 
 接入模型服务后可以自由提问和搭建看板。`;
 
@@ -90,9 +90,9 @@ async function respond(e: Engine, q: string, say: Say, call: Call) {
   if (/(新建|创建|做|搭|建).{0,10}(看板|报表)/.test(q)) return build(e, q, say, call);
   const folder = /(?:新建|创建|建)(?:一个|个)?「?(.{1,12}?)」?(?:目录|文件夹)/.exec(q);
   if (folder) { await call('create_folder', { title: folder[1] }); return say(`已在左侧新建目录“${folder[1]}”。`); }
-  if (/(打|建|创建).{0,4}(发布)?标签|发布一?版/.test(q)) {
-    const r = await call('create_release', { name: `${new Date().toLocaleDateString('zh-CN')} 快照`, note: '演示助手创建' });
-    return say(`已打发布标签 #${r.release}“${r.name}”，记录了 ${r.docs} 个配置文档的当前版本。之后可以在“历史版本”里整体回到这里。`);
+  if (/快照/.test(q)) {
+    const r = await call('create_release', { name: new Date().toLocaleDateString('zh-CN'), note: '演示助手创建' });
+    return say(`已存快照“${r.name}”。之后可以在“历史版本 → 全部快照”里整体回到现在的样子。`);
   }
   if (!e.hasBoard()) return say('现在还没有看板。可以说“新建一个渠道分析看板”。');
   // 说了标题就按标题，没说就看选中的

@@ -24,7 +24,7 @@ export interface CommandDef<Args = any> {
   ui?: boolean;
   /** false：没有任何看板时也能执行 */
   board?: boolean;
-  /** false：edit 命令不产生撤销记录（例如打发布标签） */
+  /** false：edit 命令不产生撤销记录（例如存快照） */
   undoable?: boolean;
   /** 给 AI 的标注，不写时按 kind：edit 为 edit，其余为 read。danger 是会删东西、影响看的人的操作，外部 AI 平台据此先问人 */
   level?: ToolLevel;

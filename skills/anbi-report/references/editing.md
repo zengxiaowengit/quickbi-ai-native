@@ -27,7 +27,7 @@
 ## 撤销和恢复
 
 - 刚改错的：`undo`。
-- 大改之前：`create_release` 打标签。改坏了用 `restore_release` 整体退回，会连带退回别的看板，要先问用户。
+- 大改之前：`create_release` 存快照。改坏了用 `restore_release` 整体退回，会连带退回别的看板，要先问用户。
 - 单张看板退回以前：`list_versions` 找版本，`get_version` 看差别，`restore_version` 恢复到草稿。
 - 误删的看板：`list_deleted` 找到，`restore_version` 恢复。
 - 不要这一轮改的：`discard_draft` 把草稿恢复成线上的样子，会丢掉别人没发布的修改，先问用户。
