@@ -22,4 +22,5 @@ export { checkShare, resolveShare, shareConfig, openShare, embedCode, MAX_SHARE_
 export { check, compact, S, B, N, I, A, O, type Schema } from './schema';
 export { dimExpr, filterSql, isActive, needsDates, NULL_LABEL, quote, sourceSql, toColumnsSql, toCountSql, toDateRangeSql, toDatesSql, toDetailSql, toPreviewSql, toSql, toTreeSql, toValuesSql, whereSql } from './sql';
 export { validateDetail, validateFilter, validateQuery } from './validate-request';
+export { hostAllowed } from './url';
 export { BIError, ConflictError, fail, clone, list, num, short, pct, growth, iso, parseDay, addDays, addMonths, addYears, monthEnd, spanDays, isDate, weekStart, GRAINS, GRAIN_NAME, lastYearOf, periodOf, periodRange, periods, shiftPeriod, PRESETS, presetRange } from './util';

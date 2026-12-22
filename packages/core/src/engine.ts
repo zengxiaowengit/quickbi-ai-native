@@ -122,7 +122,7 @@ export class Engine {
     this.types = { ...builtinWidgets, ...o.widgetTypes };
     this.store = o.store ?? createMemoryStore(o.config, { types: this.types, user: o.user });
     this.user = o.user ?? { id: 'anonymous', name: '访客' };
-    this.settings = { trendColor: 'cn', defaultRange: 'year', controls: ['date'], ...o.settings };
+    this.settings = { trendColor: 'cn', defaultRange: 'year', controls: ['date'], exportLimit: 50_000, watermark: true, ...o.settings };
     this.commands = { ...builtinCommands, ...o.commands };
     this.maxUndo = o.maxUndo ?? 50;
     this.canEdit = o.canEdit ?? true;
@@ -778,8 +778,8 @@ export class Engine {
   }
   /** 标准工具定义（name / description / inputSchema），可直接用于函数调用或 MCP Server。headless 为 true 时去掉只在界面上有意义的命令 */
   tools(o: { headless?: boolean } = {}): Tool[] {
-    // 无界面时去掉只对界面有意义的命令；没有编辑权限时不给修改类命令，AI 不会白白尝试
-    return Object.entries(this.commands).filter(([, c]) => !(o.headless && c.ui) && (this.canEdit || c.kind !== 'edit')).map(([name, c]) => ({ name, description: c.desc, inputSchema: compact(c.params) }));
+    // 无界面时去掉只对界面有意义的命令；没有编辑、导出权限时不给对应的命令，AI 不会白白尝试
+    return Object.entries(this.commands).filter(([k, c]) => !(o.headless && c.ui) && (this.canEdit || c.kind !== 'edit') && (this.canExport || !k.startsWith('export_'))).map(([name, c]) => ({ name, description: c.desc, inputSchema: compact(c.params) }));
   }
 
   /** 当前看板的完整描述，给 AI 用 */

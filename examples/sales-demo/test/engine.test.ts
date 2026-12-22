@@ -18,8 +18,10 @@ describe('取数与组件', () => {
       for (const w of e.board().widgets) for (let v = 0; v < (w.variants?.length ?? 1); v++) {
         if (w.variants) await e.run('set_widget_view', { widget: w.id, variant: v });
         const d = await e.widgetData(w);
+        // 文字、网页没有数据行：看内容在不在，{{…}} 有没有全部换掉
+        if (e.types[w.type].still) { expect(d.text, `${id}/${w.id}`).toBeTruthy(); expect(d.text).not.toMatch(/\{\{|--/); continue; }
         expect(d.rows.length, `${id}/${w.id}`).toBeGreaterThan(0);
-        if (!e.types[w.type].still) expect(d.sql).toMatch(/SELECT/);
+        expect(d.sql).toMatch(/SELECT/);
       }
     }
   });

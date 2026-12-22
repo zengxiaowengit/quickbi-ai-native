@@ -208,6 +208,7 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 - 条件格式用独立的状态色 `--good` / `--warn` / `--bad`，不占用图表色板。每种状态都配了符号（✓ ! ✕），色弱用户和打印时也能区分。浅色、深色主题各有一组取值，单元格底色上的对比度都在 5:1 以上。
 - 组件修改的合并规则（`patchWidget`，`update_widget`、组件编辑器、显示设置共用一套）：只改传入的属性，没传的不变，`null` 删除；`style` 按设置项合并，只传要改的那几项，某项为 `null` 表示去掉这项设置，`colors`、`formats` 再按维度取值 / 指标合并；辅助线、条件格式、单个指标的格式和所有数组（维度、指标、快速计算、筛选、提示信息）整体替换，不会留下旧的子字段，也不会按位置错拼。`update_widget` 返回 `updated`：修改后这些属性的完整值，AI 能马上核对结果。组件编辑器用 `widgetPatch(原定义, 新定义)` 只交出改动。
 - `requestKey` 不包含 `style`，所以只改样式不会重新取数。`update_widget` 只改标题、尺寸、样式时，保留组件当前的下钻、页签和排序。
+- 导出在 `packages/react/src/export/`，用到时才加载：`content.ts` 取数和条件的说法，`table.ts` 表格模型（多级表头、行头合并、小计），Excel、打印、图片都从它们出。`xlsx.ts` + `zip.ts` 自己写文件，不依赖第三方库。打印（`pages.tsx`）不截屏：在页面外按纸张宽度重新画一遍，量出高度后由 `paginate.ts` 分排、拆页（纯计算，有单元测试），图表用 SVG 重画。明细表在纸面上最多 100 行，其他表 300 行，超过时注明。
 - 提示信息列在 `WidgetData.cols` 里带 `tip: true`：图表的悬停提示、“查看数据”和导出 CSV 会显示它们，图形本身不画。比率指标的分子分母会一起查，堆积图按类别汇总后重算。
 - 界面入口：编辑模式下组件的 ✎ 打开组件编辑器（数据 / 样式 / 交互 / JSON 四页，右侧实时预览）；⋮ 菜单 →“显示设置”快速切换常用样式。两种方式和 AI 一样调用 `update_widget`，都可以撤销。
 - 看板统一配色（`widgets/palette.ts`）：没有固定颜色时，同一个看板里同一个指标、同一个维度取值在所有图表里颜色相同。指标按在看板上第一次用颜色画出来的顺序取色（柱图的每个指标、趋势线、排行榜和目标完成率的条、交叉表的数据条；指标卡、散点、热力图、明细不占颜色）；维度取值按数据集声明的顺序，没声明的按在这个看板上第一次画出来的顺序记住，筛选后颜色不变，不按名次上色；“其他”是灰色。一个图表里撞色时（看板上超过 8 个指标或取值）后一个顺延到这个图表还没用的颜色。颜色只记主题色的序号，深色、浅色主题各自取值；HTML 组件用 `var(--sN)`，跟着主题变。
@@ -347,7 +348,9 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 | 命令 | `createEngine({ commands })` / `createApi({ commands })`，会自动出现在工具列表和 MCP 里 |
 | 模型 | 服务端 `createApi({ llm: { protocol, upstream, apiKey?, model?, fallbacks?, headers?(user, req) } })` 转发模型请求；页面用 `@anbi/ai/openai` 或 `@anbi/ai/claude`，或实现 `Agent`（`send` / `reset` / `label`），工具执行统一用 `engineToolset(engine).run` |
 | AI 接入入口 | `<Anbi connect>` 显示“AI 接入”面板 |
-| 导出 | `<Anbi download={...}>` 自定义下载方式 |
+| 导出 | `<Anbi download={...}>` 自定义下载方式；`canExport: false` 关掉导出；`settings.exportLimit` 行数上限（默认 5 万）；`settings.watermark` 图片和打印的水印（默认“导出人 时间”，`false` 不加，也可以写文字，`{user}`、`{time}` 会替换） |
+| 自己的图表 | `registerRenderer(类型, chartRenderer(生成配置的函数))`：打印和导出图片会按纸张大小重新画；直接给 React 组件时按页面上的样子画 |
+| 嵌入网页、外部图片 | `settings.embedHosts`：允许的域名，`*.example.com` 含子域名；端口不是默认的要写上 |
 | 外观 | 覆盖 `.anbi` 上的 CSS 变量（`--pri`、色板 `--s1..--s8`、状态色 `--good` / `--warn` / `--bad` 等），深色模式有一组独立的取值；`<Anbi theme>` 固定主题 |
 
 ### 数据集约定
