@@ -1,6 +1,7 @@
 // 数据库访问的最小接口。配置库只用到参数化的 SELECT / INSERT / UPDATE 和事务，换数据库只要实现这个接口。
 // 自带两种：SQLite（Node 内置 node:sqlite，单机部署、开发、测试）和 MySQL（传入 mysql2/promise 的连接池）。
 import { DatabaseSync } from 'node:sqlite';
+import { sleep } from './util';
 
 export type SqlValue = string | number | null;
 export interface SqlExec {
@@ -16,6 +17,24 @@ export interface SqlDb extends SqlExec {
   close(): Promise<void>;
 }
 
+const code = (e: unknown) => (e as { code?: string })?.code ?? '', sqlite = (e: unknown) => (e as { errcode?: number })?.errcode ?? 0;
+/** 几个副本同时写时数据库报的错：主键重复、死锁、等锁超时、库正忙。整个事务重做一遍就能分出先后 */
+export const isRace = (e: unknown) => ['ER_DUP_ENTRY', 'ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(code(e)) || [1555, 2067].includes(sqlite(e)) || isBusy(e);
+/** SQLite 正被另一个连接写。扩展错误码的低 8 位是基本错误码：5 忙、6 表被锁 */
+const isBusy = (e: unknown) => [5, 6].includes(sqlite(e) & 0xff);
+/** 数据库连不上：用内存里的配置继续展示，写操作提示稍后再试 */
+export const isDown = (e: unknown) => /^(ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE|PROTOCOL_|ER_CON_COUNT|ER_SERVER_SHUTDOWN|ER_ACCESS_DENIED|POOL_CLOSED|DB_TIMEOUT)/.test(code(e)) || /database is not open|Pool is closed/.test((e as Error)?.message ?? '');
+
+/** 事务和别的副本撞上时重做，最多 6 次 */
+export async function txRetry<T>(db: SqlDb, fn: (x: SqlExec) => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try { return await db.tx(fn); } catch (e) {
+      if (!isRace(e) || i >= 5) throw e;
+      await sleep(5 + Math.random() * 30 * (i + 1));
+    }
+  }
+}
+
 const vals = (ps: SqlValue[] = []) => ps.map(v => (v === undefined ? null : v));
 
 /**
@@ -24,10 +43,13 @@ const vals = (ps: SqlValue[] = []) => ps.map(v => (v === undefined ? null : v));
  */
 export function openSqlite(file: string): SqlDb {
   const db = new DatabaseSync(file);
-  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  // 等锁不用 SQLite 自带的 busy_timeout：它是同步等，会把整个进程卡住。撞上了就让出，过一会儿再试
+  if (file !== ':memory:') db.exec('PRAGMA busy_timeout = 2000; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 0;');
   let chain: Promise<unknown> = Promise.resolve();
   const lock = <T>(fn: () => T | Promise<T>): Promise<T> => {
-    const p = chain.then(fn);
+    const p = chain.then(async () => {
+      for (const until = Date.now() + 5000; ;) try { return await fn(); } catch (e) { if (!isBusy(e) || Date.now() > until) throw e; await sleep(5 + Math.random() * 20); }
+    });
     chain = p.then(() => {}, () => {});
     return p;
   };
@@ -43,7 +65,7 @@ export function openSqlite(file: string): SqlDb {
     tx: fn => lock(async () => {
       db.exec('BEGIN IMMEDIATE');
       try { const r = await fn(raw); db.exec('COMMIT'); return r; }
-      catch (e) { db.exec('ROLLBACK'); throw e; }
+      catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e; }
     }),
     close: () => lock(() => { db.close(); })
   };
@@ -59,7 +81,7 @@ export interface MysqlPoolLike {
   end(): Promise<void>;
 }
 
-/** MySQL：用 mysql2/promise 的 createPool({ ..., multipleStatements: true }) 创建连接池后传入 */
+/** MySQL：用 mysql2/promise 的 createPool 创建连接池后传入。建表语句逐条执行，不需要打开 multipleStatements */
 export function mysqlDb(pool: MysqlPoolLike): SqlDb {
   const wrap = (q: (sql: string, ps?: unknown[]) => Promise<[unknown, unknown]>): SqlExec => ({
     all: async <T>(sql: string, ps?: SqlValue[]) => (await q(sql, vals(ps)))[0] as T[],
@@ -68,7 +90,7 @@ export function mysqlDb(pool: MysqlPoolLike): SqlDb {
   const base = wrap((s, p) => pool.query(s, p));
   return {
     dialect: 'mysql', ...base,
-    exec: async sql => { await pool.query(sql); },
+    exec: async sql => { for (const s of sql.split(/;\s*(?:\n|$)/)) if (s.trim()) await pool.query(s); },
     async tx(fn) {
       const c = await pool.getConnection();
       try {
