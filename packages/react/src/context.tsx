@@ -91,3 +91,6 @@ export function useUI(): UI {
   if (!u) throw new Error('useUI 需要放在 <Anbi> 内');
   return u;
 }
+
+/** 菜单右边的快捷键：Windows 上写 Ctrl；触屏上没有键盘，不写 */
+export const keyHint = (k: string) => (matchMedia('(pointer:coarse)').matches ? undefined : /mac/i.test(navigator.platform) ? k : k.replace('⌘', 'Ctrl+'));

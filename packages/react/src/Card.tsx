@@ -2,7 +2,7 @@
 import { useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { filterText, GRAIN_NAME, rangeText, type Engine, type WidgetDef } from '@anbi/core';
 import { useNear } from './canvas/lazy';
-import { useEditing, useEngine, useUI, type MenuEntry } from './context';
+import { keyHint, useEditing, useEngine, useUI, type MenuEntry } from './context';
 import { isBlank, useWidgetData, type Loaded } from './data';
 import { Icon } from './icons';
 import { showDetail, usePick, type Cell } from './pick';
@@ -47,9 +47,9 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
       ...(e.canExport ? [{ label: '导出 Excel', run: save('xlsx') }, { label: '导出 CSV', run: save('csv') }, ...(kind === 'table' ? [] : [{ label: '导出图片', run: save('png') }])] : [])
     ],
     edit ? [
-      { label: '编辑', hint: '双击', run: () => ui.panel({ kind: 'widget', id: w.id }) },
-      { label: '复制', hint: '⌘D', run: () => void ui.act('copy_widget', { widget: w.id }) },
-      { label: '删除', hint: 'Delete', danger: true, run: () => void ui.act('remove_widget', { widget: w.id }) }
+      { label: '编辑', hint: keyHint('双击'), run: () => ui.panel({ kind: 'widget', id: w.id }) },
+      { label: '复制', hint: keyHint('⌘D'), run: () => void ui.act('copy_widget', { widget: w.id }) },
+      { label: '删除', hint: keyHint('Delete'), danger: true, run: () => void ui.act('remove_widget', { widget: w.id }) }
     ] : []
   ];
   const items = groups.filter(g => g.length).flatMap((g, i) => (i ? ['-' as const, ...g] : g)), unit = still ? '' : unitOf(e, x), bare = isBare(w), grains = t?.grain ? e.grains(ds) : [];

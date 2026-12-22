@@ -1,7 +1,7 @@
 // 页签栏：点击切换；编辑时可以加、双击改名、拖动排序、删除。组件拖到页签上停一下会切过去。
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { areaWidgets, MAX_TABS, type BoardTab } from '@anbi/core';
-import { useEditing, useEngine, useUI, type MenuEntry } from '../context';
+import { keyHint, useEditing, useEngine, useUI, type MenuEntry } from '../context';
 import { Icon } from '../icons';
 import { dropIndex, movedIndex } from './geometry';
 
@@ -23,7 +23,7 @@ export function TabBar() {
     ui.menu(at, [{ caption: `「${t.title}」里的 ${n} 个组件` }, ...rest.map(x => ({ label: `移到「${x.title}」`, run: run(x.id) })), { label: '移到页签上方', run: run('') }, '-', { label: '一起删除', danger: true, run: run() }]);
   };
   const menu = (t: BoardTab, i: number, at: HTMLElement) => ui.menu(at, [
-    { label: '改名', hint: '双击', run: () => setName(t.id) },
+    { label: '改名', hint: keyHint('双击'), run: () => setName(t.id) },
     { label: '左移', disabled: !i, run: () => void ui.act('update_tab', { tab: t.id, index: i - 1 }) },
     { label: '右移', disabled: i === tabs.length - 1, run: () => void ui.act('update_tab', { tab: t.id, index: i + 1 }) },
     '-', { label: '删除页签', danger: true, run: () => remove(t, at) }

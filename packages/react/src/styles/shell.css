@@ -172,7 +172,7 @@
 .anbi .ph-n i{font-style:normal;font-size:12px}
 .anbi .ph-grip{cursor:grab;color:var(--mute);padding:8px 2px;touch-action:none}
 .anbi .ph-set .ti{width:24px;height:18px}
-.anbi .ph-set.inline{width:auto;max-height:none;margin-top:10px}
+.anbi .ph-set.inline{width:auto;max-height:none;margin:10px 0}
 
 @media(max-width:1180px){
 .anbi .aside{position:absolute;inset:0 0 0 auto;z-index:30;box-shadow:var(--shade);width:min(380px,100%)}
@@ -221,6 +221,8 @@
 /* 按容器宽度：真手机和预览手机的框里都生效 */
 @container(max-width:520px){
 .anbi .head{padding:8px 0 4px;gap:0;flex-wrap:wrap}
+/* 日期、自动刷新、数据范围另起一行 */
+.anbi .head::before{content:'';order:1;flex:0 0 100%}
 .anbi h1{font-size:17px}
 .anbi .head>.gap{flex:1 0 0}
 .anbi .head .icon{width:32px;height:32px}

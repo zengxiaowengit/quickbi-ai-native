@@ -1,6 +1,6 @@
 // 选中组件后，画布下方的工具条：对齐、等宽等高、移到页签、复制、层次、删除。
 import type { MouseEvent, ReactNode } from 'react';
-import { useEditing, useEngine, useUI, type MenuEntry } from '../context';
+import { keyHint, useEditing, useEngine, useUI, type MenuEntry } from '../context';
 import { Icon } from '../icons';
 import { align, type Align } from './geometry';
 import { useStage } from './stage';
@@ -26,8 +26,8 @@ export function SelectBar() {
       {tabs.length > 0 && <Btn icon={<Icon.tab />} label="移到" menu onClick={menu([{ caption: '移到页签' }, ...tabs.map(t => ({ label: t.title, disabled: here(t.id), run: move(t.id) })), { label: '页签上方（一直显示）', disabled: here(''), run: move('') }])} />}
       {free && <><Btn icon={<Icon.front />} label="置前" title="放到最上层" onClick={() => void ui.act('move_widget', { widgets: ids, layer: 'front' })} /><Btn icon={<Icon.back />} label="置后" title="放到最下层" onClick={() => void ui.act('move_widget', { widgets: ids, layer: 'back' })} /></>}
       <Btn icon={<Icon.copy />} label="复制" menu onClick={menu([
-        { label: '在旁边复制一份', hint: '⌘D', run: () => void ui.act('copy_widget', { widgets: ids }) },
-        { label: '复制，到别的看板粘贴', hint: '⌘C', run: () => void stage.copy(ids) }
+        { label: '在旁边复制一份', hint: keyHint('⌘D'), run: () => void ui.act('copy_widget', { widgets: ids }) },
+        { label: '复制，到别的看板粘贴', hint: keyHint('⌘C'), run: () => void stage.copy(ids) }
       ])} />
       <Btn icon={<Icon.trash />} label="删除" title="删除（Delete）" onClick={() => void ui.act('remove_widget', { widgets: ids })} />
       <button className="icon" aria-label="取消选中" title="取消选中（Esc）" onClick={() => void ui.act('select_widgets', { widgets: [] })}><Icon.close /></button>
