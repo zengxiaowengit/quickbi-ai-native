@@ -69,9 +69,8 @@ export function errorForModel(e: Pick<Engine, 'commands' | 'types'>, name: strin
     if (status === 403 || /没有.*权限/.test(msg)) return '这是权限限制，直接告诉用户，不要换别的命令绕过';
     if (status === 504 || /超时/.test(msg)) return '缩短时间范围或加条件再查，不要原样重试';
     if (c && /^(缺少参数|不支持的参数|参数 )|应为 (string|number|integer|boolean|object|array)/.test(msg)) return `${name} 的参数：${paramsText(c.params)}`;
-    if (/还没有打开看板|还没有看板/.test(msg)) return '';
     const a = (args ?? {}) as Obj, w = (isObj(a.widget) ? a.widget : isObj(a.patch) ? a.patch : null), type = typeof w?.type === 'string' && Object.hasOwn(e.types, w.type) ? w.type : null;
-    if (/不支持样式|不支持快速计算|不支持提示信息|不支持的属性|必须有|维度|指标/.test(msg) && ['add_widget', 'update_widget', 'update_widgets', 'create_dashboard'].includes(name)) return `用 describe_widget${type ? ` { types: ["${type}"] }` : ''} 看写法，字段用 describe_data 里的 key`;
+    if (/^组件「/.test(msg) && !/可用：|支持：/.test(msg)) return `用 describe_widget${type ? ` { types: ["${type}"] }` : ''} 看写法，字段用 describe_data 里的 key`;
     return '';
   })();
   return tip ? `${msg}${end}${tip}` : msg;
