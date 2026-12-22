@@ -3,9 +3,19 @@ import type { Engine } from '../engine';
 import { A, B, I, O, S } from '../schema';
 import { THEME_MODES, type DialogMode, type Filter, type Grain, type Layout, type Range, type RowsQuery, type SortSpec, type ThemeMode, type WidgetDef } from '../types';
 import { BIError, fail, periodRange } from '../util';
+import { hostAllowed } from '../url';
 import { isTime } from '../validate';
 import { DID, FILTERS_REF, ftxt, GRAIN_ENUM, RANGE_REF, rtxt, THEME_NAMES, title, WID, WIDS, type CommandDef } from './shared';
 
+/** 外部链接的地址：{字段} 换成点中的取值，没点中的从当前条件里取（只选了一个值时）。只允许 settings.embedHosts 里的 http、https 网站 */
+export function linkUrl(e: Engine, w: WidgetDef, values: Record<string, string>): string {
+  if (!w.href) fail(`组件 ${w.id} 没有设置外部链接（href）`);
+  const one = new Map(e.conditions(w).filters.filter(f => (f.op ?? 'in') === 'in' && f.values.length === 1).map(f => [f.field, f.values[0]])), lost: string[] = [];
+  const url = w.href.replace(/\{([^}]*)\}/g, (_, k: string) => { const v = values[k] ?? one.get(k); if (v == null) lost.push(e.label(k, e.dsOf(w))); return encodeURIComponent(v ?? ''); });
+  if (lost.length) fail(`打开这个链接需要先选定一个${lost.join('、')}`);
+  if (!hostAllowed(url, e.settings.embedHosts)) fail(`不能打开 ${url.slice(0, 80)}：只允许打开管理员允许的网站（settings.embedHosts）`);
+  return url;
+}
 const NO_EXPORT = '你没有导出权限，需要的话请联系看板负责人';
 const resetPages = (e: Engine) => Object.values(e.state.widgets).forEach(w => { delete w.page; });
 const TIME_VALUE: [RegExp, Grain][] = [[/^\d{4}$/, 'year'], [/^\d{4}-Q[1-4]$/, 'quarter'], [/^\d{4}-\d\d$/, 'month'], [/^\d{4}-\d\d-\d\d$/, 'day'], [/^\d{4}-\d\d-\d\d \d\d:\d\d$/, 'minute']];
@@ -149,13 +159,21 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   show_detail: {
-    kind: 'view', ui: true, title: '看明细', desc: '弹窗看某个数字背后的明细，等于点图上的一格。filters、range 是点中的那一格。只要数据、不弹窗用 query_detail。',
-    params: O({ widget: WID, filters: FILTERS_REF, range: { ...O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), brief: { type: 'object', description: '{ from, to }' } } }, ['widget']),
+    kind: 'view', ui: true, title: '看明细', desc: '弹窗看某个数字背后的明细，等于点图上的一格。filters、range 是点中的那一格，sort 是先按什么排。只要数据、不弹窗用 query_detail。',
+    params: O({ widget: WID, filters: FILTERS_REF, range: { ...O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), brief: { type: 'object', description: '{ from, to }' } }, sort: O({ key: S('字段'), desc: B('是否降序') }, ['key', 'desc']) }, ['widget']),
     say: (a, e) => [e.widget(a.widget).title, a.filters && ftxt(e, a.filters, e.dsOf(e.widget(a.widget)))].filter(Boolean).join('，'),
-    async run(a: { widget: string; filters?: Filter[]; range?: Range }, e) {
+    async run(a: { widget: string; filters?: Filter[]; range?: Range; sort?: SortSpec }, e) {
       const w = e.widget(a.widget), filters = a.filters && await e.checkFilters(a.filters, e.dsOf(w).id);
-      e.state.dialog = { widget: w.id, mode: 'rows', ...(filters?.length && { filters }), ...(a.range && { range: a.range }) };
+      e.state.dialog = { widget: w.id, mode: 'rows', ...(filters?.length && { filters }), ...(a.range && { range: a.range }), ...(a.sort && { sort: a.sort }) };
       return 'dialog';
+    }
+  },
+  open_link: {
+    kind: 'view', ui: true, title: '打开外部页面', desc: '组件设置了外部链接（href）时，取得点中某个取值后要打开的地址，由页面在新窗口打开。', params: O({ widget: WID, values: { type: 'object', description: '点中的取值：{ 字段: 取值 }，如 { "cust_id": "10023" }' } }, ['widget']),
+    say: (a, e) => e.widget(a.widget).title,
+    run(a: { widget: string; values?: Record<string, string> }, e) {
+      const w = e.widget(a.widget);
+      return { url: linkUrl(e, w, a.values ?? {}) };
     }
   },
   select_widgets: {
@@ -230,7 +248,7 @@ export const viewCommands: Record<string, CommandDef> = {
       if (!l.edit) e.state.selected = [];
       if (l.edit === was) return preview ? 'page' : 'chrome';
       // 草稿和线上不一样时，显示的内容整个换了
-      if (e.hasBoard() && e.publishState() === 'changed') { const tab = e.state.tab; await e.openBoard(e.state.dash, e.board().tabs?.some(t => t.id === tab) ? tab : undefined); }
+      if (e.hasBoard() && e.publishState() === 'changed') { const tab = e.state.tab; await e.enter(e.state.dash); e.open(e.state.dash, e.board().tabs?.some(t => t.id === tab) ? tab : undefined); }
       return 'page';
     }
   }

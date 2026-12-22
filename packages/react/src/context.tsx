@@ -12,8 +12,14 @@ export function useEngine(): Engine {
   return e;
 }
 
-/** checked 不为 undefined 时是单选项（如主题），显示当前选中的一项 */
-export interface MenuItem { label: string; run(): void; checked?: boolean }
+/** 现在能不能改看板：在编辑模式里，并且不是在预览 */
+export function useEditing(): boolean {
+  const e = useEngine(), l = e.state.layout;
+  return e.canEdit && l.edit && !l.preview;
+}
+
+/** checked 不为 undefined 时是单选项（如主题），显示当前选中的一项。hint 是右侧的灰色小字（快捷键、个数） */
+interface MenuItem { label: string; run(): void; checked?: boolean; hint?: string; disabled?: boolean; danger?: boolean }
 export type MenuEntry = MenuItem | { caption: string } | '-';
 export type Anchor = HTMLElement | { x: number; y: number };
 
@@ -27,6 +33,8 @@ export type Panel =
   | { kind: 'datasets'; id?: string }
   | { kind: 'history'; tab?: 'versions' | 'published' | 'deleted' | 'releases' }
   | { kind: 'check' }
+  | { kind: 'publish' }
+  | { kind: 'access'; dataset: string }
   | { kind: 'connect' }
   | { kind: 'share'; widget?: string };
 
@@ -75,9 +83,16 @@ export interface UI {
   /** 分享页模式 */
   share?: ShareView;
 }
+/** 编辑时左侧显示什么：boards 看板目录，library 组件库 */
+export interface Side { side: 'boards' | 'library'; setSide(s: Side['side']): void }
+export const SideContext = createContext<Side>({ side: 'boards', setSide() {} });
+export const useSide = () => useContext(SideContext);
 export const UIContext = createContext<UI | null>(null);
 export function useUI(): UI {
   const u = useContext(UIContext);
   if (!u) throw new Error('useUI 需要放在 <Anbi> 内');
   return u;
 }
+
+/** 菜单右边的快捷键：Windows 上写 Ctrl；触屏上没有键盘，不写 */
+export const keyHint = (k: string) => (matchMedia('(pointer:coarse)').matches ? undefined : /mac/i.test(navigator.platform) ? k : k.replace('⌘', 'Ctrl+'));

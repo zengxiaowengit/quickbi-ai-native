@@ -1,7 +1,7 @@
 // 示例前端：连示例服务端（/api）。配置存在服务端数据库里，数据由服务端查询；人在界面上的操作和 AI 的操作走同一批命令。
 import { createRoot } from 'react-dom/client';
 import { BIError, createEngine, createHttpSource, createHttpStore, openShare, SHARE_BOARD, shareConfig, type Engine, type Settings, type ThemeMode, type User } from '@anbi/core';
-import { Anbi } from '@anbi/react';
+import { Anbi, StartError } from '@anbi/react';
 import { Assistant, type Agent } from '@anbi/ai';
 import '@anbi/react/styles.css';
 import '@anbi/ai/styles.css';
@@ -108,6 +108,6 @@ async function main() {
 }
 
 main().catch(e => {
-  document.getElementById('root')!.textContent = `启动失败：${e.message}`;
+  createRoot(document.getElementById('root')!).render(<StartError error={e} />);
   console.error(e);
 });

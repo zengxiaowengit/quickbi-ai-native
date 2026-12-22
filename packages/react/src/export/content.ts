@@ -58,8 +58,6 @@ export function widgetConditions(e: Engine, w: WidgetDef): string {
 }
 /** 数据截至哪天 */
 export const asOf = (e: Engine, dsId: string): string => { const d = e.dataRange(dsId); return d.time ?? d.to; };
-/** 看板用到的数据集，默认的在前 */
-export const setsOf = (e: Engine) => { const d = e.board(); return [...new Set([d.dataset, ...d.widgets.filter(w => !e.types[w.type]?.still).map(w => w.dataset ?? d.dataset)])]; };
 /** 数据范围：用谁的账号查、按什么过滤，让拿到文件的人知道这些数为什么是这些数 */
 export async function scopeText(e: Engine, ids: string[], j?: Job): Promise<string> {
   const menu = e.board().access === 'menu', by = menu ? '用公共账号查，能打开这个看板的人看到的数都一样' : `按 ${e.user.name} 自己的数据权限查`;

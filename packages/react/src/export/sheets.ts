@@ -1,6 +1,7 @@
 // 把组件的数据变成 Excel 工作表：数字是真数字（按原值，单位写在表头）、日期是真日期，交叉表的多级表头和行头合并，小计和合计加粗。
 import type { Col, Dataset, Engine, Row, WidgetDef } from '@anbi/core';
-import { asOf, boardConditions, count, joinNotes, scopeText, setsOf, stamp, titleOf, widgetConditions, type Got } from './content';
+import { asOf, boardConditions, count, joinNotes, scopeText, stamp, titleOf, widgetConditions, type Got } from './content';
+import { setsOf } from '../data';
 import type { Job } from './job';
 import { colLabel, dimCells, isNum, tableOf, timeKind, type Table } from './table';
 import { cellRef, colName, dateSerial, looksFormula, sheetNames, Styles, type XBook, type XCell, type XRow, type XSheet, type XStyle } from './xlsx';

@@ -1,68 +1,145 @@
 /* 顶栏 */
 .anbi .top{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;background:var(--card);border-bottom:1px solid var(--line)}
 .anbi .top strong{font-size:16px}
-.anbi .brand{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.anbi .tag{white-space:nowrap}
-.anbi .tag{font-size:12px;color:var(--ink2);border:1px solid var(--line);border-radius:3px;padding:1px 6px}
-.anbi .top .gap{flex:1}
-.anbi .user{display:flex;align-items:center;gap:6px;color:var(--ink2);font-size:13px;padding-left:6px}
+.anbi .brand{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.anbi .tag{font-size:12px;color:var(--ink2);border:1px solid var(--line);border-radius:3px;padding:1px 6px;white-space:nowrap}
+.anbi .gap{flex:1}
+.anbi .user{display:flex;align-items:center;gap:6px;color:var(--ink2);font-size:13px;padding-left:6px;white-space:nowrap}
 .anbi .user i{width:24px;height:24px;border-radius:50%;background:var(--pri-bg);color:var(--pri);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:600}
-.anbi .ai-btn{height:30px;padding:0 10px;border-radius:4px;border:1px solid var(--line);display:flex;align-items:center;gap:6px;color:var(--ink2)}
-.anbi .ai-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4}
+.anbi .ai-btn{height:30px;padding:0 10px;border-radius:var(--radius-s);border:1px solid var(--line);display:flex;align-items:center;gap:6px;color:var(--ink2);white-space:nowrap}
+.anbi .ai-btn svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.anbi .ai-btn:hover{border-color:var(--pri);color:var(--pri)}
 .anbi .ai-btn[aria-pressed=true]{background:var(--pri-bg);color:var(--pri);border-color:transparent}
+.anbi .save{font-size:12px;color:var(--ink2);white-space:nowrap;display:flex;gap:6px;align-items:center}
+.anbi .save.bad{color:var(--bad)}
+
+/* 编辑工具栏、预览条 */
+.anbi .eb,.anbi .pv-bar{flex:none;display:flex;align-items:center;gap:4px;min-height:44px;padding:6px 12px 6px 10px;background:var(--card);border-bottom:1px solid var(--line)}
+.anbi .eb-t{height:32px;padding:0 10px;display:flex;align-items:center;gap:6px;border-radius:var(--radius-s);color:var(--ink);white-space:nowrap;font-size:13px}
+.anbi .eb-t:hover{background:var(--hover);color:var(--pri)}
+.anbi .eb-t[aria-pressed=true]{background:var(--pri-bg);color:var(--pri)}
+.anbi .eb svg,.anbi .pv-bar svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.anbi .eb .dots{fill:currentColor;stroke:none}
+.anbi .eb .btn{display:flex;align-items:center;gap:6px;margin-left:4px;font-size:13px}
+.anbi .eb-st{font-size:12px;color:var(--ink2);white-space:nowrap;padding:0 6px;display:flex;align-items:center;gap:6px}
+.anbi .eb-st::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--mute)}
+.anbi .eb-st.changed::before,.anbi .eb-st.new::before{background:var(--s2)}
+.anbi .eb-st.published::before{background:var(--good)}
+.anbi .pv-bar{display:grid;grid-template-columns:1fr auto 1fr}
+.anbi .pv-t{display:flex;align-items:baseline;gap:10px;padding-left:6px}
+.anbi .pv-r{justify-self:end}
+.anbi .pv-bar .seg button{display:flex;align-items:center;gap:6px;padding:4px 14px}
 
 /* 外框 */
 .anbi .shell{flex:1;min-height:0;display:flex;position:relative}
-.anbi .side{width:208px;flex:none;background:var(--card);border-right:1px solid var(--line);padding:12px 8px;overflow:auto}
-.anbi .side input{width:100%;height:32px;border:1px solid var(--line);border-radius:4px;background:var(--card);padding:0 8px;margin-bottom:8px}
-.anbi .side h2{font-size:12px;font-weight:400;color:var(--ink2);margin:12px 8px 4px}
-.anbi .side a{display:block;padding:8px;border-radius:4px;color:var(--ink);text-decoration:none}
-.anbi .side a:hover{background:var(--hover)}
-.anbi .side a[aria-current]{background:var(--pri-bg);color:var(--pri);font-weight:600}
-.anbi .noside .side{display:none}
 .anbi .veil{display:none}
-.anbi main{flex:1;overflow:auto;padding:0 16px 24px;container-type:inline-size}
+.anbi main{flex:1;overflow:auto;padding:0 16px 24px;container-type:inline-size;scrollbar-gutter:stable;position:relative}
 .anbi .aside{width:380px;flex:none;border-left:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;min-height:0}
-.anbi .noai .aside{display:none}
-.anbi .head{display:flex;align-items:center;gap:4px;padding:12px 0 8px}
-.anbi h1{font-size:20px;line-height:1.3;margin:0}
-.anbi .asof{margin-left:auto;color:var(--ink2);font-size:13px;margin-right:6px;white-space:nowrap}
-.anbi .back{color:var(--pri);background:var(--card);border:1px solid var(--line);border-radius:4px;height:28px;padding:0 10px;margin-right:8px;flex:none}
-.anbi .star[aria-pressed=true]{color:var(--s4)}
-.anbi .star[aria-pressed=true] svg{fill:currentColor}
+.anbi .noai .aside,.anbi .noside .side{display:none}
 
-/* 保存状态、目录管理 */
-.anbi .save{font-size:12px;color:var(--ink2);white-space:nowrap;display:flex;gap:6px;align-items:center}
-.anbi .save.bad{color:var(--bad)}
-.anbi .ai-btn svg{flex:none}
-.anbi .side .si{display:flex;align-items:center;border-radius:4px}
-.anbi .side .si a{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.anbi .side h2{display:flex;align-items:center;justify-content:space-between;min-height:24px}
-.anbi .icon.mini{width:24px;height:24px;opacity:.7}
-.anbi .icon.mini:hover{opacity:1}
+/* 目录 */
+.anbi .side{width:216px;flex:none;background:var(--card);border-right:1px solid var(--line);padding:12px 8px;overflow:auto;display:flex;flex-direction:column}
+.anbi .side input[type=search]{width:100%;height:32px;flex:none;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--card);padding:0 8px;margin-bottom:8px}
+.anbi .side-tab{margin-bottom:10px;flex:none}
+.anbi .side-tab button{flex:1;padding:5px 0}
 .anbi .side-new{display:flex;gap:6px;margin-bottom:4px}
 .anbi .side-new .btn{flex:1;height:30px;padding:0 8px;font-size:13px}
-.anbi .side .empty{padding:2px 8px;margin:0}
-.anbi .side{display:flex;flex-direction:column}
+.anbi .side section{position:relative}
+.anbi .side h2{font-size:12px;font-weight:400;color:var(--ink2);margin:10px 0 2px;padding:0 0 0 8px;display:flex;align-items:center;justify-content:space-between;min-height:24px;border-radius:4px}
+.anbi .side h2.into{background:var(--pri-bg);color:var(--pri)}
+.anbi .side .si{display:flex;align-items:center;border-radius:4px;position:relative;padding-right:4px}
+.anbi .side .si:hover{background:var(--hover)}
+.anbi .side .si:has([aria-current]){background:var(--pri-bg)}
+.anbi .side .si a{flex:1;padding:8px;color:var(--ink);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px}
+.anbi .side .si a[aria-current]{color:var(--pri);font-weight:600}
+.anbi .side .si.moving{opacity:.45}
+.anbi .side .before::before,.anbi .side .after::after{content:'';position:absolute;left:4px;right:4px;height:2px;border-radius:1px;background:var(--pri);z-index:1}
+.anbi .side .before::before{top:-1px}
+.anbi .side .after::after{bottom:-1px}
+.anbi .side-list.dragging{user-select:none}
+.anbi.editing .side-list a,.anbi.editing .side-list h2{touch-action:pan-y}
+.anbi .side-draft{flex:none;font-size:11px;line-height:16px;color:var(--warn);border:1px solid currentColor;border-radius:3px;padding:0 4px;opacity:.85}
+.anbi .side-dot{flex:none;width:7px;height:7px;margin:0 5px;border-radius:50%;background:var(--s2)}
+.anbi .icon.mini{width:24px;height:24px;opacity:.7}
+.anbi .icon.mini:hover{opacity:1}
+.anbi .side .empty{padding:4px 8px;margin:0}
 .anbi .side-foot{position:sticky;bottom:-12px;margin:auto -8px -12px;padding:6px 8px 12px;border-top:1px solid var(--line);background:var(--card);display:flex;flex-direction:column}
 .anbi .side-foot h3{font-size:12px;font-weight:400;color:var(--ink2);margin:6px 8px 4px}
 .anbi .side-foot button{display:flex;align-items:center;gap:8px;text-align:left;padding:8px;border-radius:4px;color:var(--ink)}
-.anbi .side-foot svg,.anbi .dsnote svg{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
-.anbi .side-foot button svg{width:16px;height:16px;flex:none;color:var(--ink2)}
-.anbi .side-foot button:hover{background:var(--hover);color:var(--pri)}
-.anbi .side-foot button:hover svg{color:var(--pri)}
+.anbi .side-foot svg{width:16px;height:16px;flex:none;color:var(--ink2);fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.anbi .side-foot button:hover,.anbi .side-foot button:hover svg{background:var(--hover);color:var(--pri)}
 .anbi .side-foot .n{margin-left:auto;min-width:20px;padding:0 6px;border-radius:10px;background:var(--line2);color:var(--ink2);font-size:12px;line-height:18px;text-align:center}
-.anbi .edit-tools{display:flex;gap:6px;margin-left:12px;flex-wrap:wrap}
-.anbi .edit-tools .btn{height:30px;padding:0 12px}
+
+/* 组件库 */
+.anbi .lib h3{font-size:12px;font-weight:400;color:var(--ink2);margin:12px 4px 6px}
+.anbi .lib-ds{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);white-space:nowrap}
+.anbi .lib-ds select{flex:1;height:28px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);padding:0 4px}
+.anbi .lib-tip{margin:8px 4px 0}
+.anbi .lib-g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.anbi .lib-i{display:grid;justify-items:center;gap:4px;padding:8px 2px 6px;border:1px solid var(--line);border-radius:var(--radius-s);font-size:12px;line-height:1.3;cursor:grab;touch-action:none;user-select:none}
+.anbi .lib-i:hover{border-color:var(--pri);color:var(--pri);background:var(--hover)}
+.anbi .lib-i[aria-disabled=true]{cursor:not-allowed;color:var(--ink2);border-style:dashed;background:none}
+.anbi .lib-i[aria-disabled=true] .ti{opacity:.35}
+.anbi .lib-new{width:100%;margin-top:14px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;padding:0}
+.anbi .lib-new svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4}
+.anbi .lib-web{margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:4px}
+.anbi .lib-web input{width:100%;height:30px;border:1px solid var(--line);border-radius:4px;background:var(--card);padding:0 6px;font-size:13px}
+.anbi .lib-web p{margin:6px 0 0}
+.anbi .lib-web .row{display:flex;gap:6px}
+.anbi .lib-web .btn{height:28px;padding:0 12px;font-size:13px}
+.anbi .ti{width:32px;height:24px;flex:none;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.anbi .ti .a{fill:var(--s1)}
+.anbi .ti .b{fill:var(--h1)}
+.anbi .ti .l{stroke:var(--s1);stroke-width:2}
+.anbi .ti .lb{stroke:var(--h1);stroke-width:1.6}
+
+/* 标题区 */
+.anbi .head{display:flex;align-items:center;gap:4px;padding:12px 0 8px}
+.anbi h1{font-size:20px;line-height:1.3;margin:0}
+.anbi .back{color:var(--pri);background:var(--card);border:1px solid var(--line);border-radius:4px;height:28px;padding:0 10px;margin-right:8px;flex:none}
+.anbi .star[aria-pressed=true]{color:var(--s2)}
+.anbi .star[aria-pressed=true] svg{fill:currentColor}
+.anbi .hd-tag{font-size:12px;line-height:22px;padding:0 8px;border-radius:4px;color:var(--warn);background:color-mix(in srgb,var(--warn) 11%,transparent);white-space:nowrap}
+.anbi button.hd-tag:hover{text-decoration:underline}
+.anbi .asof,.anbi .hd-chip{color:var(--ink2);font-size:13px;white-space:nowrap}
+.anbi .asof{padding:0 6px}
+.anbi .hd-chip{display:flex;align-items:center;gap:5px;height:28px;padding:0 8px;border-radius:4px;max-width:260px}
+.anbi .hd-chip span{overflow:hidden;text-overflow:ellipsis}
+.anbi .hd-chip:hover{background:var(--hover);color:var(--pri)}
+.anbi .hd-chip.bad{color:var(--bad)}
+.anbi .hd-chip svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.anbi .num{font-variant-numeric:tabular-nums}
+.anbi .hd-more{display:none}
 .anbi .bdesc{margin:-4px 0 8px;color:var(--ink2);font-size:13px}
-.anbi .blank{background:var(--card);border-radius:4px;margin-top:12px;padding:40px 24px;text-align:center;color:var(--ink2)}
+.anbi .hd-dates{margin:0;padding:4px 10px;display:grid;gap:6px;font-size:13px}
+.anbi .hd-dates div{display:flex;justify-content:space-between;gap:24px}
+.anbi .hd-dates dd{margin:0;color:var(--ink2);font-variant-numeric:tabular-nums}
+.anbi .hd-scope{width:320px;max-width:100%;padding:4px 10px 8px;font-size:13px}
+.anbi .hd-scope p{margin:0 0 6px}
+.anbi .hd-scope h4{margin:10px 0 2px;font-size:13px}
+.anbi .hd-scope dl{margin:0;display:grid;gap:4px}
+.anbi .hd-scope dl>div{display:grid;grid-template-columns:72px 1fr;gap:8px}
+.anbi .hd-scope dt{color:var(--ink2)}
+.anbi .hd-scope dd{margin:0}
+.anbi .hd-scope dd i{font-style:normal;color:var(--ink2);margin-left:8px;font-size:12px}
+.anbi .hd-scope .bad{color:var(--bad)}
+.anbi .hd-scope a.btn{display:inline-flex;align-items:center;margin-top:8px;text-decoration:none;color:var(--pri)}
+.anbi .notice{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:6px 8px 6px 12px;border-radius:var(--radius-s);background:var(--pri-bg);font-size:13px}
+.anbi .notice>svg{width:15px;height:15px;flex:none;color:var(--pri);fill:none;stroke:currentColor;stroke-width:1.4}
+.anbi .notice span{flex:1}
+.anbi .notice .btn{height:28px;font-size:13px;padding:0 12px}
+
+/* 空状态 */
+.anbi .blank{background:var(--card);border-radius:var(--radius);margin-top:12px;padding:40px 24px;text-align:center;color:var(--ink2)}
 .anbi .blank.big{margin-top:24px;padding:64px 24px}
 .anbi .blank h1{color:var(--ink);margin-bottom:8px}
 .anbi .blank .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 
-.anbi .toast{position:absolute;left:50%;bottom:32px;transform:translateX(-50%);display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--card);border-radius:4px;padding:8px 16px;z-index:60;width:max-content;max-width:calc(100% - 32px);box-shadow:var(--shade)}
+.anbi .toast{position:absolute;left:50%;bottom:32px;transform:translateX(-50%);display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--card);border-radius:var(--radius-s);padding:8px 16px;z-index:60;width:max-content;max-width:calc(100% - 32px);box-shadow:var(--shade)}
+.anbi .toast.lift{bottom:84px}
 .anbi .toast button{color:var(--h1);font-weight:600;flex:none;white-space:nowrap}
 
-.anbi.focus .top,.anbi.focus .side,.anbi.focus .aside{display:none}
+.anbi.focus .top,.anbi.focus .side,.anbi.focus .aside,.anbi.focus .eb{display:none}
 /* 分享页：结论和有效期；嵌入时高度随内容，由宿主页面的 iframe 决定 */
 .anbi .share-note{margin:-2px 0 10px}
 .anbi .share-note .concl{margin:0 0 4px;padding:10px 12px;border-left:3px solid var(--pri);background:var(--card);border-radius:0 6px 6px 0;font-size:14px;line-height:1.6;white-space:pre-wrap}
@@ -72,45 +149,91 @@
 .anbi.embed .shell{flex:none}
 .anbi.embed main{overflow:visible}
 
+/* 预览手机：390 宽的框，右边是手机显示设置 */
+.anbi .ph{display:flex;justify-content:center;align-items:flex-start;gap:24px;padding:20px 0}
+.anbi.pv-phone main{scrollbar-gutter:auto}
+.anbi .ph-box{flex:none;width:412px;height:min(866px,calc(100vh - 132px));padding:10px;border-radius:36px;background:var(--ink);box-shadow:var(--shade)}
+.anbi .ph-scroll{width:392px;height:100%;overflow:auto;border:1px solid var(--line);border-radius:27px;background:var(--bg);padding:0 8px 16px;container-type:inline-size;scrollbar-width:none;position:relative}
+.anbi .ph-set{width:300px;flex:none;background:var(--card);border-radius:var(--radius);padding:14px 14px 16px;max-height:calc(100vh - 132px);overflow:auto}
+.anbi .ph-set h2{font-size:14px;margin:0;display:flex;align-items:center;justify-content:space-between}
+.anbi .ph-set h3{font-size:12px;font-weight:400;color:var(--ink2);margin:12px 0 4px}
+.anbi .ph-set p{margin:4px 0 8px}
+.anbi .ph-h{font-weight:600;display:flex;align-items:center;gap:6px}
+.anbi .ph-h:disabled{opacity:1}
+.anbi .ph-h svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4}
+.anbi .ph-set ul{list-style:none;margin:0;padding:0}
+.anbi .ph-set li{display:flex;align-items:center;gap:2px;min-height:40px;border-bottom:1px solid var(--line2);position:relative;font-size:13px}
+.anbi .ph-set li.off .ph-n,.anbi .ph-set li.off .ti{opacity:.45}
+.anbi .ph-set li.moving{opacity:.45}
+.anbi .ph-set li.before::before,.anbi .ph-set li.after::after{content:'';position:absolute;left:0;right:0;height:2px;background:var(--pri)}
+.anbi .ph-set li.before::before{top:-1px}
+.anbi .ph-set li.after::after{bottom:-1px}
+.anbi .ph-n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:4px}
+.anbi .ph-n i{font-style:normal;font-size:12px}
+.anbi .ph-grip{cursor:grab;color:var(--mute);padding:8px 2px;touch-action:none}
+.anbi .ph-set .ti{width:24px;height:18px}
+.anbi .ph-set.inline{width:auto;max-height:none;margin:10px 0}
+
 @media(max-width:1180px){
 .anbi .aside{position:absolute;inset:0 0 0 auto;z-index:30;box-shadow:var(--shade);width:min(380px,100%)}
 .anbi .shell:not(.noai) .veil{display:block;position:absolute;inset:0;z-index:20;background:rgba(10,14,22,.35)}
+.anbi .eb-t span{display:none}
+.anbi .eb-t:first-child span{display:inline}
 }
 @media(max-width:900px){
-.anbi .edit-tools{margin-left:0}
-.anbi .head{flex-wrap:wrap}
 .anbi .side{position:absolute;inset:0 auto 0 0;z-index:30;box-shadow:var(--shade)}
 .anbi .shell:not(.noside) .veil{display:block;position:absolute;inset:0;z-index:20;background:rgba(10,14,22,.35)}
+/* 组件库要边看画布边拖，不盖遮罩 */
+.anbi.editing .shell:not(.noside):has(.lib) .veil{display:none}
 .anbi .user span,.anbi .ai-btn span{display:none}
+.anbi .ph{flex-direction:column;align-items:center}
+.anbi .ph-set:not(.inline){width:min(412px,100%);max-height:none}
 }
 @media(pointer:coarse){
 .anbi .btn{height:44px;background-position-y:20px}
-.anbi .btn.pri{background:var(--pri)}
-.anbi .side a{padding-block:12px}
+.anbi .side .si a{padding-block:12px}
 .anbi .icon{width:44px;height:44px}
-.anbi .side input{height:44px;font-size:16px}
+.anbi .side input[type=search]{height:44px;font-size:16px}
 }
 @media(max-width:600px){
 .anbi{font-size:13px}
 .anbi .top{height:44px;gap:0;padding:0 4px 0 2px}
 .anbi .top strong{font-size:15px;margin-left:2px}
 .anbi .tag{display:none}
-.anbi:not(.editing) .top .hist{display:none}
 .anbi .top .icon{width:36px;height:36px}
 .anbi .top .ai-btn{height:36px;padding:0 9px;border-color:transparent}
 .anbi .user{padding-left:4px}
 .anbi .user i{width:26px;height:26px}
 .anbi main{padding:0 8px 16px}
 .anbi .side{width:min(264px,82vw)}
-.anbi .side a{padding-block:9px}
-.anbi .side input{height:36px}
+.anbi .side .si a{padding-block:9px}
+.anbi .side input[type=search]{height:36px}
+/* 手机上不能摆组件：只留改设置、看状态、发布 */
+.anbi .eb{padding:4px 8px;min-height:40px;gap:0}
+.anbi .eb-t{padding:0 8px}
+.anbi .eb-t:nth-child(-n+3),.anbi .eb-drop,.anbi .eb .btn:not(.pri){display:none}
+.anbi .pv-bar{grid-template-columns:auto 1fr;padding:4px 8px}
+.anbi .pv-t{display:none}
+.anbi .ph{padding:10px 0}
+.anbi .ph-box{width:100%;height:auto;padding:0;background:none;box-shadow:none;border-radius:0}
+.anbi .ph-scroll{width:100%;height:auto;border:0;border-radius:0;padding:0}
 }
+/* 按容器宽度：真手机和预览手机的框里都生效 */
 @container(max-width:520px){
-.anbi .head{padding:8px 0 4px;gap:0}
+.anbi .head{padding:8px 0 4px;gap:0;flex-wrap:wrap}
+/* 日期、自动刷新、数据范围另起一行 */
+.anbi .head::before{content:'';order:1;flex:0 0 100%}
 .anbi h1{font-size:17px}
+.anbi .head>.gap{flex:1 0 0}
 .anbi .head .icon{width:32px;height:32px}
-.anbi .asof{display:none}
+.anbi .hd-x{display:none}
+.anbi .hd-more{display:grid}
+.anbi .asof,.anbi .head .hd-chip{font-size:12px;order:1;padding:0 8px 0 0;height:24px}
+.anbi .asof{line-height:24px;flex:1 0 auto}
+.anbi .hd-chip{max-width:200px}
+.anbi .hd-tag{line-height:20px;margin-left:4px;max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .anbi .bdesc{font-size:12px;margin:-2px 0 6px;line-height:1.45}
-.anbi .btn{height:34px;font-size:13px;background-position-y:15px}
-.anbi .btn{padding:0 12px}
+.anbi .btn{height:34px;font-size:13px;background-position-y:15px;padding:0 12px}
+.anbi .notice{flex-wrap:wrap}
+.anbi .notice span{flex:1 1 70%}
 }

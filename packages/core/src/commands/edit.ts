@@ -3,7 +3,7 @@ import { checkBoard, RULES, type Problem } from '../check';
 import { expandControl } from '../controls';
 import { docKey, DOC_NAMES, MENU_KEY, parseKey } from '../docs';
 import type { Engine } from '../engine';
-import { areaWidgets, autoLayout, layoutRects, moveRect, type Rect } from '../layout';
+import { areaWidgets, autoLayout, defaultHeight, layoutHeight, layoutRects, moveRects, type Rect } from '../layout';
 import { patchWidget } from '../patch';
 import { changeDefault, swapDataset } from '../remap';
 import { A, I, N, O, S, type Schema } from '../schema';
@@ -35,8 +35,18 @@ function findControl(e: Engine, d: Dashboard, id: string) {
   }
   return fail(`没有查询控件 ${id}。可用：${list(e.allControls().map(c => c.id))}`);
 }
-const RECT: Schema = O({ widget: WID, x: N('左边位置（0–12 栅格，0.5 的倍数）'), y: I('上边位置（像素，8 的倍数）', 0, 100000), w: N('宽度（栅格）'), h: I('高度（像素，含标题）', 48, 4000) }, ['widget']);
+const RECT: Schema = O({ widget: WID, x: N('左边位置（0–12 栅格，0.5 的倍数）'), y: I('上边位置（像素，8 的倍数）', 0, 100000), w: N('宽度（栅格）'), h: I('高度（像素，含标题）', 48, 4000), tab: S('移到哪个页签；空字符串表示页签上方的公共区，不写表示不换') }, ['widget']);
 const setRects = (d: Dashboard, rs: Map<string, Rect>) => d.widgets.forEach(w => { const r = rs.get(w.id); if (r) Object.assign(w, r); });
+const areaOf = (d: Dashboard, w: WidgetDef) => (d.tabs?.length ? w.tab ?? null : null);
+const rectsOf = (e: Engine, d: Dashboard, tab: string | null) => layoutRects(areaWidgets(d, tab), e.types, d.canvas);
+/** 把写了 x、y 的新组件放到指定位置：原来的组件先固定住现在的位置，再让开。没写位置的不管，自动排在最后 */
+function insertAt(e: Engine, d: Dashboard, ids: string[]) {
+  const added = d.widgets.filter(w => ids.includes(w.id) && w.x != null && w.y != null);
+  for (const tab of new Set(added.map(w => areaOf(d, w)))) {
+    const mine = added.filter(w => areaOf(d, w) === tab), rs = layoutRects(areaWidgets(d, tab).filter(w => !mine.includes(w)), e.types, d.canvas);
+    setRects(d, moveRects(rs, new Map(mine.map(w => [w.id, { x: w.x!, y: w.y!, w: w.w, h: w.h ?? defaultHeight(w, e.types) }])), d.canvas));
+  }
+}
 
 export const editCommands: Record<string, CommandDef> = {
   // ———————————————— 目录 ————————————————
@@ -332,7 +342,7 @@ export const editCommands: Record<string, CommandDef> = {
 
   // ———————————————— 组件 ————————————————
   add_widget: {
-    kind: 'edit', title: '添加组件', desc: '在当前看板加一个组件。字段用 describe_data 的 key。默认放进当前页签的最后。', params: O({ widget: WIDGET, after: S('组件 id') }, ['widget']),
+    kind: 'edit', title: '添加组件', desc: '在当前看板加一个组件。字段用 describe_data 的 key。默认放进当前页签的最后；写了 x、y 就放到那里，别的让开。', params: O({ widget: WIDGET, after: S('组件 id') }, ['widget']),
     say: a => a.widget?.title,
     run(a: { widget: WidgetDef; after?: string }, e) {
       const id = e.edit(c => {
@@ -342,9 +352,33 @@ export const editCommands: Record<string, CommandDef> = {
         const id = e.addWidget(l, w, c, d.dataset, i + 1), p = a.after ? l[i] : null, n = l[i + 1];
         // 前一个组件有固定位置：新组件放在它正下方，后面的往下让
         if (p?.x != null && n.x == null) Object.assign(n, { x: Math.min(p.x, 12 - n.w), y: p.y! + (p.h ?? 336) });
+        insertAt(e, d, [id]);
         return id;
       });
       return { page: 1, focus: id, widget: id, ...layoutOf(e) };
+    }
+  },
+  add_widgets: {
+    kind: 'edit', rare: true, title: '粘贴组件', desc: '一次添加多个组件，算一步撤销，等于在看板上粘贴。id 重复的自动换一个。',
+    params: O({ widgets: WIDGETS, tab: TAB_ARG }, ['widgets']),
+    say: a => `${a.widgets.length} 个（${a.widgets.map((w: WidgetDef) => w.title).join('、')}）`.slice(0, 200),
+    run(a: { widgets: WidgetDef[]; tab?: string }, e) {
+      if (!a.widgets.length) fail('widgets 不能为空');
+      const ids = e.edit(c => {
+        const d = draft(e, c);
+        if (d.widgets.length + a.widgets.length > MAX_WIDGETS) fail(`一个看板最多 ${MAX_WIDGETS} 个组件`);
+        const ids = a.widgets.map(x => {
+          const { id, ...rest } = clone(x), w = rest as WidgetDef;
+          place(d, w, a.tab ?? e.tab() ?? undefined);
+          // 从别的看板带来的跳转目标可能已经不在了
+          if (w.jump && !Object.hasOwn(c.dashboards, w.jump)) delete w.jump;
+          if (id && !d.widgets.some(y => y.id === id)) w.id = id;
+          return e.addWidget(d.widgets, w, c, d.dataset);
+        });
+        insertAt(e, d, ids);
+        return ids;
+      });
+      return { page: 1, focus: ids[0], added: ids, ...layoutOf(e) };
     }
   },
   update_widget: {
@@ -374,14 +408,19 @@ export const editCommands: Record<string, CommandDef> = {
       const ids = e.edit(c => {
         const d = other ? c.dashboards[a.dashboard!] : draft(e, c);
         if (d.widgets.length + src.length > MAX_WIDGETS) fail(`一个看板最多 ${MAX_WIDGETS} 个组件`);
-        return src.map(s => {
-          const { id: _id, x: _x, y: _y, ...rest } = clone(s), w = { ...rest, title: other ? s.title : `${s.title} 副本`.slice(0, 40) } as WidgetDef;
+        // 手工摆过位置的，副本放在原组件下面（自由摆放时往右下错开一点），不跑到看板最后
+        const near = !other && a.tab == null && (d.canvas === 'free' || src.every(s => s.x != null)) && new Set(src.map(s => areaOf(d, s))).size === 1 ? rectsOf(e, d, areaOf(d, src[0])) : null;
+        const rs = src.map(s => near?.get(s.id)), down = near ? Math.max(...rs.map(r => r!.y + r!.h)) - Math.min(...rs.map(r => r!.y)) : 0;
+        const ids = src.map((s, i) => {
+          const { id: _id, x: _x, y: _y, ...rest } = clone(s), r = rs[i], at = r && (d.canvas === 'free' ? { x: Math.min(r.x + 0.5, 12 - r.w), y: r.y + 24, h: r.h } : { x: r.x, y: r.y + down, h: r.h }), w = { ...rest, title: other ? s.title : `${s.title} 副本`.slice(0, 40), ...at } as WidgetDef;
           if ((s.dataset ?? from) !== d.dataset) w.dataset = s.dataset ?? from;
           place(d, w, a.tab ?? (other ? d.tabs?.[0]?.id : s.tab));
           return e.addWidget(d.widgets, w, c, d.dataset, !other && a.tab == null ? d.widgets.findIndex(x => x.id === s.id) + 1 : undefined);
         });
+        insertAt(e, d, ids);
+        return ids;
       });
-      return other ? { page: 1, dashboard: a.dashboard, widgets: ids } : { page: 1, focus: ids.at(-1), widget: ids[0], widgets: ids, ...layoutOf(e) };
+      return other ? { page: 1, dashboard: a.dashboard, widgets: ids } : { page: 1, focus: ids.at(-1), widget: ids[0], added: ids, ...layoutOf(e) };
     }
   },
   move_widget: {
@@ -407,26 +446,24 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   arrange_widgets: {
-    kind: 'edit', rare: true, title: '摆放组件', desc: '精确设置位置和大小，等于在画布上拖动。x、w 是 12 栅格，y、h 是像素（8 的倍数）；没写的不变，重叠的自动往下让。只想排整齐用 auto_layout。',
+    kind: 'edit', rare: true, title: '摆放组件', desc: '精确设置位置和大小，等于在画布上拖动。x、w 是 12 栅格，y、h 是像素（8 的倍数）；没写的不变，别的组件让开（自由摆放时可以重叠）；tab 移到别的页签。只想排整齐用 auto_layout。',
     params: O({ items: A(RECT) }, ['items']),
     say: (a, e) => names(e, a.items.map((x: { widget: string }) => x.widget)),
-    run(a: { items: ({ widget: string } & Partial<Rect>)[] }, e) {
+    run(a: { items: ({ widget: string; tab?: string } & Partial<Rect>)[] }, e) {
       if (!a.items.length) fail('items 不能为空');
       a.items.forEach(x => find(e, x.widget));
       e.edit(c => {
-        const d = draft(e, c), byTab = new Map<string | null, typeof a.items>();
-        for (const x of a.items) { const t = d.tabs?.length ? d.widgets.find(w => w.id === x.widget)!.tab ?? null : null; byTab.set(t, [...(byTab.get(t) ?? []), x]); }
-        for (const [tab, items] of byTab) {
-          let rs = layoutRects(areaWidgets(d, tab), e.types, d.canvas);
-          if (items.length === 1 || d.canvas === 'free') for (const { widget, ...r } of items) rs = moveRect(rs, widget, r, d.canvas);
-          else {
-            for (const { widget, ...r } of items) rs.set(widget, moveRect(rs, widget, r, 'free').get(widget)!);
-            // 整体写回后再按“往上靠、不重叠”整理一遍
-            setRects(d, rs);
-            rs = layoutRects(areaWidgets(d, tab), e.types, d.canvas);
-          }
-          setRects(d, rs);
+        const d = draft(e, c);
+        const moves = a.items.map(({ widget, tab, ...r }) => {
+          const w = d.widgets.find(w => w.id === widget)!, from = areaOf(d, w), to = tab == null ? from : tab ? tabOf(d, tab).id : null;
+          return { w, r, to, came: from !== to, size: rectsOf(e, d, from).get(widget)! };
+        });
+        for (const tab of new Set(moves.map(m => m.to))) {
+          // 从别的页签拖来的组件不在这个区域里，要写全位置：没写的沿用原来的大小，放在最下面
+          const mine = moves.filter(m => m.to === tab), rs = rectsOf(e, d, tab);
+          setRects(d, moveRects(rs, new Map(mine.map(m => [m.w.id, m.came ? { ...m.size, y: layoutHeight(rs), ...m.r } : m.r])), d.canvas));
         }
+        for (const m of moves) if (m.came) place(d, m.w, m.to ?? '');
       });
       return { page: 1, focus: a.items[0].widget, ...layoutOf(e) };
     }
