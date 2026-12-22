@@ -132,6 +132,8 @@ export function toType(w: WidgetDef, type: string, types: Types, ds: Dataset): W
   if (x.drill && dmax !== 1) delete x.drill;
   if (x.variants && (t.still || x.variants.some(v => (v.measures && (v.measures.length < mmin || v.measures.length > mmax)) || (v.dims && (v.dims.length < dmin || v.dims.length > dmax))))) delete x.variants;
   if (w.style) { const ok = new Set<string>(['note', 'formats', 'names', 'look', ...(t.styles ?? [])]); x.style = Object.fromEntries(Object.entries(w.style).filter(([k]) => ok.has(k))) as WidgetStyle; }
+  // 文字默认不带卡片和标题；换成图时去掉文字的外观
+  if (w.type !== type && (type === 'text' || w.type === 'text')) x.style = { ...x.style, look: type === 'text' ? 'plain' : undefined };
   if (t.still) for (const k of ['sort', 'filters', 'time', 'link', 'jump', 'href', 'drill'] as const) delete x[k];
   return settle(x, w);
 }
