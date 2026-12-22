@@ -1,6 +1,6 @@
 // 查询服务：按数据集白名单校验结构化请求 → 生成 SQL → 在 StarRocks 上执行 → 编码换成名称。
 // 数据集定义从配置库读取，所以在界面上或由 AI 新建 / 修改数据集后立即可查，不用重启。
-// 用谁的账号查由看板的权限方式决定：默认是打开人自己的账号，行列权限在 StarRocks 里生效；“只按菜单”的看板用平台账号。
+// 用谁的账号查由看板的权限方式决定：默认是打开人自己的账号，行列权限在 StarRocks 里生效；“只按菜单”的看板用公共账号。
 import { randomUUID } from 'node:crypto';
 import {
   BIError, blockedReason, checkDataset, checkSql, clone, derived, expandMeasures, fail, isActive, iso, needsDates, tablesOf, toColumnsSql, toCountSql, toDateRangeSql, toDatesSql, toDetailSql, toPreviewSql, toSql, toTreeSql, toValuesSql,
@@ -16,12 +16,14 @@ export interface QueryCtx {
   /** 这次查询的编号，写进 SQL 注释和审计，出问题时两边能对上 */
   qid: string;
   user: User;
-  /** self 用打开人自己的账号；platform 用平台账号 */
+  /** self 用打开人自己的账号；platform 用给 ANBI 的公共账号 */
   as: 'self' | 'platform';
   purpose: 'query' | 'detail' | 'values' | 'dates' | 'preview' | 'meta';
   dataset?: string;
   board?: string;
   widget?: string;
+  /** 页面关了、条件变了：等这个结果的人都不要了 */
+  signal?: AbortSignal;
 }
 /** 一次查询的记录，给审计和慢查询排查用 */
 export interface QueryRecord extends QueryCtx { sql: string; ms: number; rows: number; error?: string }

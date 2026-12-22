@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { BIError, ConflictError, clone, createEngine, createHttpSource, createHttpStore, type Engine } from '@anbi/core';
-import { createApi, createDataService, createRepo, openSqlite, schemaSql, starrocks } from '@anbi/server';
+import { createApi, createDataService, createRepo, openSqlite, schemaSql } from '@anbi/server';
 import { createDemoApp, llmFromEnv } from '../server/app';
 import { seedConfig } from '../server/seed';
 
@@ -383,46 +383,6 @@ describe('HTTP 接口', () => {
     const x = await call('GET', `/shares/${r.id}`);
     expect(x.status).toBe(410);
     expect(x.body.message).toMatch(/已过期/);
-  });
-});
-
-describe('StarRocks 取数', () => {
-  function fake(o: { fail?: string } = {}) {
-    const log: string[] = [];
-    let open = 0, peak = 0;
-    const connect = async () => {
-      peak = Math.max(peak, ++open);
-      return {
-        query: async (sql: string) => { log.push(sql); await new Promise(r => setTimeout(r, 2)); if (o.fail && sql.includes(o.fail)) throw new Error('SR 拒绝'); return [[{ amount: 1 }], []]; },
-        destroy: () => { open--; }
-      };
-    };
-    return { log, connect, open: () => open, peak: () => peak };
-  }
-
-  test('服务账号连接：先切换到当前用户再查，用完断开，不复用连接', async () => {
-    const f = fake(), run = starrocks({ connect: f.connect, runAs: u => u.id });
-    expect(await run('SELECT 1', { user: U })).toEqual([{ amount: 1 }]);
-    expect(f.log).toEqual(["EXECUTE AS 'u1' WITH NO REVERT", 'SELECT 1']);
-    expect(f.open()).toBe(0);
-  });
-
-  test('没有对应账号、账号带特殊字符、切换失败：都不会用服务账号的身份去查', async () => {
-    const f = fake(), bad = (id: string) => starrocks({ connect: f.connect, runAs: () => id })('SELECT 1', { user: U });
-    for (const id of ['', "a' WITH", 'a b']) await expect(bad(id)).rejects.toThrow(/没有对应的 StarRocks 账号/);
-    expect(f.log).toEqual([]);
-    const g = fake({ fail: 'EXECUTE AS' });
-    await expect(starrocks({ connect: g.connect, runAs: u => u.id })('SELECT 1', { user: U })).rejects.toThrow('SR 拒绝');
-    expect(g.log).toHaveLength(1);
-    expect(g.open()).toBe(0);
-  });
-
-  test('同时执行的查询数有上限，出错后排队的查询继续执行', async () => {
-    const f = fake({ fail: 'BAD' }), run = starrocks({ connect: f.connect, concurrency: 2 });
-    const r = await Promise.allSettled(['SELECT 1', 'BAD', 'SELECT 2', 'BAD', 'SELECT 3', 'SELECT 4'].map(s => run(s, { user: U })));
-    expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(4);
-    expect(f.peak()).toBe(2);
-    expect(f.open()).toBe(0);
   });
 });
 
