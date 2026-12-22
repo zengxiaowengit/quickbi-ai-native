@@ -167,7 +167,7 @@ export function WidgetBody({ w, inDialog }: { w: WidgetDef; inDialog?: boolean }
   if (!r) inner = <div className="none">没有注册组件类型 {w.type} 的渲染</div>;
   else if (!loaded) inner = <div className="none">加载中…</div>;
   else if (d.error || !d.rows.length) inner = <div className="none">{d.error || '当前条件下没有数据'}</div>;
-  else inner = <r.component e={e} w={x} d={d} sel={sel} clickable={!!(w.link || w.drill || w.jump)} pick={pick} C={ui.colors} f={e.formatter(x)} inDialog={inDialog} />;
+  else inner = <r.component e={e} w={x} d={d} sel={sel} clickable={!!(w.link || w.drill || (w.jump && Object.hasOwn(e.conf.dashboards, w.jump)))} pick={pick} C={ui.colors} f={e.formatter(x)} inDialog={inDialog} />;
   return <div className={cls} style={style} aria-busy={busy}>{inner}</div>;
 }
 

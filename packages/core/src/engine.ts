@@ -103,6 +103,8 @@ export class Engine {
   revision = 0;
   /** 配置里只有当前用户能看到的看板 */
   partial = false;
+  /** 组件跳转到的、当前用户看不到的看板：校验时当它们存在 */
+  private readonly hidden = new Set<string>();
   state: State;
   saveState: SaveState = 'idle';
   saveError = '';
@@ -157,7 +159,7 @@ export class Engine {
   async start(dashboard?: string) {
     const [snap, prefs] = await Promise.all([this.store.load(), this.store.loadPrefs().catch(() => null)]);
     this.adopt(snap);
-    try { checkConfig(this.conf, this.types); }
+    try { this.checkConfig(); }
     catch (e) { this.emit('error', `配置里有和当前版本不兼容的内容：${(e as Error).message}`); }
     this.state.favorites = prefs?.favorites ?? [];
     this.state.theme = prefs?.theme ?? 'auto';
@@ -460,8 +462,8 @@ export class Engine {
   // ———————————————————— 校验 ————————————————————
 
   /** 校验组件定义并做少量规整（如 w 取整）。错误信息会列出可用值，便于 AI 自我修正 */
-  checkWidget(w: WidgetDef, conf = this.conf, dsId = this.board().dataset): WidgetDef { return checkWidget(w, { types: this.types, conf }, dsId); }
-  checkConfig(conf: BIConfig) { checkConfig(conf, this.types); }
+  checkWidget(w: WidgetDef, conf = this.conf, dsId = this.board().dataset): WidgetDef { return checkWidget(w, { types: this.types, conf, hidden: this.hidden }, dsId); }
+  checkConfig(conf = this.conf) { checkConfig(conf, this.types, this.hidden); }
 
   newWidgetId(list: WidgetDef[], type: string) { let i = 1; while (list.some(w => w.id === `${type}${i}`)) i++; return `${type}${i}`; }
   addWidget(list: WidgetDef[], def: WidgetDef, conf: BIConfig, dsId: string, at = list.length) {
@@ -590,7 +592,7 @@ export class Engine {
     if (!this.canEdit) throw new BIError('当前用户没有修改看板的权限', 403);
     const next = clone(this.conf), out = fn(next), keys = changedKeys(this.conf, next);
     if (!keys.length) return out;
-    checkConfig(next, this.types);
+    this.checkConfig(next);
     const meta = this.current ?? { by: 'user', command: 'edit', text: '修改配置' };
     this.pushUndo(this.undoStack, { text: meta.text, docs: Object.fromEntries(keys.map(k => [k, { before: docOf(this.conf, k), after: docOf(next, k) }])) });
     this.redoStack.length = 0;
@@ -628,7 +630,7 @@ export class Engine {
     if (!p) return null;
     const next = clone(this.conf);
     for (const [k, d] of Object.entries(p.docs)) putDoc(next, k, back ? d.before : d.after);
-    try { checkConfig(next, this.types); }
+    try { this.checkConfig(next); }
     catch (e) { fail(`无法${back ? '撤销' : '重做'}「${p.text}」：${(e as Error).message}`); }
     from.pop();
     this.pushUndo(to, p);
@@ -736,6 +738,7 @@ export class Engine {
     this.meta = { ...snap.meta };
     this.revision = snap.revision;
     this.partial = !!snap.partial;
+    if (this.partial) for (const d of [...Object.values(this.conf.dashboards), ...Object.values(this.conf.published)]) for (const { jump } of d.widgets) if (jump && !Object.hasOwn(this.conf.dashboards, jump)) this.hidden.add(jump);
     this.saved = new Map([...docsOf(this.conf)].map(([k, v]) => [k, JSON.stringify(v)]));
   }
   private async onRemote(ev: ConfigEvent) { if (ev.revision > this.revision) await this.sync(); }

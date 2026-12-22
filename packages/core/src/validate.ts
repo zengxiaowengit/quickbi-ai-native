@@ -30,7 +30,7 @@ const FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 const IDENT_RE = /^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)?$/;
 
 /** 校验时需要的上下文：组件类型和整份配置（数据集、跳转目标都从这里找） */
-export interface Catalog { types: Record<string, WidgetType>; conf: BIConfig }
+export interface Catalog { types: Record<string, WidgetType>; conf: BIConfig; /** 存在、但 conf 里没有的看板（当前用户看不到）：组件可以保留到它们的跳转 */ hidden?: ReadonlySet<string> }
 
 export const datasetOf = (conf: BIConfig, id: string): Dataset =>
   Object.hasOwn(conf.datasets, id) ? conf.datasets[id] : fail(`没有数据集 ${id}。可用：${list(Object.keys(conf.datasets))}`);
@@ -200,7 +200,7 @@ export function checkWidget(w: WidgetDef, cat: Catalog, dsId: string): WidgetDef
   if (w.cols && (w.type !== 'cross' || (!series.includes(w.cols) && !isTime(w.cols)))) fail(`${at}的 cols 只用于交叉表，可用：${series.join('、')}，或时间维度`);
   if (w.drill && (!Array.isArray(w.drill) || w.drill.length < 2 || w.drill.some(f => !ds.dims[f]) || w.drill[0] !== w.dims?.[0] || new Set(w.drill).size < w.drill.length || w.variants?.some(v => v.dims))) fail(`${at}的 drill 要从 dims[0] 开始，逐级列出至少两个非时间维度，且页签不能改 dims`);
   if (w.bar && !w.measures?.includes(w.bar)) fail(`${at}的 bar 必须是 measures 之一`);
-  if (w.jump && !Object.hasOwn(conf.dashboards, w.jump)) fail(`${at}的 jump 看板 ${w.jump} 不存在。可用：${list(Object.keys(conf.dashboards))}`);
+  if (w.jump && !Object.hasOwn(conf.dashboards, w.jump) && !cat.hidden?.has(w.jump)) fail(`${at}的 jump 看板 ${w.jump} 不存在。可用：${list(Object.keys(conf.dashboards))}`);
   if (w.href != null) {
     if (typeof w.href !== 'string' || w.href.length > 500 || !/^https?:\/\/[^\s{}]+/.test(w.href)) fail(`${at}的 href 应为 http(s) 地址，可以带 {字段}，如 https://crm.example.com/c/{cust_id}`);
     const x = [...w.href.matchAll(/\{([^}]*)\}/g)].map(m => m[1]).filter(k => !Object.hasOwn(dims, k) && !Object.hasOwn(ds.measures, k)); if (x.length) fail(`${at}的 href 里的字段 ${x.join('、')} 不存在。可用：${list(Object.keys(dims))}`);
@@ -405,10 +405,10 @@ export function checkMenu(menu: MenuGroup[], conf: BIConfig) {
 }
 
 /** 校验整份配置：数据集 → 看板 → 目录 */
-export function checkConfig(conf: BIConfig, types: Record<string, WidgetType>) {
+export function checkConfig(conf: BIConfig, types: Record<string, WidgetType>, hidden?: Catalog['hidden']) {
   if (!conf || typeof conf !== 'object' || !conf.dashboards || !conf.datasets || !Array.isArray(conf.menu)) fail('配置应包含 menu、dashboards、datasets');
   for (const [k, ds] of Object.entries(conf.datasets)) checkDataset(ds, k);
-  const cat = { types, conf };
+  const cat = { types, conf, hidden };
   for (const [id, d] of Object.entries(conf.dashboards)) checkDashboard(id, d, cat);
   for (const [id, d] of Object.entries(conf.published ?? {})) {
     if (!Object.hasOwn(conf.dashboards, id)) fail(`已发布的看板 ${id} 没有对应的草稿`);

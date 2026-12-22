@@ -84,6 +84,16 @@ describe('保存', () => {
     expect(r.dashboard).toMatch(/^board_\w+_1$/);
     expect((await (await boot(memory())).run('create_dashboard', { title: '新的', dataset: 'a' })).dashboard).toBe('board1');
   });
+  test('组件跳到他看不到的看板时照常能改；新写的跳转目标仍然要存在', async () => {
+    const s = memory(), boss = await boot(s);
+    await boss.run('update_widget', { widget: 'w1', patch: { jump: 'two' } });
+    await boss.whenSaved();
+    const load = async () => { const x = await s.load(), { one } = x.config.dashboards; return { ...x, partial: true, config: { ...x.config, dashboards: { one }, published: {}, menu: [{ id: 'f', title: '目录', items: ['one'] }] } }; };
+    const e = await boot({ ...s, load, commit: async () => ({ revision: 9, meta: {} }) }, { live: false });
+    await e.run('update_widget', { widget: 'w1', patch: { title: '改名' } });
+    expect(e.board().widgets[0]).toMatchObject({ title: '改名', jump: 'two' });
+    await expect(e.run('update_widget', { widget: 'w1', patch: { jump: 'three' } })).rejects.toThrow('jump 看板 three 不存在');
+  });
 });
 
 describe('公共账号', () => {

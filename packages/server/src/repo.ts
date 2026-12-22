@@ -184,7 +184,7 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
       try { checkConfig(next, types); } catch (e) {
         const keep = (t: Record<string, Dashboard>) => Object.fromEntries(Object.entries(t).filter(([id]) => access.visible!.has(id) || !Object.hasOwn(before.dashboards, id)));
         // 只是影响到他看不到的看板时，不说出是哪个
-        if (access.visible) { const seen = { ...next, dashboards: keep(next.dashboards), published: keep(next.published) }; seen.menu = seen.menu.map(g => ({ ...g, items: g.items.filter(id => Object.hasOwn(seen.dashboards, id)) })); try { checkConfig(seen, types); } catch (own) { throw new BIError((own as Error).message, 422); } throw new BIError('这个改动会影响你看不到的看板，不能保存，请联系管理员', 422); }
+        if (access.visible) { const seen = { ...next, dashboards: keep(next.dashboards), published: keep(next.published) }; seen.menu = seen.menu.map(g => ({ ...g, items: g.items.filter(id => Object.hasOwn(seen.dashboards, id)) })); try { checkConfig(seen, types, new Set(Object.keys(before.dashboards).filter(id => !access.visible!.has(id)))); } catch (own) { throw new BIError((own as Error).message, 422); } throw new BIError('这个改动会影响你看不到的看板，不能保存，请联系管理员', 422); }
         throw new BIError((e as Error).message, 422);
       }
       const rev = (await revisionOf(x)) + 1, at = now(), out: Record<DocKey, DocMeta> = {};
