@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Settings, User } from '@anbi/core';
-import { createApi, createDataService, createRepo, openSqlite, type LlmProxy } from '@anbi/server';
+import { createApi, createAudit, createDataService, createMenuAccess, createMetrics, createRepo, memoryMenu, openSqlite, type LlmProxy } from '@anbi/server';
 import { createMockExecute, mockDict, mockReady } from './mock-warehouse';
 import { seedConfig } from './seed';
 import { INSTRUCTIONS } from '../src/instructions';
@@ -15,8 +15,12 @@ export const USERS: Record<string, User & { edit: boolean }> = {
   demo: { id: 'demo', name: '示例用户', edit: true },
   analyst: { id: 'analyst', name: '分析师小王', edit: true },
   viewer: { id: 'viewer', name: '只读访客', edit: false },
-  east: { id: 'east', name: '华东负责人', edit: false }
+  east: { id: 'east', name: '华东负责人', edit: false },
+  region: { id: 'region', name: '区域运营', edit: true },
+  partner: { id: 'partner', name: '合作方', edit: false }
 };
+/** 按菜单控制能看哪些看板（生产环境来自公司的管理控制台）。没列出的人能看全部 */
+const grants = () => ({ region: ['region'], partner: ['region'] });
 export const settings: Partial<Settings> = { controls: ['date', 'area', 'type', 'channel', 'level'], trendColor: 'cn', defaultRange: 'year' };
 
 /**
@@ -37,14 +41,16 @@ export async function createDemoApp(o: { db?: string; latency?: number; llm?: Ll
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const repo = await createRepo(openSqlite(file));
   await repo.seed(seedConfig, '示例初始配置');
-  const execute = createMockExecute({ latency: o.latency }), data = createDataService(repo, { execute, dict: mockDict, ready: mockReady(execute) });
+  const onError = (e: unknown) => console.error('[anbi]', e), audit = createAudit({ db: repo.db, sharedAccount: 'anbi_public', onError, scope: (u, ds, board) => data.forUser(u).scope(ds, board) }), metrics = createMetrics(), menu = createMenuAccess(repo, memoryMenu(grants()), { onError });
+  const execute = createMockExecute({ latency: o.latency }), data = createDataService(repo, { onQuery: q => { audit.onQuery(q); metrics.onQuery(q); }, execute, dict: mockDict, ready: mockReady(execute) });
   const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-anbi-user'] ?? '')] ?? USERS.demo;
   const api = createApi({
-    repo, data, settings,
+    repo, data, settings, audit, metrics, visible: menu.visible,
     llm: o.llm === null ? undefined : o.llm ?? llmFromEnv(), publicUrl: process.env.ANBI_PUBLIC_URL || undefined,
     auth: req => { const u = userOf(req); return { id: u.id, name: u.name }; },
-    authorize: (u, action) => action === 'ai' || action === 'export' || USERS[u.id]?.edit !== false,
+    // 合作方不能导出；其余没有单独规定的按默认：能编辑的人能发布、能设公共账号
+    authorize: (u, action) => (action === 'ai' ? true : action === 'export' ? u.id !== 'partner' : action === 'edit' || action === 'admin' ? USERS[u.id]?.edit !== false : undefined),
     onError: (e, req, id) => console.error(`[anbi] ${id ?? ''} ${req?.method ?? ''} ${req?.url ?? ''}`, e)
   });
-  return { api, repo, data, close: async () => { await api.close(); await repo.close(); } };
+  return { api, repo, data, close: async () => { await api.close(); await menu.close(); await audit.close(); await repo.close(); } };
 }

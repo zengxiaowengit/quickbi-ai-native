@@ -399,3 +399,4 @@ export function createApi(o: ApiOptions) {
   const disconnect = () => { for (const c of clients.keys()) c.end(); };
   return Object.assign(handle, { sessions, health, disconnect, async close() { clearInterval(beat); disconnect(); await sessions.close(); } });
 }
+export type Api = ReturnType<typeof createApi>;
