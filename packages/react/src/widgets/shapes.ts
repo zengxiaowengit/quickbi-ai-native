@@ -17,7 +17,7 @@ export function pie(x: ChartInput): ChartSpec {
   const { e, w, d, sel, C, f } = x, ds = e.dsOf(w), k = d.level!, m = w.measures![0], name = nameOf(d, m, ds), known = e.knownValues(k, ds.id), rose = !!w.rose;
   let rows: { name: string; value: number; other?: boolean; row?: Row }[] = d.rows.filter(r => r[m] > 0).map(r => ({ name: String(r[k]), value: r[m], row: r, other: !!r._other }));
   // 环图只能表示正数的构成：0 和负数不画，在下面注明
-  const skipped = d.rows.filter(r => finite(r[m]) && r[m] <= 0).length;
+  const skipped = d.rows.filter(r => finite(r[m]) && r[m] <= 0).length, minus = d.rows.some(r => r[m] < 0);
   if (!rows.length) return nothing(skipped ? `${name}都是 0 或负数，环图画不出构成，可以换成柱图查看` : undefined);
   if (!known || rows.length > 6) rows.sort((a, b) => b.value - a.value);
   if (rows.length > 6) { const rest = rows.splice(5); rows.push({ name: `其他 ${rest.length} 项`, value: sum(rest.map(r => r.value)), other: true }); }
@@ -31,7 +31,7 @@ export function pie(x: ChartInput): ChartSpec {
     nav: { n: rows.length, text: i => plain(tipAt(i)) },
     // 外侧标签要放得下最长的名称：按宽度收小圆环，收到太小（中间的合计放不下）时改用下方的图例
     fit: ({ width, height }) => {
-      const foot = note ? 22 : 0, h = height - foot, side = Math.min(width / 2 - lw - 26, h / 2 - 26), on = labels && side >= (rose ? 48 : 58), list = !on && labels && legend, room = h - (list ? 48 : 12), r = Math.max(24, Math.min(on ? side : Infinity, Math.min(width - 16, room) / 2)), cy = (list ? 6 : (h - r * 2) / 2) + r;
+      const foot = note ? 22 : 0, h = height - foot, side = Math.min(width / 2 - lw - 26, h / 2 - 34), on = labels && side >= (rose ? 48 : 58), list = !on && labels && legend, room = h - (list ? 48 : 12), r = Math.max(24, Math.min(on ? side : Infinity, Math.min(width - 16, room) / 2)), cy = (list ? 6 : (h - r * 2) / 2) + r;
       return {
         legend: { show: list, bottom: foot },
         title: sums ? [{ top: cy - 22, textStyle: { fontSize: Math.min(20, Math.max(13, (r * 1.24) / Math.max(4, textWidth(f(total, m), 1)))) } }] : [],
@@ -41,14 +41,14 @@ export function pie(x: ChartInput): ChartSpec {
     option: {
       legend: { show: false, top: 'auto', bottom: 0, left: 'center', formatter: (v: string) => `${clip(v, 96)} ${pct(rows.find(r => r.name === v)?.value ?? 0)}` },
       title: [
-        ...(sums ? [{ text: f(total, m), subtext: one ? clip(rows[0].name, 84) : clip(`${name}合计`, 96), left: 'center', top: '46%', itemGap: 2, textStyle: { color: C.ink, fontSize: 20, fontWeight: 600, fontFamily: C.font }, subtextStyle: { color: C.ink2, fontSize: 12 } }] : []),
+        ...(sums ? [{ text: f(total, m), subtext: one ? clip(rows[0].name, 84) : clip(`${name}${minus ? '正数' : ''}合计`, 96), left: 'center', top: '46%', itemGap: 2, textStyle: { color: C.ink, fontSize: 20, fontWeight: 600, fontFamily: C.font }, subtextStyle: { color: C.ink2, fontSize: 12 } }] : []),
         ...(note ? [footnote(C, note)] : [])
       ],
       tooltip: { trigger: 'item', formatter: (p: any) => tipAt(p.dataIndex) },
       series: [{
         type: 'pie', radius: ['46%', '66%'], center: ['50%', '50%'], ...(rose && { roseType: 'area' }), avoidLabelOverlap: true, minShowLabelAngle: rose ? 0 : 4, minAngle: rose ? 0 : 1, itemStyle: { borderColor: C.card, borderWidth: one ? 0 : 2 },
         label: { show: labels, color: C.ink2, formatter: (p: any) => `${clip(p.name, 96)}\n${pct(p.value)}`, lineHeight: 16, minMargin: 4 },
-        labelLine: { show: labels, length: 8, length2: 10, lineStyle: { color: C.mute } }, emphasis: { scaleSize: 4 },
+        labelLine: { show: labels, length: 14, length2: 8, lineStyle: { color: C.mute } }, emphasis: { scaleSize: 4 },
         data: rows.map(r => ({ name: r.name, value: r.value, itemStyle: { color: r.other ? C.mute : colors[named.indexOf(r.name)], opacity: op(sel, r.name) } }))
       }]
     }
@@ -71,8 +71,8 @@ export function treemap(x: ChartInput): ChartSpec {
   };
   const tree = build(rows, 0, []), top = tree.filter(n => !n.other).map(n => n.name), colors = deep ? valueColors(e, C, w, dims[0], top) : [], hi = tree[0].value, labels = w.style?.labels !== false;
   const paint = (n: Node, i: number): Node => {
-    const head = n.path[0]?.value, base = n.other && !n.path.length ? C.mute : deep ? colors[top.indexOf(head)] ?? C.mute : pin(w, C, n.name) ?? mix(C.heat.slice(1, 4), n.value / hi), ink = readable(base, C.ink, C.card), label = { color: ink };
-    return { ...n, itemStyle: { color: base, borderColor: i ? mix([base, C.card], 0.35) : C.card, opacity: op(sel, head) }, label, upperLabel: { color: ink }, ...(n.children && { children: n.children.map(c => paint(c, i + 1)) }) };
+    const head = n.path[0]?.value, base = n.other && !n.path.length ? C.mute : deep ? colors[top.indexOf(head)] ?? C.mute : pin(w, C, n.name) ?? (n.value === hi ? C.heat[3] : mix(C.heat.slice(1, 3), n.value / hi)), ink = readable(base, C.ink, C.card), label = { color: ink };
+    return { ...n, itemStyle: { color: base, borderColor: i ? mix([base, C.card], 0.35) : C.card, opacity: op(sel, head) }, label, ...(n.children && { children: n.children.map(c => paint(c, i + 1)) }) };
   };
   const tipOf = (n: Node) => { const up = n.path.slice(0, -1).map(c => c.value).join(' · '), row = rows.find(r => n.path.length === dims.length && n.path.every(c => String(r[c.field]) === c.value)); return tip(up && !n.other ? `${up} · ${n.name}` : n.name, [{ n: name, v: f(n.value, m), x: share(n.value, total) }, ...(n.other ? [] : extraTips(x, row))]); };
   return {
@@ -83,8 +83,10 @@ export function treemap(x: ChartInput): ChartSpec {
       tooltip: { trigger: 'item', formatter: (p: any) => (p.data?.path ? tipOf(p.data) : '') },
       series: [{
         type: 'treemap', left: 0, right: 0, top: 4, bottom: skipped ? 24 : 0, roam: false, nodeClick: false, breadcrumb: { show: false }, visibleMin: 60, animation: false,
-        itemStyle: { gapWidth: 2, borderWidth: 0, borderRadius: 2 }, emphasis: { itemStyle: { opacity: 0.85 }, label: { show: labels } }, levels: deep ? [{ itemStyle: { gapWidth: 4, borderWidth: 0 } }, { itemStyle: { gapWidth: 1, borderWidth: 1 }, upperLabel: { show: true, height: 22, fontSize: 12, fontWeight: 600 } }, { itemStyle: { gapWidth: 1, borderWidth: dims.length > 2 ? 1 : 0 }, upperLabel: { show: dims.length > 2, height: 18, fontSize: 11 } }] : undefined,
-        label: { show: labels, position: [6, 6], fontSize: 12, lineHeight: 16, overflow: 'truncate', formatter: (p: any) => `${p.name}\n${f(p.value, m)}  ${share(p.value, total)}` }, upperLabel: { show: false },
+        itemStyle: { gapWidth: 2, borderWidth: 0, borderRadius: 2, borderColor: C.card }, emphasis: { itemStyle: { opacity: 0.85 }, label: { show: labels } }, levels: deep ? [{ itemStyle: { gapWidth: 4, borderWidth: 0, borderColor: C.card } }, { itemStyle: { gapWidth: 1, borderWidth: 1 }, upperLabel: { show: true, height: 22, fontSize: 12, fontWeight: 600 } }, { itemStyle: { gapWidth: 1, borderWidth: dims.length > 2 ? 1 : 0 }, upperLabel: { show: dims.length > 2, height: 18, fontSize: 11 } }] : undefined,
+        label: { show: labels, position: [6, 6], fontSize: 12, lineHeight: 16, overflow: 'truncate', formatter: (p: any) => `${p.name}\n${f(p.value, m, 'short')}  ${share(p.value, total)}` }, upperLabel: { show: false, color: C.ink },
+        // 太小的格子写不下名称，悬停看
+        labelLayout: (p: any) => (p.rect.width < 40 || p.rect.height < 20 ? { x: -999, y: -999 } : {}),
         data: tree.map(n => paint(n, 0))
       }]
     }
@@ -96,7 +98,8 @@ export function funnel({ e, w, d, sel, C, f }: ChartInput): ChartSpec {
   const MAX = 12, k = d.level, all = d.rows, rows = all.slice(0, MAX), ds = e.dsOf(w), max = Math.max(0, ...rows.map(r => r.value ?? 0));
   if (!rows.some(r => finite(r.value))) return nothing();
   const labels = w.style?.labels !== false, base = pin(w, C, w.measures![0]) ?? C.s[0], n = rows.length, pct = (v: number | null) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
-  const color = (i: number) => pin(w, C, rows[i].step) ?? mix([base, C.card], n > 1 ? (i / (n - 1)) * 0.5 : 0), names = rows.map(r => String(r.step)), note = all.length > MAX ? `只画了前 ${MAX} 步，共 ${all.length} 步` : rows.some(r => r.value < 0) ? '有负数，漏斗图只适合逐步减少的数量' : '';
+  // 第一步用全色，后面的都浅一些：深浅明显分开，上面的字也都看得清
+  const color = (i: number) => pin(w, C, rows[i].step) ?? mix([base, C.card], i ? 0.42 + (0.3 * (i - 1)) / Math.max(1, n - 2) : 0), names = rows.map(r => String(r.step)), note = all.length > MAX ? `只画了前 ${MAX} 步，共 ${all.length} 步` : rows.some(r => r.value < 0) ? '有负数，漏斗图只适合逐步减少的数量' : '';
   const tipAt = (i: number) => { const r = rows[i]; return tip(names[i], [{ c: color(i), n: k ? nameOf(d, w.measures![0], ds) : '数量', v: f(r.value, r.m) }, ...(i ? [{ n: '占上一步', v: pct(r.rate) }, { n: `占第一步（${names[0]}）`, v: pct(r.all) }] : [])]); };
   return {
     pickOf: p => (k && p.componentType === 'series' ? hit(k, names[p.dataIndex], w.measures![0]) : null),
@@ -150,7 +153,7 @@ export function gauge({ e, w, d, C, f }: ChartInput): ChartSpec {
       legend: { show: false }, tooltip: { show: false },
       title: [{ text: big, subtext: sub, left: 'center', top: '40%', itemGap: 2, textStyle: { color: C.ink, fontSize: 28, fontWeight: 600, fontFamily: C.font }, subtextStyle: { color: C.ink2, fontSize: 12 } }, ...foot.map(line)],
       series: [
-        { ...arc, progress: { show: done != null, roundCap: !over, width: 14, itemStyle: { color } }, pointer: { show: false }, anchor: { show: false }, axisLine: { roundCap: true, lineStyle: { width: 14, color: [[1, C.line2]] } }, detail: { show: false }, data: [{ value: Math.max(0, done ?? 0) }] },
+        { ...arc, progress: { show: done != null, roundCap: !over, width: 14, itemStyle: { color } }, pointer: { show: false }, anchor: { show: false }, axisLine: { roundCap: !over, lineStyle: { width: 14, color: [[1, C.line2]] } }, detail: { show: false }, data: [{ value: Math.max(0, done ?? 0) }] },
         // 超过目标时，在 100% 的位置画一条刻度
         ...(over ? [{ ...arc, axisLine: { show: false }, progress: { show: false }, detail: { show: false }, anchor: { show: false }, pointer: { icon: 'rect', width: 3, length: 20, itemStyle: { color: C.ink } }, data: [{ value: 1 }] }] : [])
       ]
@@ -183,7 +186,7 @@ export function radar(x: ChartInput): ChartSpec {
       legend: { show: legend, data: objs, ...(under && { top: 'auto', bottom: 20 }) }, title: footnote(C, note),
       tooltip: { trigger: 'item', formatter: (p: any) => tipAt(p.dataIndex) },
       radar: {
-        indicator: used.map((name, i) => ({ name, max: (s ? common : top[i]) || 1, min: s ? least : low[i] })), splitNumber: 4, axisName: { color: C.ink2, fontSize: 12, lineHeight: 15 }, axisNameGap: 8,
+        indicator: used.map((name, i) => ({ name, max: (s ? common : top[i]) || 1, min: s ? least : low[i] })), splitNumber: 4, clockwise: true, axisName: { color: C.ink2, fontSize: 12, lineHeight: 15 }, axisNameGap: 8,
         splitArea: { show: false }, splitLine: { lineStyle: { color: C.line } }, axisLine: { lineStyle: { color: C.line } }
       },
       series: [{
@@ -276,8 +279,8 @@ export function scatter(x: ChartInput): ChartSpec {
       legend: { show: false }, grid: { ...g, containLabel: false },
       title: note ? { text: note, left: g.left, top: 8, textStyle: { color: C.ink2, fontSize: 11, fontWeight: 'normal', overflow: 'truncate' } } : undefined,
       tooltip: { trigger: 'item', formatter: (p: any) => (p.componentType !== 'series' || p.seriesType !== 'scatter' ? '' : tipAt(order[p.dataIndex])) },
-      xAxis: valAxis(C, tx, { scale: true, name: X, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: C.ink2 }, axisLabel: { color: C.ink2, formatter: tx, hideOverlap: true } }),
-      yAxis: valAxis(C, ty, { scale: true, ...(st?.min != null && { min: st.min }), ...(st?.max != null && { max: st.max }) }),
+      xAxis: valAxis(C, tx, { scale: true, boundaryGap: ['4%', '6%'], name: X, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: C.ink2 }, axisLabel: { color: C.ink2, formatter: tx, hideOverlap: true } }),
+      yAxis: valAxis(C, ty, { scale: true, boundaryGap: ['6%', '6%'], ...(st?.min != null && { min: st.min }), ...(st?.max != null && { max: st.max }) }),
       graphic: quad ? [corner(Q[2][0], { left: g.left + 8, top: g.top + 6 }, 0), corner(Q[3][0], { right: g.right + 8, top: g.top + 6 }, 1), corner(Q[0][0], { left: g.left + 8, bottom: g.bottom + 6 }, 2), corner(Q[1][0], { right: g.right + 8, bottom: g.bottom + 6 }, 3)] : [],
       series: [{
         type: 'scatter', itemStyle: { borderColor: C.card, borderWidth: 1.5 }, large: rows.length > 2000, animation: rows.length <= 500,

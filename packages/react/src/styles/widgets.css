@@ -107,7 +107,7 @@
 .anbi .tv tbody tr:hover>td{background-color:var(--hover)}
 .anbi .tv tbody tr.on>td{background-color:var(--pri-bg)}
 .anbi .tv tr.sub1>td{background-color:color-mix(in srgb,var(--line2) 55%,var(--card));font-weight:600}
-.anbi .tv tr[class^=sub]>td{font-weight:600}
+
 .anbi .tv .go{cursor:pointer}
 .anbi .tv .go:hover{color:var(--pri);text-decoration:underline;text-underline-offset:3px}
 .anbi .tv:focus-visible .at{outline:2px solid var(--pri);outline-offset:-2px}
@@ -115,8 +115,11 @@
 .anbi .tv td.up{color:var(--up-ink)}.anbi .tv td.down{color:var(--down-ink)}
 .anbi .tv .gap{padding:0;border:0}
 .anbi .tv tfoot td{position:sticky;bottom:0;z-index:2;background:var(--line2);border:0}
-.anbi .tv tfoot .pin{z-index:3}
-.anbi .tw{width:18px;height:22px;margin-left:-5px;color:var(--ink2);font-size:12px}
+.anbi .tv tfoot .pin{z-index:3;background:var(--line2)}
+.anbi .tw{width:20px;height:20px;margin-left:-6px;color:var(--ink2);vertical-align:-5px;display:inline-grid;place-items:center;border-radius:4px}
+.anbi .tw::before{content:"";width:6px;height:6px;border:solid;border-width:0 1.5px 1.5px 0;transform:translateX(-1px) rotate(-45deg)}
+.anbi .tw[aria-expanded=true]::before{transform:translateY(-2px) rotate(45deg)}
+.anbi .tw:hover{background:var(--line2)}
 /* 数据条画在数字后面；负数用灰色 */
 .anbi .tv .db{--db:color-mix(in srgb,var(--c,var(--s1)) 24%,transparent);background-image:linear-gradient(var(--db),var(--db));background-repeat:no-repeat;background-position:left center;background-size:var(--p) 62%}
 .anbi .tv .db.minus{--db:color-mix(in srgb,var(--mute) 34%,transparent)}

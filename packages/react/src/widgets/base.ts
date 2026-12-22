@@ -203,6 +203,20 @@ export function axisRange(a: { min?: number; max?: number } | undefined, vals: (
 const lim = (xs: number[], s: 1 | -1) => [xs.reduce((a, b) => (s * b > s * a ? b : a))];
 export const extent = (xs: unknown[]): [number, number] => { let lo = Infinity, hi = -Infinity; for (const v of xs) if (finite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } return lo > hi ? [0, 0] : [lo, hi]; };
 
+/**
+ * 数值波动很小、又不从 0 开始的轴：至少留出数值 1% 的高度，免得把微小的变化放大成大起大落、刻度全是同一个数。
+ * 不需要这样处理时返回 null（从 0 开始）
+ */
+export function nearAxis([lo, hi]: [number, number]): object | null {
+  const big = Math.max(Math.abs(lo), Math.abs(hi)), span = hi - lo;
+  if (lo * hi <= 0 || span / big >= 0.3) return null;
+  if (span >= big * 0.01) return { scale: true };
+  const step = niceUp((big * 0.01) / 4), min = Math.floor((lo + hi - big * 0.01) / 2 / step) * step;
+  return { min, max: min + 5 * step, interval: step };
+}
+/** 数据标签：放得下时写完整，放不下时用短写法（1386.95万 → 1387万） */
+export const fitLabel = (f: Fmt, m: string, vals: unknown[], room: number) => { const long = widest(vals.filter(finite).slice(0, 60).map(v => f(v, m)), 11) > room; return (p: any) => { const v = Array.isArray(p.value) ? p.value[1] : p.value; return finite(v) ? f(v, m, long ? 'short' : undefined) : ''; }; };
+
 /** 辅助线：固定值或平均值。平均值不含“其他”和没过完的一期，由调用方去掉 */
 export function refValue(w: WidgetDef, vals: (number | null | undefined)[]): number | null {
   const r = w.style?.ref, xs = vals.filter(finite);
@@ -211,7 +225,7 @@ export function refValue(w: WidgetDef, vals: (number | null | undefined)[]): num
 export function refLine(w: WidgetDef, C: Colors, f: Fmt, m: string, v: number | null, hz = false) {
   const r = w.style?.ref;
   if (!r || v == null) return null;
-  return { [hz ? 'xAxis' : 'yAxis']: v, lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { show: true, color: C.ink2, fontSize: 11, position: hz ? 'end' : 'insideEndTop', formatter: `${r.label ?? (r.value === 'avg' ? '平均' : '参考线')} ${f(v, m)}` } };
+  return { [hz ? 'xAxis' : 'yAxis']: v, lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { show: true, color: C.ink2, fontSize: 11, backgroundColor: fade(C.card, 0.86), padding: [2, 4], borderRadius: 3, position: hz ? 'end' : 'insideEndTop', formatter: `${r.label ?? (r.value === 'avg' ? '平均' : '参考线')} ${f(v, m)}` } };
 }
 /** markLine：辅助线，加上联动时选中的时间点 */
 export const lines = (...xs: (object | null | false | undefined)[]) => { const data = xs.filter(Boolean); return data.length ? { silent: true, symbol: 'none', animation: false, label: { show: false }, data } : undefined; };
@@ -249,7 +263,7 @@ const STEPS = [1, 2, 3, 4, 5, 6, 7, 10, 12, 14, 15, 20, 30, 60, 90, 120, 180, 24
  */
 export function timeTicks(xs: string[], g: Grain, band: number, partial?: string) {
   const p = axisParts(xs, g), n = xs.length, text = new Map<string, string>(), clock = g === 'minute' || g === 'hour';
-  const sample = [xs[0], xs[n >> 1], xs[n - 1]].filter(x => x != null), wide = Math.max(widest(sample.map(p.main), 12), p.each ? widest(sample.map(p.group), 11) : 0, partial ? 40 : 0) + 8;
+  const sample = [xs[0], xs[n >> 1], xs[n - 1]].filter(x => x != null), own = Math.max(widest(sample.map(p.main), 12), p.each ? widest(sample.map(p.group), 11) : 0), wide = Math.max(own + 6, partial ? (own + 36) / 2 + 6 : 0);
   if (clock) {
     const mins = (v: string) => +v.slice(11, 13) * 60 + +v.slice(14, 16), unit = g === 'hour' ? 60 : 1, days = [...new Set(xs.map(x => x.slice(0, 10)))], step = MINUTES.find(s => s >= unit && (s / unit) * band >= wide);
     if (days.length > 1 && (!step || (n / days.length) * band < wide * 2)) {

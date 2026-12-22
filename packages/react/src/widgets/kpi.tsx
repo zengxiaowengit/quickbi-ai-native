@@ -1,5 +1,5 @@
 // 指标卡：名称、数值、和哪段时间比、迷你走势。格子数按宽度排匀，卡片变矮时先收起走势，再缩小数字。
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import { spanDays, type Range } from '@anbi/core';
 import { Diff, Glyph, toneOf, useSize } from './bits';
 import { dash, extent, finite, textWidth, whyNot } from './base';
@@ -40,8 +40,12 @@ export function Kpi({ e, w, d, f, detail }: RenderProps) {
   const rows = d.rows.map(r => { const t = dash(f(r.value, r.m)), u = t.match(/(万亿|[万亿%])$/)?.[0] ?? ''; return { r, num: t.slice(0, t.length - u.length), u }; });
   // 每格的最小宽度：放得下最长的数值和对比文字
   const small = width > 0 && width < 520, big = small ? 20 : 26, tile = Math.max(small ? 92 : 128, ...rows.map(x => textWidth(x.num, big) + textWidth(x.u, 14) + (e.rule(w, x.r.m, x.r.value) ? 18 : 0)), ...cmp.map(x => textWidth(x[2], 12) + 58));
-  const cols = width ? kpiCols(rows.length, width, small ? Math.min(tile, (width - GAP) / 2) : tile) : Math.min(rows.length, 4), lines = Math.ceil(rows.length / cols), each = height ? (height - (lines - 1) * 16) / lines : 200, text = 22 + big * 1.35 + cmp.length * 18 + runs.length * 18;
-  const spark = each >= text + 26, tight = each < text;
+  const cols = width ? kpiCols(rows.length, width, small ? Math.min(tile, (width - GAP) / 2) : tile) : Math.min(rows.length, 4);
+  // 高度不够时逐级收紧：先不画走势，再缩小数字和行距。高度跟着内容走的卡片（手机上）不会超出，一直是完整的
+  const [level, setLevel] = useState(0);
+  useLayoutEffect(() => setLevel(0), [width, height, cols, d]);
+  useLayoutEffect(() => { const el = ref.current; if (el && level < 2 && el.scrollHeight > el.clientHeight + 1) setLevel(level + 1); });
+  const spark = level === 0, tight = level === 2;
   return (
     <div ref={ref} className={`kpis${tight ? ' tight' : ''}${small ? ' small' : ''}`} style={{ '--cols': cols, '--big': `${tight ? Math.max(16, big - 6) : big}px` } as CSSProperties}>
       {rows.map(({ r, num, u }, i) => {

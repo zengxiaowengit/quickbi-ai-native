@@ -62,7 +62,7 @@ export function Cross({ e, w, d, sel, clickable, pick, detail, f }: RenderProps)
     const k = dims[j], own = r._sub ? r._sub - 1 : dims.length - 1, prev = rows[i - 1], same = !top && prev && j < own && dims.slice(0, j + 1).every(x => prev[x] === r[x]);
     if (j > own || same) return { node: '' };
     const text = dimText(k, r[k]), hit = clickable ? (el: HTMLElement) => pick(k, String(r[k]), el, { field: k, value: String(r[k]), where: where(r).slice(0, j + 1) }) : undefined, toggle = !!r._sub && j === own, on = toggle && isOpen(r, w, st.open);
-    return { node: toggle ? <><button className="tw" tabIndex={-1} aria-expanded={on} aria-label={`${on ? '收起' : '展开'}${text}`} onClick={() => act({ open: { [r._path]: !on } })}>{on ? '▾' : '▸'}</button>{text}</> : text, title: text, cls: top && j < own ? 'dim' : undefined, act: hit ?? (toggle ? () => act({ open: { [r._path]: !on } }) : undefined) };
+    return { node: toggle ? <><button className="tw" tabIndex={-1} aria-expanded={on} aria-label={`${on ? '收起' : '展开'}${text}`} onClick={() => act({ open: { [r._path]: !on } })} />{text}</> : text, title: text, cls: top && j < own ? 'dim' : undefined, act: hit ?? (toggle ? () => act({ open: { [r._path]: !on } }) : undefined) };
   };
   const foot = d.foot ? (j: number): TCell => (j >= dims.length ? value(d.foot!, vcols[j - dims.length], true) : { node: j ? '' : '总计' }) : undefined;
   return (
