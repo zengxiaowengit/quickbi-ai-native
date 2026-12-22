@@ -43,7 +43,7 @@
 .anbi.prt .prt-table th{font-weight:600;vertical-align:bottom;border-bottom-color:var(--pri)}
 .anbi.prt .prt-table .two tr:first-child th:not([rowspan]){text-align:center;border-bottom-color:var(--line);border-left:1px solid var(--line2)}
 .anbi.prt .prt-table .n{text-align:right;font-variant-numeric:tabular-nums}
-.anbi.prt .prt-table td:not(.n){white-space:normal;overflow-wrap:anywhere;min-width:64px;max-width:300px}
+.anbi.prt .prt-table td:not(.n){white-space:normal;overflow-wrap:anywhere;max-width:300px}
 .anbi.prt .prt-table .subt td:not([rowspan]){background:#f7f8fa;font-weight:600}
 .anbi.prt .prt-table tfoot td{background:#f2f3f5;font-weight:600;border:0}
 
@@ -53,7 +53,6 @@
 .anbi.prt .prt-shot h3{font-size:16px;line-height:24px}
 .anbi.prt .prt-shot header .sub{margin:2px 0 0;max-width:900px}
 .anbi.prt .prt-shot footer{margin-top:12px;padding-top:8px;border-top:1px solid var(--line2);display:flex;justify-content:space-between;gap:16px;font-size:12px;color:var(--ink2)}
-.anbi.prt .prt-more{margin:8px 0 0}
 
 @media print{
 .anbi.prt{position:static}

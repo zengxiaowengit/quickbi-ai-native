@@ -32,16 +32,24 @@ export function additive(m: MeasureDef | undefined): boolean {
 /** 不同时间的数能不能相加：只有按合计合并的可加指标 */
 export const additiveOverTime = (m: MeasureDef | undefined, over?: TimeAgg) => additive(m) && timeAggOf(m, over) === 'sum';
 
-/** 表里已经算好、不能再加总的指标：查询把多行合成一行时返回原因，能出数时返回 null */
-export function blockedReason(ds: Dataset, k: string, dims: string[], filters: Filter[]): string | null {
+/** 这段时间在表里是不是有多份数据：按日的表看是否超过一天，按月的表看是否超过一个月 */
+export const spansDays = (ds: Dataset, r?: { from: string; to: string }): boolean => !r || (ds.timeGrain === 'month' ? r.from.slice(0, 7) !== r.to.slice(0, 7) : r.from !== r.to);
+/**
+ * 表里已经算好、不能再加总的指标（比率、去重数）：查询粒度和表的粒度一致时原样显示；要把多行合成一行时不出数，返回原因。
+ * over：这次多天怎么合并、看哪段时间，不传时只看维度
+ */
+export function blockedReason(ds: Dataset, k: string, dims: string[], filters: Filter[], over?: { time?: TimeAgg; range?: { from: string; to: string } }): string | null {
   const m = ds.measures[k];
-  if (!m || derived(m) || m.agg === 'count' || m.agg === 'distinct' || m.agg === 'max' || m.agg === 'min' || m.agg === 'avg' || additive(m)) return null;
-  const kind = m.nature === 'rate' ? '是比率或价格' : '是在表里算好的';
+  if (!m || derived(m) || (m.agg && m.agg !== 'sum') || additive(m)) return null;
+  const kind = m.nature === 'rate' ? '是比率或价格' : '是在表里算好的', name = (f: string) => ds.dims[f]?.label ?? f;
   if (!ds.grain) return `${m.label}${kind}，不能相加；数据集没有登记表的粒度，无法判断能不能出数`;
-  const one = (f: string) => dims.includes(f) || filters.some(x => (x.op ?? 'in') === 'in' && x.field === f && x.values.length === 1);
+  const one = (f: string) => dims.includes(f) || filters.some(x => (x.op === 'tree' ? x.paths?.length === 1 && x.levels!.indexOf(f) >= 0 && x.levels!.indexOf(f) < x.paths[0].length : (x.op ?? 'in') === 'in' && x.field === f && x.values.length === 1));
   const lost = ds.grain.filter(f => !one(f));
-  if (!lost.length) return null;
-  return `${m.label}${kind}（按${ds.grain.map(f => ds.dims[f]?.label ?? f).join('、')}），不能把多个${lost.map(f => ds.dims[f]?.label ?? f).join('、')}加在一起，所以这里不出数`;
+  if (lost.length) return `${m.label}${kind}${ds.grain.length ? `（按${ds.grain.map(name).join('、')}）` : ''}，不能把多个${lost.map(name).join('、')}加在一起，所以这里不出数`;
+  const fine = ds.timeGrain === 'month' ? ['month'] : ['day', 'hour', 'minute'];
+  if (over && timeAggOf(m, over.time) === 'sum' && !dims.some(d => fine.includes(d)) && spansDays(ds, over.range))
+    return `${m.label}${kind}（按${ds.timeGrain === 'month' ? '月' : '日'}），不能把多${ds.timeGrain === 'month' ? '个月' : '天'}加在一起，所以这里不出数。可以按${ds.timeGrain === 'month' ? '月' : '日'}看，或把多天合并方式改成日均、期末`;
+  return null;
 }
 
 /** 合并多行（同一段时间、不同类别）：能加的相加，比率和公式重新计算，不能加的为空 */

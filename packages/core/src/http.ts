@@ -14,8 +14,9 @@ export interface HttpOptions {
 export function httpClient(o: HttpOptions) {
   const f = o.fetch ?? fetch.bind(globalThis), base = o.baseUrl.replace(/\/$/, '');
   const url = (path: string) => base + path;
-  async function call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, timeout = o.timeout ?? 30_000): Promise<T> {
-    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeout);
+  async function call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, timeout = o.timeout ?? 30_000, signal?: AbortSignal): Promise<T> {
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeout), stop = () => ctrl.abort();
+    if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
     try {
       const res = await f(url(path), {
         method, signal: ctrl.signal, credentials: 'include',
@@ -27,10 +28,11 @@ export function httpClient(o: HttpOptions) {
       if (!res.ok) throw new BIError(data.message || `服务返回 ${res.status}`, res.status);
       return data as T;
     } catch (e) {
+      if (signal?.aborted) throw new BIError('查询已取消', 499);
       if ((e as Error).name === 'AbortError') throw new BIError('请求超时，请稍后重试；查数时可以缩小时间范围或减少维度', 504);
       if (e instanceof TypeError) throw new BIError(`连不上服务（${e.message}）`, 503);
       throw e;
-    } finally { clearTimeout(t); }
+    } finally { clearTimeout(t); signal?.removeEventListener('abort', stop); }
   }
   return { f, url, call, headers: async () => (await o.headers?.()) ?? {} };
 }

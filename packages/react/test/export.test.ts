@@ -145,6 +145,19 @@ test('行数上限：没导全时说清楚；取消后马上停下', async () =>
   await expect(saveWidget(e, e.widget('d'), 'xlsx', { ...t, job: quiet(stop.signal) })).rejects.toThrow('已取消导出');
   expect(t.files).toHaveLength(1);
 });
+test('打印和图片：图表用全部数据，不截；交叉表按现在展开的行算，收起的不占名额', async () => {
+  const e = await boot([
+    { id: 'c', type: 'stack', title: '堆积', w: 6, dims: ['region'], series: 'channel', measures: ['amt'] },
+    { id: 't', type: 'cross', title: '分层', w: 6, dims: ['region', 'channel'], measures: ['amt'], subtotal: true, collapse: 1 }
+  ]), rows = async (id: string, limit: number, paper: boolean) => { const g = await load(e, e.widget(id), limit, { paper }); return [g.d.rows.length, g.total]; };
+  expect(await rows('c', 4, true)).toEqual([6, undefined]);
+  expect(await rows('c', 4, false)).toEqual([4, 6]);
+  // 3 个区域收起时是 3 行；Excel 里要有全部 9 行，可以自己展开
+  expect(await rows('t', 3, true)).toEqual([3, undefined]);
+  expect(await rows('t', 2, true)).toEqual([2, 3]);
+  expect(await rows('t', 100, false)).toEqual([9, undefined]);
+});
+
 test('导出命令：没有权限时拒绝，工具清单里也没有；每次导出都记录行数；文字只能导图片', async () => {
   const text: WidgetDef = { id: 't', type: 'text', title: '说明', w: 12, text: '你好' }, e = await boot([detail, text]), log: unknown[] = [];
   e.track = x => { log.push(x); };

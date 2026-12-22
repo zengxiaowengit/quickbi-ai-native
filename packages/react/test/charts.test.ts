@@ -2,17 +2,17 @@
 import { describe, expect, test } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Engine, Row, WidgetData, WidgetDef } from '@anbi/core';
-import { charts, nearAxis, timeTicks, wrap, type ChartSpec } from '../src/widgets/charts';
+import { createEngine, type Engine, type Row, type WidgetData, type WidgetDef } from '@anbi/core';
+import { charts, legendHeight, nearAxis, timeTicks, wrap, type ChartSpec } from '../src/widgets/charts';
 import { dualTicks } from '../src/widgets/cartesian';
 import { axisParts, periodText, periodTitle, popText, rangeText, weekOf } from '../src/widgets/dates';
 import { keepZoom } from '../src/widgets/EChart';
 import { kpiCols } from '../src/widgets/kpi';
-import { renderers } from '../src/widgets/registry';
+import { chartOption, renderers } from '../src/widgets/registry';
 import { openRows } from '../src/widgets/rows';
 import type { RenderProps } from '../src/widgets/types';
 import { UIContext, type UI } from '../src/context';
-import { bootScenario, LIGHT } from './scenarios';
+import { bootScenario, createScenarioSource, edgeConfig, LIGHT, WIDGETS } from './scenarios';
 
 const ui: UI = { act: async () => undefined, toast() {}, menu() {}, panel() {}, confirm: async () => true, root: null, colors: LIGHT };
 async function load(id: string, wid: string) { const e = await bootScenario(id), w = e.eff(e.widget(wid)), d = await e.widgetData(w); return { e, w, d, f: e.formatter(w) }; }
@@ -91,7 +91,38 @@ describe('滚动位置', () => {
   });
 });
 
+describe('组件用自己的数据集', () => {
+  // 看板默认的数据集字段一样、名称不一样：组件上出现“错”就是取错了数据集
+  const other = { ...edgeConfig.datasets.normal, id: 'other', dims: Object.fromEntries(Object.keys(edgeConfig.datasets.normal.dims).map(k => [k, { label: `错${k}` }])), measures: Object.fromEntries(Object.entries(edgeConfig.datasets.normal.measures).map(([k, m]) => [k, { ...m, label: `错${k}`, unit: '错' }])) };
+  const two = createEngine({ config: { ...edgeConfig, datasets: { ...edgeConfig.datasets, other }, dashboards: { two: { title: '两个数据集', dataset: 'other', widgets: WIDGETS.map(w => ({ ...w, dataset: 'normal' })) } }, menu: [{ id: 'm', title: 'M', items: ['two'] }] }, source: createScenarioSource() }, 'two');
+  const seen = async (e: Engine, id: string) => {
+    const w = e.eff(e.widget(id)), d = await e.widgetData(w), x = { e, w, d, f: e.formatter(w) };
+    if (renderers[w.type].kind !== 'chart') return html(x);
+    const s = charts[w.type]({ ...x, sel: null, C: LIGHT });
+    return JSON.stringify([chartOption(s, LIGHT, { width: 700, height: 320 }), d.cols, Array.from({ length: s.nav?.n ?? 0 }, (_, i) => s.nav!.text(i))]);
+  };
+  test.each(WIDGETS.map(w => [w.title, w.id]))('%s：名称和单位取组件自己数据集的，不是看板默认的', async (_t, id) => {
+    const got = await seen(await two, id);
+    expect(got).not.toContain('错');
+    expect(got).toBe(await seen(await bootScenario('normal'), id));
+  });
+});
+
+test('目标从哪来按实际写：有目标指标时写指标名，没有时写去年同期 × 系数', async () => {
+  const foot = async (id: string, patch: Partial<WidgetDef> = {}) => { const e = await bootScenario('normal'), w = e.eff({ ...e.widget(id), ...patch }), d = await e.widgetData(w), x = { e, w, d, f: e.formatter(w) }; return renderers[w.type].kind === 'chart' ? JSON.stringify(charts[w.type]({ ...x, sel: null, C: LIGHT }).option) : html(x); };
+  for (const id of ['goal', 'gauge']) {
+    expect(await foot(id)).toMatch(/去年同期.*× 1\.1/);
+    const own = await foot(id, { target: 'plan' });
+    expect(own).toContain('金额目标');
+    expect(own).not.toContain('去年同期');
+  }
+});
+
 describe('排布', () => {
+  test('图例全部列出来时按宽度折行', () => {
+    const names = ['华东 21.3%', '华南 19.0%', '华北 16.6%', '华中 14.3%', '西南 11.9%', '其他 2 项 16.8%'];
+    expect([1200, 330, 90].map(w => legendHeight(names, w) / legendHeight([], w))).toEqual([1, 2, 6]);
+  });
   test('指标卡：放不下一行时各行尽量一样多', () => {
     expect([kpiCols(6, 1200, 150), kpiCols(6, 700, 150), kpiCols(5, 700, 150), kpiCols(4, 340, 140), kpiCols(1, 1200, 150)]).toEqual([6, 3, 3, 2, 1]);
   });

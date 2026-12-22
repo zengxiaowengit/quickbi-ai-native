@@ -5,7 +5,7 @@ import { SVGRenderer } from 'echarts/renderers';
 import type { Col, Engine, Row, WidgetDef } from '@anbi/core';
 import { EngineContext, UIContext, type UI } from '../context';
 import type { Colors } from '../theme';
-import { LEGEND_GAP, legendHeight } from '../widgets/base';
+import { LEGEND_GAP, legendHeight, widest } from '../widgets/base';
 import { cellText, Diff, exactText, Glyph, toneOf } from '../widgets/bits';
 import { measureVar } from '../widgets/palette';
 import { chartOption, renderers } from '../widgets/registry';
@@ -62,7 +62,9 @@ function StaticTable({ e, g, t, p }: { e: Engine; g: Got; t: Table; p: TablePart
       </td>
     );
   };
-  const th = (i: number, span?: boolean) => <th key={i} rowSpan={span ? 2 : undefined} className={isNum(t.cols[i]) ? 'n' : undefined}>{colLabel(t, t.cols[i])}</th>;
+  // 列很多时文字列不能被挤成一行两三个字：名称短的不折行，长的至少留 240
+  const least = (c: Col) => (p.widths || isNum(c) ? undefined : { minWidth: Math.min(240, widest(rows.slice(0, 200).map(r => (t.dims ? dimText(c.key, r[c.key]) : exactText(f, c, r))), 13)) + 20 });
+  const th = (i: number, span?: boolean) => <th key={i} rowSpan={span ? 2 : undefined} className={isNum(t.cols[i]) ? 'n' : undefined} style={least(t.cols[i])}>{colLabel(t, t.cols[i])}</th>;
   // 只显示一部分列时，上一层表头跟着这些列重新合并
   const groups: { label: string; n: number }[] = [], at = new Map(t.groups?.flatMap(x => Array.from({ length: x.n }, (_, k) => [x.from + k, x.label] as const)));
   let prev = -2;

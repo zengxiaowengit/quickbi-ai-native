@@ -18,6 +18,8 @@ export interface DataCtx {
   having: QueryRequest['having'] | null;
   /** 组件的指标 */
   m: string[];
+  /** 界面不再需要这次结果时会取消 */
+  signal?: AbortSignal;
   /** 数据的最后一天：区间超过它时，最后一期还没过完 */
   last: string;
   /** 实时数据只看今天时，今天已经到几点几分：和昨天、去年比时只比到同一时刻 */
@@ -225,28 +227,33 @@ async function timeShifts(c: DataCtx, g: Grain, axis: string[]) {
   if (p) { pop?.rows.delete(p); yoy?.rows.delete(p); }
   return { yoy, pop };
 }
-/** 年累计、月累计、近 N 期：按时间点往前累加。往前多查一段，区间开头的点也是对的 */
+/**
+ * 年累计、月累计、近 N 期。
+ * 年累计、月累计按天加（按月的表按月加）：每一期给出“到这一期最后一天为止，这一年、这个月已经有多少”，跨年的周、从月中开始的区间都对得上。
+ * 近 N 期按时间点往前加；数据还没有那么早时不出数。
+ */
 async function addRunning(c: DataCtx, rows: Row[], g: Grain): Promise<Col[]> {
   const cs = calcList(c.w, c.ds, c.m).filter(x => ['ytd', 'mtd', 'roll'].includes(x.fn));
   if (!cs.length || !rows.length) return [];
-  const xs = rows.map(r => r[g] as string).sort(), first = periodRange(xs[0], g).from, n = Math.max(1, ...cs.map(x => x.n ?? 1));
-  const start = [cs.some(x => x.fn === 'ytd') && `${first.slice(0, 4)}-01-01`, cs.some(x => x.fn === 'mtd') && `${first.slice(0, 7)}-01`, cs.some(x => x.fn === 'roll') && periodRange(shiftPeriod(xs[0], g, 1 - n), g).from].filter(Boolean).sort()[0] as string;
-  const pre = start < first ? (await c.q({ dims: [g], range: { from: start, to: addDays(first, -1) } })).rows : [];
-  const all = [...pre, ...rows].sort((a, b) => (a[g] < b[g] ? -1 : 1));
+  const xs = rows.map(r => r[g] as string).sort(), first = periodRange(xs[0], g), { from, to } = c.range, roll = Math.max(0, ...cs.map(x => x.n ?? 0)), unit: Grain = c.ds.timeGrain === 'month' ? 'month' : 'day';
+  const lowest = roll ? periodRange(shiftPeriod(xs[0], g, 1 - roll), g).from : from, year = cs.some(x => x.fn === 'ytd') ? `${first.to.slice(0, 4)}-01-01` : cs.some(x => x.fn === 'mtd') ? `${first.to.slice(0, 7)}-01` : null;
+  const [pre, days] = await Promise.all([
+    // 一直查到区间开始的前一天：区间从期中开始时，第一期前半段也要算进来
+    lowest < from ? c.q({ dims: [g], range: { from: lowest, to: addDays(from, -1) } }) : null, year ? c.q({ dims: [unit], range: { from: year < from ? year : from, to } }) : null
+  ]);
+  const total = (part: Row[], m: string) => (part.some(x => x[m] != null) ? part.reduce((s, x) => s + (x[m] ?? 0), 0) : null), all = [...(pre?.rows ?? []), ...rows], begin = c.engine.dataRange(c.ds.id).from;
   return cs.map(({ m, fn, n: k }) => {
     const key = `${m}:${fn}`;
-    all.forEach((r, i) => {
-      const day = periodRange(r[g], g).from, from = fn === 'ytd' ? day.slice(0, 4) : day.slice(0, 7);
-      const part = fn === 'roll' ? (i + 1 < k! ? [] : all.slice(i + 1 - k!, i + 1)) : all.slice(0, i + 1).filter(x => (x[g] as string).startsWith(from));
-      // 一条数据都还没有时留空，不写成 0
-      if (rows.includes(r)) r[key] = part.some(x => x[m] != null) ? part.reduce((s, x) => s + (x[m] ?? 0), 0) : null;
-    });
+    for (const r of rows) {
+      const p = r[g] as string, low = fn === 'roll' ? shiftPeriod(p, g, 1 - k!) : '', end = [periodRange(p, g).to, to].sort()[0], head = end.slice(0, fn === 'ytd' ? 4 : 7);
+      r[key] = fn !== 'roll' ? total(days!.rows.filter(x => x[unit].startsWith(head) && x[unit] <= end), m) : periodRange(low, g).to < begin ? null : total(all.filter(x => x[g] >= low && x[g] <= p), m);
+    }
     return { key, label: calcName(fn, c.mcol(m).label, k), name: calcName(fn, c.mcol(m).label, k), ref: key, m };
   });
 }
 /** 没有出数的指标和原因 */
 const notesOf = (c: DataCtx, dims: string[], rs: (QueryResult | null)[] = []): string[] =>
-  [...new Set([...rs.flatMap(r => Object.values(r?.notes ?? {})), ...c.m.map(k => blockedReason(c.ds, k, dims, c.filters)).filter((x): x is string => !!x)])];
+  [...new Set([...rs.flatMap(r => Object.values(r?.notes ?? {})), ...c.m.map(k => blockedReason(c.ds, k, dims, c.filters, { time: c.w.time?.[k], range: c.range })).filter((x): x is string => !!x)])];
 /** 趋势类图（线、面积）共用：按时间粒度查，可以拆系列 */
 async function overTime(c: DataCtx): Promise<WidgetData> {
   const { w, m } = c, g = c.grain(), dims = w.series ? [g, w.series] : [g], notes = notesOf(c, dims);
@@ -421,7 +428,7 @@ export const builtinWidgets: Record<string, WidgetType> = {
     check(w, { ds, at }) { if (!w.dims?.length && !w.measures?.length) fail(`${at}至少要有一个字段`); if (w.measures?.some(k => derived(ds.measures[k]))) fail(`${at}不能用比率和公式指标`); },
     async data(c) {
       const { st, ds, m } = c, dims = c.w.dims ?? [], size = st.pageSize || 20, page = st.page || 1;
-      const r = await c.engine.source.detail({ dataset: ds.id, range: c.range, filters: c.filters, ...(c.having && { having: c.having }), dims, measures: m, sort: st.sort ?? c.w.sort, offset: (page - 1) * size, limit: size, board: c.engine.state.dash, widget: c.w.id });
+      const r = await c.engine.source.detail({ dataset: ds.id, range: c.range, filters: c.filters, ...(c.having && { having: c.having }), dims, measures: m, sort: st.sort ?? c.w.sort, offset: (page - 1) * size, limit: size, board: c.engine.state.dash, widget: c.w.id }, c.signal);
       const key = ds.rowKey && !dims.includes(ds.rowKey.field) ? [{ key: ds.rowKey.field, label: ds.rowKey.label }] : [];
       return c.out([...key, ...dims.map(c.dcol), ...m.map(c.mcol)], r.rows, [r], { total: r.total, paged: true });
     }
@@ -516,7 +523,7 @@ async function crossData(c: DataCtx): Promise<WidgetData> {
   const leaf = rows.filter(r => !r._sub).length;
   return c.out(cols, rows, [...cur.results, ...(yo?.results ?? []), ...(po?.results ?? [])], {
     foot: cur.foot, heads, total: leaf, ...((yr || pr) && { compare: { ...(pr && { pop: pr }), ...(yr && { yoy: yr }) } }),
-    ...((notes.length || leaf >= 5000) && { notes: [...notes, ...(leaf >= 5000 ? ['数据超过 5000 行，只显示前 5000 行，合计是全部数据的合计'] : [])] })
+    ...(notes.length && { notes })
   });
 }
 const groupByKey = (rows: Row[], f: (r: Row) => string) => { const g = new Map<string, Row[]>(); for (const r of rows) { const k = f(r), x = g.get(k); x ? x.push(r) : g.set(k, [r]); } return g; };

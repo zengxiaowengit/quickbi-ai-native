@@ -151,22 +151,24 @@ async function compose(e: Engine, C: Colors, st: ReturnType<typeof stage>, got: 
       rows.push(r);
       blocks.push({ h: (st.el.firstElementChild as HTMLElement).offsetHeight, keep: true });
     }
-    const xs = s.widgets.map(({ w, r }) => { const g = got.get(w.id)!, soft = isChart(g), h = r.h - GAP; return { u: unit(g), r, width: wide(r), soft, blank: soft ? chartHeight(g, h, page * 0.9) - (isBare(g.x) ? 0 : 60) : undefined }; });
+    const xs = s.widgets.map(({ w, r }) => { const g = got.get(w.id)!, h = r.h - GAP, tall = isChart(g) ? chartHeight(g, h, page * 0.9) : 0; return { u: unit(g), r, width: wide(r), tall, blank: tall ? tall - (isBare(g.x) ? 0 : 60) : undefined }; });
+    // 一页放不下时图表能压矮到几成：矮于 250 就看不清了；按条目数加高的横向柱图不压，不然名称放不下
+    const squeeze = ({ tall, r }: { tall: number; r: Rect }) => (tall > r.h - GAP ? 1 : Math.max(0.72, Math.min(1, 250 / tall)));
     // 图表的高度由看板决定，其余看展开后有多高
     const ms = await measure(e, C, st, xs);
     await breathe(job);
-    const items = xs.map((x, i): Item => ({ id: x.u.g.w.id, x: x.r.x, y: x.r.y, w: x.r.w, was: x.r.h, h: (x.soft ? chartHeight(x.u.g, x.r.h - GAP, page * 0.9) : ms[i].h) + GAP, long: !!x.u.t || (x.u.g.x.type === 'text' && ms[i].h > page * 0.9) }));
+    const items = xs.map((x, i): Item => ({ id: x.u.g.w.id, x: x.r.x, y: x.r.y, w: x.r.w, was: x.r.h, h: (x.tall || ms[i].h) + GAP, long: !!x.u.t || (x.u.g.x.type === 'text' && ms[i].h > page * 0.9) }));
     const by = new Map(xs.map((x, i) => [x.u.g.w.id, { ...x, m: ms[i] }]));
     for (const b of bands(items, page, e.board().canvas === 'free')) {
       const first = by.get(b.items[0].id)!;
       if (!b.solo) {
         // 排行这类列表条目太多、一页放不下：换成表格，可以拆页
         const g = first.u.g, kind = g.x.type;
-        if (b.items.length === 1 && b.h - GAP > page && g.d.rows.length > 12 && kind !== 'text' && !first.soft) first.u = { ...first.u, t: tableOf(e, g) };
+        if (b.items.length === 1 && b.h - GAP > page && g.d.rows.length > 12 && kind !== 'text' && !first.tall) first.u = { ...first.u, t: tableOf(e, g) };
         else {
           const hs = b.items.map(i => ({ u: by.get(i.id)!.u, x: Math.round(by.get(i.id)!.r.x * col), y: i.y, w: by.get(i.id)!.width, h: i.h - GAP }));
           rows.push({ kind: 'band', items: hs, h: b.h - GAP });
-          blocks.push({ h: b.h - GAP, ...(b.items.every(i => by.get(i.id)!.soft) && { min: (b.h - GAP) * 0.72 }) });
+          blocks.push({ h: b.h - GAP, ...(b.items.every(i => by.get(i.id)!.tall) && { min: (b.h - GAP) * Math.max(...b.items.map(i => squeeze(by.get(i.id)!))) }) });
           continue;
         }
       }
@@ -189,7 +191,7 @@ async function compose(e: Engine, C: Colors, st: ReturnType<typeof stage>, got: 
 
 export async function printBoard(e: Engine, o: { portrait?: boolean; job: Job }): Promise<ExportResult> {
   const now = new Date(), board = e.board(), ws = sections(e).flatMap(s => s.widgets.map(x => x.w)), max = (w: WidgetDef) => Math.min(ROWS[w.type === 'detail' ? 'detail' : 'other'], limitOf(e)), paper = PAPER[o.portrait ? 'portrait' : 'landscape'], { job } = o;
-  const got = await loadAll(e, ws, max, job), ids = setsOf(e), file = fileName(board.title, 'pdf', now);
+  const got = await loadAll(e, ws, max, job, true), ids = setsOf(e), file = fileName(board.title, 'pdf', now);
   const scale = ((paper.w - MARGIN * 2) * PX) / paper.design, size: Size = { ...paper, scale, inner: Math.floor(((paper.h - MARGIN * 2) * PX) / scale) };
   const by = `${e.user.name} 导出于 ${stamp(now)}`;
   const info: Info = { title: board.title, desc: board.desc, banner: ws[0]?.style?.look === 'banner', conds: boardConditions(e, null), asOf: ids.length > 1 ? ids.map(id => `${e.dataset(id).title} ${asOf(e, id)}`).join('，') : asOf(e, ids[0] ?? board.dataset), by, mark: watermarkText(e, now) };

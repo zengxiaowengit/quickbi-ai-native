@@ -1,6 +1,6 @@
 // 表格的样子：哪几列、表头分几层、哪些单元格合并、哪些是小计。Excel、打印、图片用同一份，不会各画各的。
 import { isTime, type Col, type Engine, type Row, type WidgetDef } from '@anbi/core';
-import { openRows, sameHead, shownCols } from '../widgets/rows';
+import { sameHead, shownCols } from '../widgets/rows';
 import { stateOf, type Got } from './content';
 
 export interface Table {
@@ -13,16 +13,15 @@ export interface Table {
   foot: Row | null;
 }
 
-/** all：要全部行，不管折叠（Excel 里可以自己收起）；默认只要现在看得到的 */
-export function tableOf(e: Engine, g: Got, o: { all?: boolean } = {}): Table {
-  const { x: w, d } = g, st = stateOf(e, g), cross = w.type === 'cross', dims = cross ? w.dims ?? [] : [];
-  const cols = shownCols(d, st.hidden);
+export function tableOf(e: Engine, g: Got): Table {
+  const { x: w, d } = g, cross = w.type === 'cross', dims = cross ? w.dims ?? [] : [];
+  const cols = shownCols(d, stateOf(e, g).hidden);
   let groups: Table['groups'] = null;
   if (cross && d.heads?.length) {
     groups = [];
     cols.forEach((c, i) => { if (!c.head) return; const g = groups!.at(-1); g && g.label === c.head ? g.n++ : groups!.push({ label: c.head, from: i, n: 1 }); });
   }
-  return { dims: dims.length, cols, groups, rows: cross && !o.all ? openRows(d.rows, w, st.open) : d.rows, foot: d.foot ?? null };
+  return { dims: dims.length, cols, groups, rows: d.rows, foot: d.foot ?? null };
 }
 export const colLabel = (t: Table, c: Col) => (t.groups && c.head ? c.name ?? c.label : c.label);
 export const isNum = (c: Col) => !!(c.m || c.diff || c.pct || c.self || c.rank);
