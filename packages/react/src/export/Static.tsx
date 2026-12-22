@@ -5,9 +5,10 @@ import { SVGRenderer } from 'echarts/renderers';
 import type { Col, Engine, Row, WidgetDef } from '@anbi/core';
 import { EngineContext, UIContext, type UI } from '../context';
 import type { Colors } from '../theme';
-import { diffText } from '../widgets/charts';
+import { cellText, Diff, exactText, Glyph, toneOf } from '../widgets/bits';
 import { measureVar } from '../widgets/palette';
 import { chartOption, renderers } from '../widgets/registry';
+import { barMeasure, barsOf, dimText } from '../widgets/rows';
 import type { Got } from './content';
 import { colLabel, dimCells, isNum, type Table } from './table';
 
@@ -41,22 +42,15 @@ function StaticChart({ e, g, C, width, height }: { e: Engine; g: Got; C: Colors;
   return spec.empty ? <div className="none">{spec.empty}</div> : <div ref={ref} style={{ width, height }} role="img" aria-label={g.x.title} />;
 }
 
-const GLYPH = { good: '✓', warn: '!', bad: '✕' } as const;
 /** 表格的一段：第 from 到 to 行、cols 这几列。widths 是量好的列宽，拆成几页后每页的列才对得齐；zoom 是缩小的比例 */
 export interface TablePart { from: number; to: number; cols?: number[]; widths?: number[]; zoom?: number; foot: boolean }
 function StaticTable({ e, g, t, p }: { e: Engine; g: Got; t: Table; p: TablePart }) {
-  const w = g.x, f = e.formatter(w), ds = e.dsOf(w), cn = e.settings.trendColor !== 'intl', cols = p.cols ?? t.cols.map((_, i) => i), rows = t.rows.slice(p.from, p.to), heads = dimCells(t, p.from, p.to), exact = w.type === 'detail';
-  // 数据条的长度按整张表算，拆页后每页的比例一致
-  const bars = new Map<number, number>();
-  if (w.bar && w.type === 'cross') for (const i of cols) { const c = t.cols[i]; if (c.m === w.bar && c.ref === c.m) bars.set(i, Math.max(0, ...t.rows.map(r => (r._sub ? 0 : Math.abs(r[c.key] || 0))))); }
-  const color = w.bar ? ({ '--c': measureVar(e, w, w.bar) } as CSSProperties) : undefined;
-  const num = (c: Col, i: number, r: Row, plain?: boolean) => {
-    const v = r[c.key], rule = e.rule(w, c.ref, v), max = plain ? 0 : bars.get(i);
-    const text = c.diff ? <span className={!v ? undefined : (v > 0) === cn ? 'up' : 'down'}>{diffText(e, v, c.m ?? r.m)}</span> : exact && c.m ? f(v, c.m, 'exact') : e.cell(c, v, r, f, ds);
+  const w = g.x, f = e.formatter(w), ds = e.dsOf(w), tone = toneOf(e, w, f), bar = barsOf(w, g.d), cols = p.cols ?? t.cols.map((_, i) => i), rows = t.rows.slice(p.from, p.to), heads = dimCells(t, p.from, p.to), exact = w.type === 'detail';
+  const num = (c: Col, i: number, r: Row) => {
+    const v = r[c.key], t = tone(c.ref, v), len = bar(c, r);
     return (
-      <td key={i} className={`n${!c.diff && v < 0 ? ' neg' : ''}${rule ? ` t-${rule.tone}` : ''}`}>
-        {max ? <span className="db" style={color}><u className={v < 0 ? 'neg' : undefined} style={{ width: `${(Math.abs(v || 0) / max) * 100}%` }} /></span> : null}
-        {rule && <i className="tone">{GLYPH[rule.tone]}</i>}{text}
+      <td key={i} className={`n${t ? ` ${t.cls}` : ''}${len ? ` db${v < 0 ? ' minus' : ''}` : ''}`} style={len ? ({ '--p': `${len * 100}%`, '--c': measureVar(e, w, barMeasure(w)) } as CSSProperties) : undefined}>
+        <Glyph t={t} />{c.diff ? <Diff e={e} ds={ds} v={v} m={c.m ?? r.m} /> : exact ? exactText(f, c, r) : cellText(e, ds, f, c, r)}
       </td>
     );
   };
@@ -79,13 +73,13 @@ function StaticTable({ e, g, t, p }: { e: Engine; g: Got; t: Table; p: TablePart
           <tr key={k} className={r._sub ? 'subt' : undefined}>
             {cols.map(i => {
               const c = t.cols[i];
-              if (i < t.dims) { const x = heads[k][i]; return x.n ? <td key={i} rowSpan={x.n > 1 ? x.n : undefined}>{x.text}</td> : null; }
-              return isNum(c) ? num(c, i, r, !!r._sub) : <td key={i}>{r[c.key] == null ? '' : String(r[c.key])}</td>;
+              if (i < t.dims) { const x = heads[k][i]; return x.n ? <td key={i} rowSpan={x.n > 1 ? x.n : undefined}>{x.sub ? x.text : dimText(c.key, x.text)}</td> : null; }
+              return isNum(c) ? num(c, i, r) : <td key={i}>{exactText(f, c, r)}</td>;
             })}
           </tr>
         ))}
       </tbody>
-      {p.foot && t.foot && <tfoot><tr>{lead > 0 && <td colSpan={lead}>总计</td>}{cols.slice(lead).map((i, k) => (isNum(t.cols[i]) ? num(t.cols[i], i, t.foot!, true) : <td key={i}>{!lead && !k ? '总计' : ''}</td>))}</tr></tfoot>}
+      {p.foot && t.foot && <tfoot><tr>{lead > 0 && <td colSpan={lead}>总计</td>}{cols.slice(lead).map((i, k) => (isNum(t.cols[i]) ? num(t.cols[i], i, t.foot!) : <td key={i}>{!lead && !k ? '总计' : ''}</td>))}</tr></tfoot>}
     </table>
   );
 }

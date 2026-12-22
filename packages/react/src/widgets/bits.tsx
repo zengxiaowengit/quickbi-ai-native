@@ -42,5 +42,8 @@ export const Diff = ({ e, ds, v, m }: { e: Engine; ds: Dataset; v: number | null
 /** 单元格的文字，没有数值时是“—” */
 export const cellText = (e: Engine, ds: Dataset, f: Fmt, c: Col, r: Row) => (c.diff ? diffText(ds, r[c.key], c.m!) : dash(e.cell(c, r[c.key], r, f, ds)));
 
+/** 明细表的单元格：数值写完整，不换算成万、亿 */
+export const exactText = (f: Fmt, c: Col, r: Row) => (c.m ? dash(f(r[c.key], c.m, 'exact')) : r[c.key] == null || r[c.key] === '' ? '—' : String(r[c.key]));
+
 /** 不能出数的原因等说明，放在组件最下面一行，放不下时悬停看全文 */
 export const Notes = ({ d }: { d: WidgetData }) => (d.notes?.length ? <p className="why" title={d.notes.join('\n')}>{d.notes.join('；')}</p> : null);

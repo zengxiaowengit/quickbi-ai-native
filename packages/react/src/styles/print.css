@@ -39,22 +39,13 @@
 
 /* 纸面上的表格自成一套，不跟着屏幕上的表格变：那边有固定表头、悬停、虚拟滚动，纸面都用不上 */
 .anbi.prt .prt-table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
-.anbi.prt .prt-table :is(th,td){position:static;height:auto;padding:3px 10px;text-align:left;vertical-align:top;white-space:nowrap;font-weight:400;background:none;border:0;border-bottom:1px solid var(--line2)}
+.anbi.prt .prt-table :is(th,td){position:static;height:auto;padding:3px 10px;text-align:left;vertical-align:top;white-space:nowrap;font-weight:400;border:0;border-bottom:1px solid var(--line2)}
 .anbi.prt .prt-table th{font-weight:600;vertical-align:bottom;border-bottom-color:var(--pri)}
 .anbi.prt .prt-table .two tr:first-child th:not([rowspan]){text-align:center;border-bottom-color:var(--line);border-left:1px solid var(--line2)}
 .anbi.prt .prt-table .n{text-align:right;font-variant-numeric:tabular-nums}
 .anbi.prt .prt-table td:not(.n){white-space:normal;overflow-wrap:anywhere;min-width:64px;max-width:300px}
 .anbi.prt .prt-table .subt td:not([rowspan]){background:#f7f8fa;font-weight:600}
 .anbi.prt .prt-table tfoot td{background:#f2f3f5;font-weight:600;border:0}
-.anbi.prt .prt-table .db{display:inline-block;width:64px;height:8px;margin-right:8px;vertical-align:middle;background:var(--line2)}
-.anbi.prt .prt-table .db u{display:block;height:100%;background:var(--c,var(--s1))}
-.anbi.prt .prt-table .db u.neg{background:var(--up)}
-.anbi.prt .prt-table .up,.anbi.prt .prt-table .neg{color:var(--up)}
-.anbi.prt .prt-table .down{color:var(--down)}
-.anbi.prt .prt-table .t-good{color:var(--good);background:color-mix(in srgb,var(--good) 9%,#fff)}
-.anbi.prt .prt-table .t-warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 11%,#fff)}
-.anbi.prt .prt-table .t-bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 9%,#fff)}
-.anbi.prt .prt-table .tone{font-style:normal;font-weight:700;font-size:11px;margin-right:4px}
 
 .anbi.prt .prt-shot{padding:16px 20px;background:#fff}
 .anbi.prt .prt-shot.bare{padding:0}

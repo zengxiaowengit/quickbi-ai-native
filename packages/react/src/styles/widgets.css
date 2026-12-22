@@ -121,8 +121,8 @@
 .anbi .tw[aria-expanded=true]::before{transform:translateY(-2px) rotate(45deg)}
 .anbi .tw:hover{background:var(--line2)}
 /* 数据条画在数字后面；负数用灰色 */
-.anbi .tv .db{--db:color-mix(in srgb,var(--c,var(--s1)) 24%,transparent);background-image:linear-gradient(var(--db),var(--db));background-repeat:no-repeat;background-position:left center;background-size:var(--p) 62%}
-.anbi .tv .db.minus{--db:color-mix(in srgb,var(--mute) 34%,transparent)}
+.anbi :is(.tv,.prt-table) .db{--db:color-mix(in srgb,var(--c,var(--s1)) 24%,transparent);background-image:linear-gradient(var(--db),var(--db));background-repeat:no-repeat;background-position:left center;background-size:var(--p) 62%}
+.anbi :is(.tv,.prt-table) .db.minus{--db:color-mix(in srgb,var(--mute) 34%,transparent)}
 .anbi .tfoot{flex:none;display:flex;flex-wrap:wrap;gap:0 14px;align-items:center;justify-content:flex-end;padding-top:8px;font-size:12px;color:var(--ink2)}
 .anbi .tfoot .why{flex:1 1 160px;margin:0}
 .anbi .tfoot .link{font-size:12px}

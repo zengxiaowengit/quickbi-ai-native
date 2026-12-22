@@ -9,7 +9,7 @@ import { axisParts, periodText, periodTitle, popText, rangeText, weekOf } from '
 import { keepZoom } from '../src/widgets/EChart';
 import { kpiCols } from '../src/widgets/kpi';
 import { renderers } from '../src/widgets/registry';
-import { openRows } from '../src/widgets/tables';
+import { openRows } from '../src/widgets/rows';
 import type { RenderProps } from '../src/widgets/types';
 import { UIContext, type UI } from '../src/context';
 import { bootScenario, LIGHT } from './scenarios';

@@ -12,7 +12,7 @@ import { saveBook, saveWidget } from '../src/export/files';
 import type { Job } from '../src/export/job';
 import { sheetNames, Styles, writeXlsx, xml } from '../src/export/xlsx';
 import { webProblem } from '../src/widgets/web';
-import { createScenarioSource, WIDGETS, type Fact } from './scenarios';
+import { createScenarioSource, edgeConfig, WIDGETS, type Fact } from './scenarios';
 
 const python = (() => { try { execFileSync('python3', ['-c', 'import zipfile, xml.etree.ElementTree']); return true; } catch { return false; } })();
 
@@ -43,7 +43,7 @@ async function open(blob: Blob): Promise<Record<string, Sheet>> {
 
 const ds: Dataset = {
   id: 'x', title: '销售', table: 'dw.x', dateField: 'day', dims: { region: { label: '区域' }, channel: { label: '渠道' } },
-  measures: { amt: { label: '金额', unit: '元', desc: '含税成交金额' }, cnt: { label: '订单数', unit: '单', decimals: 0 }, profit: { label: '利润', unit: '元' }, rate: { label: '利润率', ratio: ['profit', 'amt'], format: 'percent' } }
+  measures: { ...edgeConfig.datasets.normal.measures, amt: { label: '金额', unit: '元', desc: '含税成交金额' }, cnt: { label: '订单数', unit: '单', decimals: 0 }, profit: { label: '利润', unit: '元' }, rate: { label: '利润率', ratio: ['profit', 'amt'], format: 'percent' } }
 };
 const FACTS: Fact[] = ['2025-06-05', '2026-06-05', '2026-07-06'].flatMap((day, i) => ['华东', '=cmd|calc', '华北'].flatMap((region, r) => ['门店', '线上'].map((channel, c) => ({ day, region, channel, amt: 1234567.891 * (r + 1) + i * 1000 + c, cnt: 10 * (r + 1), profit: 100000 * (r - 1) }))));
 async function boot(widgets: WidgetDef[], o: { facts?: Fact[]; settings?: Partial<Settings>; board?: Partial<Dashboard> } = {}) {
