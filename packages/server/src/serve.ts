@@ -63,6 +63,8 @@ export async function serve(o: ServeOptions) {
     const url = req.url ?? '/', i = url.search(/[?#]/), path = i < 0 ? url : url.slice(0, i);
     // 停收以后，还连着的客户端发来新请求时让它换一个连接
     if (closing) res.setHeader('connection', 'close');
+    // 探针直接连到副本上，不用知道挂在哪个路径下
+    if (path === '/health' || path === '/ready' || path === '/metrics') return void o.api(req, res, path);
     if (base && path === base) { res.writeHead(301, { ...safe, location: `${base}/` }); return void res.end(); }
     if (base && !path.startsWith(`${base}/`)) { res.writeHead(404, safe); return void res.end(); }
     const rest = path.slice(base.length);

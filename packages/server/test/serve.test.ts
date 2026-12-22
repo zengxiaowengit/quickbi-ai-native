@@ -61,6 +61,8 @@ describe('页面文件', () => {
     expect([go.status, go.headers.get('location')]).toEqual([301, '/anbi/']);
     expect([(await s.get('/anbi/')).status, (await s.get('/anbi/assets/app-1a2b.js')).status, (await s.get('/anbi/api/health')).status]).toEqual([200, 200, 200]);
     expect([(await s.get('/')).status, (await s.get('/api/health')).status, (await s.get('/anbix/')).status]).toEqual([404, 404, 404]);
+    // 探针除外：直接连副本，不用知道路径
+    expect([(await s.get('/health')).status, (await (await s.get('/ready')).json()).status]).toEqual([200, 'ok']);
   });
 });
 

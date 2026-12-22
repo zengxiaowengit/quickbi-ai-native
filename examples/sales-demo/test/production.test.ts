@@ -1,5 +1,6 @@
 // 生产拼装：缺的环境变量一次列全；用假的数据库驱动把整个服务拼起来跑一遍。
 import { afterEach, describe, expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { serve } from '@anbi/server';
 import { fakeMysql, later, rsa, sign } from '../../../packages/server/test/fixtures';
 import { createProductionApp, publicUrls, reader, rolesFrom } from '../server/production';
@@ -28,6 +29,10 @@ function driver() {
 }
 
 describe('环境变量', () => {
+  test('用到的变量在 deploy/env.example 里都有说明，说明里没有多余的', () => {
+    const text = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8'), names = (s: string) => [...new Set(s.match(/ANBI_[A-Z0-9_]*[A-Z0-9]/g))].sort();
+    expect(names(text('../../../deploy/env.example'))).toEqual(names(['app', 'main', 'production'].map(f => text(`../server/${f}.ts`)).join('\n')));
+  });
   test('缺的和不对的一次列全，不带值里的密码', async () => {
     const e = await createProductionApp({ PORT: '8080', ANBI_MYSQL_PORT: 'abc', ANBI_JWT_ISSUER: 'https://iam.example.com', ANBI_MENU_URL: 'https://menu.example.com' }, driver()).catch(e => (e as Error).message);
     for (const k of ['ANBI_PUBLIC_URL', 'ANBI_MYSQL_HOST', 'ANBI_MYSQL_PORT：应为数字', 'ANBI_MYSQL_USER', 'ANBI_MYSQL_PASSWORD', 'ANBI_MYSQL_DATABASE', 'ANBI_IAM_ISSUER', 'ANBI_IAM_CLIENT_ID', 'ANBI_SR_HOST', 'ANBI_SR_SERVICE_USER', 'ANBI_ADMIN_USERS', 'ANBI_JWT_AUDIENCE', 'ANBI_JWT_PUBLIC_KEY 或 ANBI_JWT_JWKS_URL', 'ANBI_MENU_APP_CODE', 'ANBI_MENU_SECRET']) expect(e).toContain(k);
