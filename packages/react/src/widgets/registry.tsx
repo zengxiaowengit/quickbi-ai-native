@@ -10,15 +10,9 @@ import { Cross, Detail } from './tables';
 import type { Colors } from '../theme';
 import type { RenderProps, RendererDef } from './types';
 
-const merge = (a: Record<string, any>, b: Record<string, any>) => {
-  const o = { ...a };
-  for (const k in b) o[k] = a[k] && typeof a[k] === 'object' && !Array.isArray(a[k]) && b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? { ...a[k], ...b[k] } : b[k];
-  return o;
-};
-
 /** 图表的完整配置：公共样式 + 图表配置，给了尺寸时再合并按尺寸计算的部分。测试和导出用它得到和页面上一样的配置 */
 export function chartOption(spec: ChartSpec, C: Colors, box?: Box) {
-  const o = merge(baseOption(C), spec.option);
+  const o = deepMerge(baseOption(C), spec.option);
   if (!box) return o;
   const x = spec.fit?.(box);
   return deepMerge(o, x ? deepMerge(sizedText(box), x) : sizedText(box));
