@@ -5,7 +5,7 @@
 // - edit() 改完立即生效，随后在后台把改动过的文档提交给配置库（带上基于的版本，冲突时整体不生效）。
 // - 撤销记录的是“文档改动前后的内容”，撤销本身也是一次提交，配置库里每一步都有历史版本。
 // - 别人（或 AI 服务）提交后，配置库推送变更，引擎重新载入，并丢掉涉及这些文档的撤销记录。
-import { builtinCommands, type CommandDef } from './commands';
+import { builtinCommands, levelOf, type CommandDef, type ToolLevel } from './commands';
 import { changedKeys, docKey, docOf, docsOf, parseKey, putDoc, docTitle } from './docs';
 import { boardControls, controlLabel, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 import { areaWidgets, layoutRects, type Rects } from './layout';
@@ -57,7 +57,17 @@ export type PublishState = 'new' | 'changed' | 'published';
 /** 组件实际生效的条件 */
 export interface Conditions { range: Range; filters: Filter[]; having: QueryRequest['having'] | null; /** 对这个组件不起作用的条件名称 */ skipped: string[] }
 
-export interface Tool { name: string; description: string; inputSchema: Schema }
+export interface Tool {
+  name: string;
+  /** 中文名，给人看 */
+  title: string;
+  description: string;
+  inputSchema: Schema;
+  /** 只读、修改、危险，外部 AI 平台据此决定要不要先问人 */
+  level: ToolLevel;
+  /** 用得少：MCP 不直接列出，通过 run_command 调用 */
+  rare?: boolean;
+}
 /** 一次修改涉及的文档改动前后的内容，用于撤销 / 重做 */
 export interface Patch { text: string; docs: Record<DocKey, { before: unknown | null; after: unknown | null }> }
 export type SaveState = 'idle' | 'saving' | 'error';
@@ -779,7 +789,7 @@ export class Engine {
   /** 标准工具定义（name / description / inputSchema），可直接用于函数调用或 MCP Server。headless 为 true 时去掉只在界面上有意义的命令 */
   tools(o: { headless?: boolean } = {}): Tool[] {
     // 无界面时去掉只对界面有意义的命令；没有编辑权限时不给修改类命令，AI 不会白白尝试
-    return Object.entries(this.commands).filter(([, c]) => !(o.headless && c.ui) && (this.canEdit || c.kind !== 'edit')).map(([name, c]) => ({ name, description: c.desc, inputSchema: compact(c.params) }));
+    return Object.entries(this.commands).filter(([, c]) => !(o.headless && c.ui) && (this.canEdit || c.kind !== 'edit')).map(([name, c]) => ({ name, title: c.title, description: c.desc, inputSchema: compact(c.params), level: levelOf(c), ...(c.rare && { rare: true }) }));
   }
 
   /** 当前看板的完整描述，给 AI 用 */

@@ -9,8 +9,8 @@ import type { LlmProxy } from './api';
 import type { Repo } from './repo';
 import type { Sessions } from './sessions';
 
-export const ASK_TOOL: Tool & { title: string } = {
-  name: 'ask', title: '问数',
+export const ASK_TOOL: Tool = {
+  name: 'ask', title: '问数', level: 'read',
   description: '用自然语言问数据问题，由 ANBI 系统自己的 AI 查数并回答。返回结论 text，以及结果页 shares（每项有 url 和 iframe 嵌入代码 embed；手机、电脑都能打开，打开时按打开人的权限实时查数）。追问时把上次返回的 conversation 传回来。',
   inputSchema: {
     type: 'object',

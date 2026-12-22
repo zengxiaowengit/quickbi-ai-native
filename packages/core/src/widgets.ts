@@ -419,7 +419,8 @@ export const builtinWidgets: Record<string, WidgetType> = {
     label: '文字', group: '内容', place: 'text', still: true, measures: [0, 0], hint: '标题、说明、结论。text 写 Markdown（标题、加粗、列表、链接、图片、表格）；{{指标key}} 换成当前条件下的数值，{{指标key:yoy}}、{{指标key:pop}} 是同比、环比，{{日期}} 是当前时间范围。style.look 用 banner 做通栏标题、note 做提示条',
     size: w => { const ls = (w.text ?? '').split('\n').filter(x => x.trim()); return w.style?.look === 'banner' ? 72 + Math.max(0, ls.length - 1) * 24 : Math.min(400, 48 + ls.reduce((n, l) => n + (/^#/.test(l) ? 36 : 24 * Math.ceil(l.length / (w.w * 9))), 0)); },
     async data(c) {
-      const src = c.w.text ?? '', keys = [...new Set([...src.matchAll(/\{\{\s*([A-Za-z_]\w*)(?::(yoy|pop))?\s*\}\}/g)].map(x => x[1]))].filter(k => Object.hasOwn(c.ds.measures, k));
+      // 时间范围不用查数据，先换掉；只有一天时写一个日期
+      const { from, to } = c.range, src = (c.w.text ?? '').replace(/\{\{\s*日期\s*\}\}/g, from === to ? from : `${from} 至 ${to}`), keys = [...new Set([...src.matchAll(/\{\{\s*([A-Za-z_]\w*)(?::(yoy|pop))?\s*\}\}/g)].map(x => x[1]))].filter(k => Object.hasOwn(c.ds.measures, k));
       if (!keys.length) return c.out([], [], [], { text: src });
       const use = (f: string) => new RegExp(`:${f}\\s*\\}\\}`).test(src), pr = use('pop') ? c.shifted('pop') : null, yr = use('yoy') ? c.shifted('yoy') : null;
       const [cur, a, b] = await Promise.all([c.q({ measures: keys }), pr && c.q({ measures: keys, range: pr }), yr && c.q({ measures: keys, range: yr })]);

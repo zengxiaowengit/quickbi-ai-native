@@ -134,12 +134,11 @@ describe('AI 编写看板', () => {
     }
   });
 
-  test('describe_data 给出系列维度和组件规则，供 AI 编写看板', async () => {
+  test('describe_data 给出系列维度和取值，供 AI 编写看板', async () => {
     const d = await (await boot()).run('describe_data', {}, 'ai');
     expect(d.seriesDims).toEqual(['area', 'type', 'level', 'channel']);
     expect(d.dims.province.values).toContain('浙江');
     expect(d.dims.day).toEqual({ label: '日期', time: true });
-    expect(d.widgetTypes.stack).toMatch(/必须有 series/);
   });
 });
 
