@@ -74,8 +74,8 @@ export function createSessions(o: SessionOptions) {
   async function build(id: string, user: User, now: Rights, oo: OpenOptions, saved: Saved): Promise<Live> {
     const [canEdit, canExport, canPublish, canSharedAccount] = oo.readonly ? [false, await now.can('export'), false, false] : await Promise.all((['edit', 'export', 'publish', 'shared-account'] as const).map(a => now.can(a)));
     const l = { user: { ...user }, rights: { now }, sig: await signature(now, oo), seq: 0, at: 0 } as Live, s = { id, user: l.user, shared: [], data: saved.data } as unknown as Session, cur = () => l.rights.now;
-    // 恢复会话时重新打开看板，不算又看了一次
-    let quiet = !!saved.view;
+    // 新建、恢复会话时会自动打开一个看板，不是他要看的，不记
+    let quiet = true;
     // 只读会话看到的是已发布的内容，和只能看的人一样
     const mine = (): Rights => (oo.readonly ? { ...cur(), view: async () => ({ ...(await cur().view()), edit: false }) } : cur());
     const e = s.engine = await createEngine({

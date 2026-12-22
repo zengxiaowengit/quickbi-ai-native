@@ -97,7 +97,7 @@ export function createHealth(o: HealthOptions) {
   return {
     async ready(): Promise<ReadyReport> {
       if (stopping) return { status: 'stopping', checks: [] };
-      if (!last || Date.now() - last.at > (o.ttl ?? 5000)) last = { at: Date.now(), v: Promise.all(o.checks.map(one)).then(checks => ({ status: checks.some(c => c.status === 'down') ? 'down' : checks.some(c => !c.ok) ? 'degraded' : 'ok', checks })) };
+      if (!last || Date.now() - last.at >= (o.ttl ?? 5000)) last = { at: Date.now(), v: Promise.all(o.checks.map(one)).then(checks => ({ status: checks.some(c => c.status === 'down') ? 'down' : checks.some(c => !c.ok) ? 'degraded' : 'ok', checks })) };
       return last.v;
     },
     /** 准备退出：之后 /ready 一律返回不可用，负载均衡不再分新请求过来 */
