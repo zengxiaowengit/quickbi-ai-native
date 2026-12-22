@@ -1,10 +1,10 @@
 // 分享：share 命令（看板、组件、问数结果页）、有效期、打开时按当前配置拼看板，以及分享页的只读引擎。
 import { describe, expect, test } from 'vitest';
 import { createEngine, createMemoryStore, builtinWidgets, SHARE_BOARD, shareConfig, type MemoryStore } from '@anbi/core';
-import { sales, seedConfig } from '../server/seed';
+import { seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 
-const source = createMockSource(sales);
+const source = createMockSource(seedConfig.datasets);
 async function boot(dash = 'overview', now?: () => Date) {
   const store = createMemoryStore(seedConfig, { types: builtinWidgets, user: { id: 'u1', name: '张三' }, now });
   const e = await createEngine({ store, source, user: { id: 'u1', name: '张三' } }, dash);
@@ -20,11 +20,14 @@ describe('分享', () => {
     expect(r.embed).toBe(`<iframe src="?s=${r.id}&amp;embed=1" title="经营总览" style="width:100%;height:480px;border:0" allow="fullscreen"></iframe>`);
     const o = store.openShare(r.id);
     expect(o.share).toMatchObject({ board: 'overview', by: '张三', range: { preset: 'month' }, filters: [{ field: 'area', values: ['华东'] }] });
-    expect(o.dataset.id).toBe('sales');
+    expect(Object.keys(o.datasets)).toEqual(['sales']);
     expect(o.dashboard.widgets.map(w => w.id)).toEqual(seedConfig.dashboards.overview.widgets.map(w => w.id));
     expect(o.dashboard.widgets.some(w => w.jump)).toBe(false);
-    // 看板改了标题以外的内容，分享页跟着变（引用看板，不是快照）
+    // 看板改了并发布以后，分享页跟着变（引用看板，不是快照）
     await e.run('remove_widget', { widget: 'cross' });
+    await e.whenSaved();
+    expect(store.openShare(r.id).dashboard.widgets.map(w => w.id)).toContain('cross');
+    await e.run('publish_dashboard', {});
     await e.whenSaved();
     expect(store.openShare(r.id).dashboard.widgets.map(w => w.id)).not.toContain('cross');
   });
@@ -38,6 +41,7 @@ describe('分享', () => {
     expect(o.dashboard.widgets[0]).toMatchObject({ id: 'rank', w: 12 });
     expect(o.dashboard.widgets[0].jump).toBeUndefined();
     await e.run('remove_widget', { widget: 'rank' });
+    await e.run('publish_dashboard', {});
     await e.whenSaved();
     expect(() => store.openShare(r.id)).toThrow(/组件已经从「区域分析」里删除/);
     await expect(e.run('share', { widget: 'nope' })).rejects.toThrow(/没有组件 nope/);

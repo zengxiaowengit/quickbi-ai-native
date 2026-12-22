@@ -50,6 +50,7 @@ export function createHost(e: Engine, o: { toast(m: string): void; download?: Do
       }
       const csv = [cols.map(c => csvCell(c.label)), ...rows.map(r => cols.map(c => csvCell(r[c.key])))].map(l => l.join(',')).join('\r\n');
       return dl(name + '.csv', new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    }
+    },
+    async saveBoard() { throw new Error('还不支持导出整个看板'); }
   };
 }

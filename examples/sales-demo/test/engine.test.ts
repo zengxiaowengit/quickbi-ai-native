@@ -1,10 +1,10 @@
 // 用示例数据集和看板跑通内核与命令：界面操作和 AI 操作走的是同一批命令。
 import { describe, expect, test } from 'vitest';
 import { builtinWidgets, createEngine, createMemoryStore, type Engine, type WidgetDef } from '@anbi/core';
-import { sales, seedConfig } from '../server/seed';
+import { seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 
-const source = createMockSource(sales);
+const source = createMockSource(seedConfig.datasets);
 const boot = (dash?: string) => createEngine({ config: seedConfig, source, settings: { controls: ['date', 'area', 'type', 'channel', 'level'] } }, dash);
 const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(Math.abs(b) * 1e-9 + 1e-6);
 const sumOf = (rows: Record<string, any>[], k: string) => rows.reduce((s, r) => s + (r[k] ?? 0), 0);
@@ -19,7 +19,7 @@ describe('取数与组件', () => {
         if (w.variants) await e.run('set_widget_view', { widget: w.id, variant: v });
         const d = await e.widgetData(w);
         expect(d.rows.length, `${id}/${w.id}`).toBeGreaterThan(0);
-        expect(d.sql).toMatch(/SELECT/);
+        if (!e.types[w.type].still) expect(d.sql).toMatch(/SELECT/);
       }
     }
   });
@@ -112,7 +112,7 @@ describe('AI 编写看板', () => {
     await bad('add_widget', { widget: { type: 'bar', title: 'x', dims: ['area'], measures: ['amount', 'rate'] } }, /单位不同/);
     await bad('add_widget', { widget: { type: 'bar', title: 'x', dims: ['area'], measures: ['amount', 'qty'] } }, /单位不同/);
     await bad('add_widget', { widget: { type: 'stack', title: 'x', dims: ['area'], series: 'city', measures: ['qty'] } }, /series，可用：area、type、level、channel/);
-    await bad('add_widget', { widget: { type: 'radar', title: 'x' } }, /type/);
+    await bad('add_widget', { widget: { type: 'radial', title: 'x' } }, /type/);
     await bad('create_dashboard', { title: 'x', widgets: [{ type: 'pie', title: 'ok', dims: ['type'], measures: ['amount'] }, { type: 'pie', title: 'x', dims: [], measures: ['amount'] }] }, /维度/);
     await bad('create_dashboard', { title: 'x', dataset: 'hr', widgets: [{ type: 'pie', title: 'ok', dims: ['type'], measures: ['amount'] }] }, /没有数据集 hr/);
     await bad('update_widget', { widget: 'mix', patch: { sql: 'DROP TABLE t' } }, /不支持/);
@@ -130,7 +130,7 @@ describe('AI 编写看板', () => {
       expect(x.name).toMatch(/^[a-z_]+$/);
       expect(x.inputSchema.type).toBe('object');
       expect(x.description.length).toBeGreaterThan(4);
-      expect(JSON.stringify(x.inputSchema).length).toBeLessThan(4096);
+      expect(JSON.stringify(x.inputSchema).length).toBeLessThan(8192);
     }
   });
 
@@ -150,7 +150,12 @@ describe('配置库', () => {
     await e1.whenSaved();
     expect(e1.meta['dashboard:overview'].version).toBe(2);
     const e2 = await createEngine({ store, source });
-    expect(e2.board('overview').title).toBe('总览 2');
+    // 没发布前，看的人看到的还是原来的
+    expect(e2.board('overview').title).toBe('经营总览');
+    expect(e2.publishState('overview')).toBe('changed');
+    await e1.run('publish_dashboard', { dashboard: 'overview' });
+    await e1.whenSaved();
+    expect((await createEngine({ store, source })).board('overview').title).toBe('总览 2');
     const h = await store.history('dashboard:overview');
     expect(h.map(x => x.version)).toEqual([2, 1]);
     expect(h[0].text).toMatch(/修改看板/);

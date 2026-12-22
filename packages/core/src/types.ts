@@ -1,9 +1,13 @@
 // 产品的公共类型。看板、目录、数据集都是纯 JSON 文档，存在配置库里，带版本；人和 AI 用同一批命令修改。
 
-/** 时间粒度。每个数据集都自带 day / week / month 三个时间维度，由 dateField 派生，不用在 dims 里声明。 */
-export type Grain = 'day' | 'week' | 'month';
+/**
+ * 时间粒度。每个数据集都自带 day / week / month / quarter / year 时间维度，由 dateField 派生，不用在 dims 里声明；
+ * 有 timeField（DATETIME 列，实时表）的数据集还有 hour / minute。
+ */
+export type Grain = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
 
-export type PresetKey = 'last7' | 'last30' | 'last90' | 'month' | 'quarter' | 'year' | 'last365';
+/** 快捷区间，都以“最近一个数据日”为今天。last1 最近一个数据日；lastMonth 等是上一个完整周期；last12m 近 12 个月（按整月） */
+export type PresetKey = 'last1' | 'last7' | 'last30' | 'last90' | 'week' | 'month' | 'lastMonth' | 'quarter' | 'lastQuarter' | 'year' | 'lastYear' | 'last12m' | 'last365' | 'all';
 
 // ———————————————————— 数据集（语义层） ————————————————————
 
@@ -11,27 +15,51 @@ export interface DimDef {
   label: string;
   /** 物理列名，默认与字段 key 相同 */
   column?: string;
+  /** 物理类型，决定能用哪些筛选方式，默认 string */
+  type?: 'string' | 'number' | 'date';
   /**
    * 固定取值及其顺序（可选）。声明后：颜色和排序按这个顺序，可以当作堆积图的系列 / 交叉表的列维度。
-   * 不声明则运行时向取数层查询取值。
+   * 不声明则运行时向取数层查询取值。有 codes 或 dict 时这里写名称，不写编码。
    */
   values?: string[];
+  /** 平台字典的编码。表里存编码、看板显示名称；名称、顺序、上下级、停用状态都来自平台，本系统不维护码表 */
+  dict?: string;
+  /** 编码 → 名称的副本（来自数据网关登记的枚举值）。取值不多、没有平台字典时用 */
+  codes?: Record<string, string>;
+  /** 上级维度，如营业部的上级是分公司。树形筛选和默认下钻路径用 */
+  parent?: string;
   desc?: string;
 }
+
+/** 数值性质。flow 发生额（成交额、开户数）；stock 时点值（权益、保证金）；rate 比率或价格（风险度、均价） */
+export type Nature = 'flow' | 'stock' | 'rate';
+/** 把多天合并成一个数的方式：合计、日均、期末、期初、最大、最小、天数 */
+export type TimeAgg = 'sum' | 'avg' | 'end' | 'begin' | 'max' | 'min' | 'days';
 
 export interface MeasureDef {
   label: string;
   /** 物理列名，默认与字段 key 相同 */
   column?: string;
-  /** 聚合方式，默认 sum。v1 只支持可累加的聚合：小计、合计、比率都在汇总后计算。 */
-  agg?: 'sum' | 'count';
+  /** 同一天内多行怎么合并，默认 sum。distinct 去重计数按整段时间去重 */
+  agg?: 'sum' | 'count' | 'distinct' | 'max' | 'min' | 'avg';
+  /** 数值性质，默认 flow。决定多天怎么合并：发生额求和，时点值和比率取期末 */
+  nature?: Nature;
+  /** 多天的合并方式，不填按数值性质 */
+  time?: TimeAgg;
+  /**
+   * 能不能跨维度相加。默认：发生额、时点值能加，比率不能加。
+   * 结果表里已经算好的去重计数、同比等要标成 false：查询要把多行合成一行时不出数，并说明原因。
+   */
+  additive?: boolean;
   /** 比率指标：[分子指标, 分母指标]，两者分别汇总后再相除 */
   ratio?: [string, string];
+  /** 公式指标：用 + - * / 和括号引用其他指标的 key，如 (amount - cost) / qty。先汇总再计算，所以合计也是对的 */
+  expr?: string;
   /** number：自动换算成 万 / 亿；percent：百分比 */
   format?: 'number' | 'percent';
   /** 明细表里显示的小数位，默认 2 */
   decimals?: number;
-  /** 单位。同一坐标轴上的指标单位必须相同 */
+  /** 单位 */
   unit?: string;
   /** 口径说明，给人和 AI 看 */
   desc?: string;
@@ -42,12 +70,26 @@ export interface Dataset {
   title: string;
   /** 数据集说明，选择数据集时显示 */
   desc?: string;
-  /** StarRocks 中的表或视图，如 db.table */
-  table: string;
-  /** DATE 类型的日期列 */
+  /** 负责人，元数据变化时提示他 */
+  owner?: string;
+  /** StarRocks 中的表或视图，如 db.table。和 sql 二选一 */
+  table?: string;
+  /** SQL 数据集：一条 SELECT，只能用登记过的表，SELECT 列表里不能有子查询。查询时放进 FROM 再汇总 */
+  sql?: string;
+  /** DATE 类型的日期列，用来裁剪分区和按时间汇总 */
   dateField: string;
+  /** DATETIME 类型的时间列（实时表）。有它才能按小时、分钟看 */
+  timeField?: string;
+  /** 时间的最小粒度，默认 day。按月算好的结果表写 month，就不能按日、按周看 */
+  timeGrain?: 'day' | 'month';
+  /** 表的粒度：除日期外哪几个维度确定一行（写维度 key）。不能相加的指标靠它判断能不能出数 */
+  grain?: string[];
+  /** 实时表：数据一直在进，默认看今天，看板可以自动刷新 */
+  realtime?: boolean;
   /** 明细表的行主键 */
   rowKey?: { field: string; label: string };
+  /** 点数字看明细时默认显示的字段（维度和指标的 key），不填显示前 12 个 */
+  detail?: string[];
   dims: Record<string, DimDef>;
   measures: Record<string, MeasureDef>;
 }
@@ -55,17 +97,33 @@ export interface Dataset {
 // ———————————————————— 看板配置 ————————————————————
 
 export interface Range { from: string; to: string; preset?: PresetKey }
-export interface Filter { field: string; values: string[] }
+/**
+ * 筛选条件。op 默认 in：
+ * - in / not：取值在 / 不在 values 里；contains：文字包含 values 中任意一个
+ * - range：数值在 min 和 max 之间（可只给一边）。field 是指标时，按汇总后的结果筛选
+ * - tree：树形筛选，levels 是从上到下的维度，paths 是选中的节点，如 [['华东'], ['华南', '广东']]；选上级等于选它下面的全部
+ */
+export interface Filter {
+  field: string;
+  values: string[];
+  op?: 'in' | 'not' | 'contains' | 'range' | 'tree';
+  min?: number;
+  max?: number;
+  levels?: string[];
+  paths?: string[][];
+  /** 来自哪个查询控件；没有表示临时条件（AI 或跳转带来的），作用于所有有这个字段的组件 */
+  control?: string;
+}
 export interface SortSpec { key: string; desc: boolean }
 export type Row = Record<string, any>;
 
 /** 组件页签：切换后覆盖组件的 dims / measures */
 export interface Variant { name: string; dims?: string[]; measures?: string[] }
 
-/** 快速计算：share 占比（占合计）、cum 累计、rank 排名、yoy 同比、pop 环比 */
-export type CalcFn = 'share' | 'cum' | 'rank' | 'yoy' | 'pop';
-/** m 省略表示组件的全部指标（占比、累计会跳过比率指标） */
-export interface Calc { fn: CalcFn; m?: string }
+/** 快速计算：share 占比（占合计）、cum 累计、rank 排名、yoy 同比、pop 环比、ytd 年累计、mtd 月累计、roll 近 N 期 */
+export type CalcFn = 'share' | 'cum' | 'rank' | 'yoy' | 'pop' | 'ytd' | 'mtd' | 'roll';
+/** m 省略表示组件的全部指标（占比、累计会跳过不能相加的指标）。n 只用于 roll：近几期，默认 3 */
+export interface Calc { fn: CalcFn; m?: string; n?: number }
 
 /** 组件级数值格式。decimals 小数位；scale 数量单位，auto 自动换算万 / 亿，none 不换算 */
 export interface NumFormat { decimals?: number; scale?: 'auto' | 'none' | '万' | '亿' }
@@ -95,21 +153,39 @@ export interface WidgetStyle {
   formats?: Record<string, NumFormat>;
   /** 条件格式（表格、指标卡） */
   rules?: Rule[];
+  /** 数值轴范围；right 是双轴图的右轴。不填自动 */
+  axis?: { min?: number; max?: number; right?: { min?: number; max?: number } };
+  /** 缩略轴：时间点或类别很多时，下方出现可拖动的范围条 */
+  zoom?: boolean;
+  /** 标出最大值和最小值 */
+  marks?: boolean;
+  /** 改显示名：字段 key → 这个组件里显示的名称 */
+  names?: Record<string, string>;
+  /** 外观：card 默认白卡片；plain 不要底色和标题；banner 通栏标题；note 提示条。后三种主要给文字组件用 */
+  look?: 'card' | 'plain' | 'banner' | 'note';
 }
-export type StyleKey = 'labels' | 'legend' | 'smooth' | 'spread' | 'scroll' | 'ref' | 'colors' | 'rules';
+export type StyleKey = 'labels' | 'legend' | 'smooth' | 'spread' | 'scroll' | 'ref' | 'colors' | 'rules' | 'axis' | 'zoom' | 'marks';
 
 export interface WidgetDef {
   id: string;
   /** 组件类型，见 widgetTypes */
   type: string;
   title: string;
-  /** 宽度，12 栅格 */
+  /** 数据集 id，不填用看板的默认数据集 */
+  dataset?: string;
+  /** 放在哪个页签；看板有页签而这里不填时，放在页签上方的公共区，切换页签一直显示 */
+  tab?: string;
+  /**
+   * 位置和大小。x、w 按 12 栅格（可以是 0.5 的倍数），y、h 是像素（8 的倍数），h 含标题。
+   * 不填 x、y 时自动排：按组件顺序从左到右、放不下就换行。h 不填用这种组件的默认高度。
+   */
+  x?: number;
+  y?: number;
   w: number;
-  /** 图表高度 px */
   h?: number;
   dims?: string[];
   measures?: string[];
-  /** 堆积图的系列维度 */
+  /** 系列维度：堆积图、分组柱图、多线趋势图按它拆成多个系列 */
   series?: string;
   /** 交叉表的列维度 */
   cols?: string;
@@ -119,47 +195,127 @@ export interface WidgetDef {
   link?: boolean;
   /** 点击后可带条件跳转到的看板 id */
   jump?: string;
-  /** 排行榜 / 柱图只显示前 N 项 */
+  /** 点击后打开的外部页面，{字段} 会换成点中的取值，如 https://crm.example.com/c/{cust_id} */
+  href?: string;
+  /** 默认排序。类别按指标或维度，不填：时间和有固定顺序的维度按顺序，其他按第一个指标降序 */
+  sort?: SortSpec;
+  /** 只显示前 N 项 */
   top?: number;
   /** 和 top 一起用：其余项合并为“其他” */
   other?: boolean;
   /** 只作用于本组件的筛选，和看板条件同时生效 */
   filters?: Filter[];
+  /** 本组件自己的时间范围，不跟随看板的日期控件，如固定看“近 12 个月” */
+  range?: { preset: PresetKey } | { from: string; to: string };
+  /** 默认时间粒度，不填按时间范围自动选 */
+  grain?: Grain;
+  /** 本组件里指标的多天合并方式，如 { equity: 'avg' } 看日均权益 */
+  time?: Record<string, TimeAgg>;
   /** 提示信息：鼠标悬停时额外显示的指标（会一起查询） */
   tips?: string[];
   /** 快速计算 */
   calc?: Calc[];
   style?: WidgetStyle;
-  /** 目标 = 去年同期 × growth */
+  /** 目标完成率、仪表盘：目标指标的 key（目标值在表里） */
+  target?: string;
+  /** 没有 target 时，目标 = 去年同期 × growth */
   growth?: number;
-  /** 堆积图按 100% 显示 */
+  /** 趋势图是否叠加去年同期，默认只有一个指标且不拆系列时叠加 */
+  lastYear?: boolean;
+  /** 组合图：画成线的指标，其余画成柱 */
+  lines?: string[];
+  /** 组合图：用右轴的指标 */
+  right?: string[];
+  /** 堆积图、面积图按 100% 显示 */
   percent?: boolean;
   horizontal?: boolean;
+  /** 环图画成玫瑰图（半径表示大小） */
+  rose?: boolean;
   /** 交叉表里显示数据条的指标 */
   bar?: string;
+  /** 交叉表：每一层维度显示小计 */
+  subtotal?: boolean;
+  /** 交叉表：默认折叠到第几层（1 表示只显示第一层），可以展开 */
+  collapse?: number;
+  /** 表格：冻结前几列，默认冻结维度列 */
+  freeze?: number;
   variants?: Variant[];
+  /** 文字组件的内容，Markdown。{{指标}}、{{指标:yoy}}、{{指标:pop}}、{{日期}} 会换成实时数值 */
+  text?: string;
+  /** 网页组件的地址，只能是接入方允许的网站（settings.embedHosts） */
+  url?: string;
 }
+
+/** 查询控件。写成字符串是简写：'date' 是日期区间，其余是维度的多选下拉 */
+export interface Control {
+  /** 看板内唯一；同一个看板里页签和看板的控件也不能重名 */
+  id: string;
+  kind: 'date' | 'select' | 'tree' | 'number' | 'text';
+  /** 不填用字段的名称 */
+  label?: string;
+  /** 看板默认数据集里的字段。number 可以是指标，按汇总后的结果筛选；date 不用填 */
+  field?: string;
+  /** tree：从上到下的维度，如 ['area', 'province', 'city'] */
+  levels?: string[];
+  /** select：单选 */
+  single?: boolean;
+  /** date：按什么选，默认 day（任意区间） */
+  grain?: 'day' | 'week' | 'month' | 'quarter' | 'year';
+  /** 打开看板时的默认条件 */
+  default?: { preset?: PresetKey; values?: string[]; min?: number; max?: number };
+  /** 其他数据集里对应的字段：数据集 id → 字段；null 表示不影响用这个数据集的组件。没写的按同名字段对应 */
+  map?: Record<string, string | null>;
+  /** 只作用于这些组件 id，不填作用于所在范围（看板或页签）的全部组件 */
+  only?: string[];
+  /** 级联：可选的取值受哪个控件限制，如省份受区域限制 */
+  parent?: string;
+}
+
+/** 看板页签。controls 是这个页签自己的查询条件，只作用于页签里的组件 */
+export interface BoardTab { id: string; title: string; controls?: (string | Control)[] }
 
 export interface Dashboard {
   title: string;
   /** 看板说明 */
   desc?: string;
-  /** 绑定的数据集 id。一个看板内的组件共用一个数据集，查询条件和联动才能对齐 */
+  /** 默认数据集 id。组件可以用别的数据集（widget.dataset） */
   dataset: string;
-  /** 查询控件，'date' 表示日期区间，其余为维度字段；不填用 settings.controls */
-  controls?: string[];
+  /** 查询控件；不填用 settings.controls */
+  controls?: (string | Control)[];
+  /** 页签 */
+  tabs?: BoardTab[];
   widgets: WidgetDef[];
+  /** 画布：grid 自动对齐、不重叠（默认）；free 自由摆放，可以叠放，后面的组件在上层 */
+  canvas?: 'grid' | 'free';
+  /** 自动刷新间隔（秒），不填不自动刷新 */
+  refresh?: number;
+  /**
+   * 权限方式。user 按数据权限（默认）：用打开人自己的账号查，部门等行权限生效；
+   * menu 只按菜单：用平台账号查，能打开的人看到的数都一样
+   */
+  access?: 'user' | 'menu';
+  /** 手机上的显示：order 组件顺序（没列出的按位置排在后面），hidden 不显示的组件 */
+  mobile?: { order?: string[]; hidden?: string[] };
 }
 
 /** 目录：一级文件夹，items 是看板 id，顺序即显示顺序。每个看板必须且只能在一个目录里 */
 export interface MenuGroup { id: string; title: string; items: string[] }
-export interface BIConfig { menu: MenuGroup[]; dashboards: Record<string, Dashboard>; datasets: Record<string, Dataset> }
+/**
+ * 整份配置。dashboards 是草稿（正在编辑的内容），published 是已发布的内容，看的人只看到已发布的。
+ * 发布 = 把草稿复制到 published。没有编辑权限的人从服务端拿到的 dashboards 就是已发布的内容。
+ */
+export interface BIConfig {
+  menu: MenuGroup[];
+  dashboards: Record<string, Dashboard>;
+  datasets: Record<string, Dataset>;
+  published: Record<string, Dashboard>;
+}
 
 // ———————————————————— 配置文档与版本 ————————————————————
-// 配置按文档存储和加锁：目录（menu:main）、每个看板（dashboard:id）、每个数据集（dataset:id）。
+// 配置按文档存储和加锁：目录（menu:main）、每个看板的草稿（dashboard:id）和已发布内容（published:id）、每个数据集（dataset:id）。
 // 每次保存，改动的文档版本号加一并留下历史；提交时带上修改所基于的版本（base），不一致就是冲突。
 
-export type DocKind = 'menu' | 'dashboard' | 'dataset';
+export type DocKind = 'menu' | 'dashboard' | 'dataset' | 'published';
 /** 文档键：`${kind}:${id}`，目录固定为 menu:main */
 export type DocKey = string;
 export interface DocChange { kind: DocKind; id: string; /** 新内容；null 表示删除 */ body: unknown | null; /** 修改所基于的版本，新建为 0 */ base: number }
@@ -192,25 +348,119 @@ export interface QueryRequest {
   measures: string[];
   range: Range;
   filters: Filter[];
+  /** 对指标的筛选：先按 by 分组汇总，只留下满足 filters 的组。by 和 dims 不同时（如查合计）也只算留下的组 */
+  having?: { by: string[]; filters: Filter[] };
+  /** 指标的多天合并方式，覆盖数据集里的设置 */
+  time?: Record<string, TimeAgg>;
+  /** 实时表：只算每天这个时刻（HH:MM，含）之前的数据 */
+  until?: string;
   sort?: SortSpec;
   limit?: number;
+  /** 查询来自哪个看板、哪个组件：服务端据此决定用谁的账号查，并记进审计 */
+  board?: string;
+  widget?: string;
+  /** 最多接受多少毫秒前的缓存：点了刷新之后不能再给刷新之前的旧结果 */
+  maxAge?: number;
 }
-export interface QueryResult { rows: Row[]; sql?: string }
+export interface QueryResult {
+  rows: Row[];
+  sql?: string;
+  /** 没有出数的指标和原因，如“去重客户数是按营业部、按日算好的，不能再加总” */
+  notes?: Record<string, string>;
+}
 export interface DetailRequest extends QueryRequest { offset: number; limit: number }
 export interface DetailResult { rows: Row[]; total: number; sql?: string }
 
+/** 数据集的日期范围。to 是最近一个跑完的数据日 */
+export interface DateInfo {
+  from: string;
+  to: string;
+  /** ok 按就绪表判断；unknown 没有就绪记录，按表里最大日期；stale 就绪表暂时读不到，用的是上一次的结果 */
+  ready?: 'ok' | 'unknown' | 'stale';
+  /** 实时表：最新一条数据的时间 YYYY-MM-DD HH:MM。和昨天比时只比到同一时刻 */
+  time?: string;
+}
+
+/** 表的概要：找表时返回 */
+export interface TableInfo {
+  name: string;
+  title?: string;
+  desc?: string;
+  /** authoritative 权威表；normal 普通；deprecated 不建议用 */
+  status?: 'authoritative' | 'normal' | 'deprecated';
+  /** 当前用户能不能查 */
+  access?: boolean;
+}
+export interface Column {
+  name: string;
+  type: string;
+  /** 数据网关登记的中文名 */
+  label?: string;
+  comment?: string;
+  unit?: string;
+  /** 枚举：编码和名称 */
+  values?: { value: string; label?: string }[];
+  synonyms?: string[];
+  nature?: Nature;
+  additive?: boolean;
+  /** 平台字典编码 */
+  dict?: string;
+  masked?: boolean;
+}
+/** 表详情：来自数据网关登记的元数据，没有登记的退回表结构 */
+export interface TableMeta extends TableInfo {
+  owner?: string;
+  /** 一行代表什么（文字说明） */
+  grain?: string;
+  /** 确定一行的列 */
+  keys?: string[];
+  dateField?: string;
+  timeField?: string;
+  freshness?: string;
+  realtime?: boolean;
+  columns: Column[];
+  /** 表上登记的口径和参考 SQL，写 SQL 数据集时照着写 */
+  metrics?: { name: string; desc?: string; sql?: string }[];
+  joins?: { table: string; on: string; desc?: string }[];
+  notes?: string[];
+}
+export interface Preview { columns: Column[]; rows: Row[]; sql: string; /** 保存前的提醒，如不能裁剪分区 */ warnings?: string[] }
+
+/** 当前生效的数据权限，给人和 AI 解释“为什么我看到的是这些数” */
+export interface ScopeInfo {
+  /** 用谁的账号查：self 打开人自己；platform 平台账号 */
+  by: 'self' | 'platform';
+  account: string;
+  /** 每张表按哪个维度过滤、能看哪些值；values 为 'all' 表示全部，空数组表示一个都看不到 */
+  rules: { table: string; dim: string; label: string; values: 'all' | string[]; expires?: string; pending?: boolean }[];
+  /** 被脱敏的字段 */
+  masked?: string[];
+  /** 读不到权限说明时的原因 */
+  error?: string;
+  /** 申请权限的入口 */
+  applyUrl?: string;
+}
+
+/** 取数层。只有前四个是必须的；其余给建数据集和权限说明用，没有时相应的命令会提示不支持。board 决定用谁的账号查 */
 export interface DataSource {
-  /** 数据集有数据的日期范围 YYYY-MM-DD */
-  dateRange(dataset: string): Promise<{ from: string; to: string }>;
-  /** 维度的全部取值（用于筛选下拉和校验） */
-  values(dataset: string, field: string): Promise<string[]>;
+  /** 数据集有数据的日期范围 */
+  dateRange(dataset: string, board?: string): Promise<DateInfo>;
+  /** 维度的全部取值（用于筛选下拉和校验）。within：只要这些条件下有的取值（级联） */
+  values(dataset: string, field: string, within?: Filter[], board?: string): Promise<string[]>;
   query(req: QueryRequest): Promise<QueryResult>;
   /** 明细查询，服务端分页 */
   detail(req: DetailRequest): Promise<DetailResult>;
-  /** 可选：列出物理表的字段，帮助建数据集 */
-  columns?(table: string): Promise<Column[]>;
+  /** 树形筛选：各级取值的组合，如 [['华东', '浙江'], …] */
+  tree?(dataset: string, levels: string[], board?: string): Promise<string[][]>;
+  /** 按名称、含义找表 */
+  tables?(q: string): Promise<TableInfo[]>;
+  /** 表详情 */
+  table?(name: string): Promise<TableMeta>;
+  /** 保存前看前几行；dataset 是还没保存的定义，也可以只给 table 或 sql */
+  preview?(o: { table?: string; sql?: string; dataset?: Dataset }, limit?: number): Promise<Preview>;
+  /** 数据集当前生效的权限；board 决定用谁的账号 */
+  scope?(dataset: string, board?: string): Promise<ScopeInfo>;
 }
-export interface Column { name: string; type: string; comment?: string }
 
 // ———————————————————— 存储与接入方信息 ————————————————————
 
@@ -242,7 +492,10 @@ export interface ConfigStore {
   savePrefs(prefs: Prefs): Promise<void>;
   /** 生成分享链接。expiresDays 为 null 时永久有效。不支持分享的实现可以不提供 */
   createShare?(body: ShareBody, expiresDays: number | null): Promise<ShareLink>;
+  /** 记录浏览器里的操作（打开看板、导出），服务端写进审计。失败不影响使用 */
+  track?(e: TrackEvent): void;
 }
+export interface TrackEvent { type: 'open' | 'export'; board: string; widget?: string; format?: string }
 
 // ———————————————————— 分享 ————————————————————
 
@@ -259,12 +512,16 @@ export interface ShareBody {
   dataset?: string;
   widgets?: WidgetDef[];
   range: Range;
+  /** 其他日期控件的条件 */
+  ranges?: Record<string, Range>;
+  /** 打开时停在哪个页签 */
+  tab?: string;
   filters: Filter[];
 }
 export interface Share extends ShareBody { id: string; by: string; at: string; expiresAt: string | null }
 export interface ShareLink { id: string; url: string; expiresAt: string | null }
 /** 打开分享链接时服务端返回的内容：分享本身，以及渲染要用的看板和数据集定义 */
-export interface OpenedShare { share: Share; dashboard: Dashboard; dataset: Dataset }
+export interface OpenedShare { share: Share; dashboard: Dashboard; datasets: Record<string, Dataset> }
 
 export interface User { id: string; name: string }
 
@@ -274,6 +531,8 @@ export interface Settings {
   defaultRange: PresetKey;
   /** 看板没有配置 controls 时使用 */
   controls: string[];
+  /** 网页组件和外部跳转允许的网站，如 ['oa.example.com', '*.example.com']。不填时都不允许 */
+  embedHosts?: string[];
 }
 
 // ———————————————————— 运行时状态 ————————————————————
@@ -286,20 +545,37 @@ export interface ViewState {
   page?: number;
   pageSize?: number;
   hidden?: string[];
+  /** 趋势图是否显示去年同期 */
+  lastYear?: boolean;
+  /** 交叉表展开 / 收起的节点：路径 → 是否展开 */
+  open?: Record<string, boolean>;
 }
-export interface LinkState { widget: string; field: string; value: string; filters: Filter[] }
-export type DialogMode = 'data' | 'sql' | 'enlarge';
-/** edit：编辑模式，显示新建、修改、移动、删除等入口 */
-export interface Layout { sidebar: boolean; assistant: boolean; fullscreen: boolean; edit: boolean }
+/** range：点的是时间（如 6 月的柱子）时，其他组件只看这段时间 */
+export interface LinkState { widget: string; field: string; value: string; filters: Filter[]; range?: Range }
+/** rows：点数字看明细 */
+export type DialogMode = 'data' | 'sql' | 'enlarge' | 'rows';
+/**
+ * edit：编辑模式，显示草稿和新建、修改、移动、删除等入口；关掉后看到的是已发布的内容。
+ * preview：在编辑模式里预览，按电脑或手机的样子显示草稿，不显示编辑入口。
+ */
+export interface Layout { sidebar: boolean; assistant: boolean; fullscreen: boolean; edit: boolean; preview: false | 'desktop' | 'phone' }
 
 export interface State {
   dash: string;
+  /** 当前页签 id，没有页签时为空 */
+  tab: string;
+  /** 看板的主日期条件 */
   range: Range;
+  /** 其他日期控件（页签自己的日期、第二个日期控件）的条件：控件 id → 区间 */
+  ranges: Record<string, Range>;
   filters: Filter[];
   link: LinkState | null;
   widgets: Record<string, ViewState>;
-  back: { dash: string; range: Range; filters: Filter[] } | null;
-  dialog: { widget: string; mode: DialogMode } | null;
+  back: { dash: string; tab: string; range: Range; ranges: Record<string, Range>; filters: Filter[] } | null;
+  /** filters、range：看明细（rows）时点中的那一格 */
+  dialog: { widget: string; mode: DialogMode; filters?: Filter[]; range?: Range } | null;
+  /** 编辑时选中的组件。AI 也看得到，“把这个改成……”指的就是它们 */
+  selected: string[];
   layout: Layout;
   favorites: string[];
   /** 当前用户选的主题 */
@@ -330,6 +606,8 @@ export interface Col {
   name?: string;
   /** 提示信息列：只在悬停提示和数据视图里显示 */
   tip?: boolean;
+  /** 去年同期的值 */
+  prev?: boolean;
 }
 export interface WidgetData {
   cols: Col[];
@@ -346,6 +624,14 @@ export interface WidgetData {
   heads?: string[] | null;
   /** 趋势、面积图的完整时间轴（区间内每个日 / 周 / 月），没有数据的点也在内 */
   axis?: string[];
+  /** 还没过完的那一期（时间轴上的取值）：图上画成虚线或浅色，避免误以为下跌 */
+  partial?: string;
+  /** 环比、同比和哪段时间比 */
+  compare?: { pop?: Range; yoy?: Range };
+  /** 文字组件：替换好数值的内容；网页组件：地址 */
+  text?: string;
+  /** 需要告诉看的人的话，如某个指标不能相加所以没有出数 */
+  notes?: string[];
   error?: string;
 }
 
@@ -371,4 +657,8 @@ export type EngineEvent = 'page' | 'query' | 'widget' | 'dialog' | 'chrome' | 'e
 export type Listener = (type: EngineEvent, detail?: any) => void;
 
 /** 界面层提供的能力，内核通过它触发下载等浏览器操作 */
-export interface Host { save(widget: WidgetDef, format: 'csv' | 'png'): Promise<void> }
+export interface Host {
+  save(widget: WidgetDef, format: 'csv' | 'xlsx' | 'png'): Promise<void>;
+  /** 导出整个看板：xlsx 每个组件一个工作表；pdf 打开打印页，由浏览器存成 PDF */
+  saveBoard(format: 'xlsx' | 'pdf'): Promise<void>;
+}

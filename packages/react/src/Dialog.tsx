@@ -5,7 +5,7 @@ import { copyText } from './clipboard';
 import { useEngine, useUI } from './context';
 import { Icon } from './icons';
 
-const NAMES: Record<DialogMode, string> = { data: '数据', sql: 'SQL', enlarge: '' };
+const NAMES: Record<DialogMode, string> = { data: '数据', sql: 'SQL', enlarge: '', rows: '明细' };
 
 export function WidgetDialog() {
   const e = useEngine(), ui = useUI(), ref = useRef<HTMLDialogElement>(null), g = e.state.dialog;
@@ -34,7 +34,7 @@ function DialogBody({ w, mode, onClose }: { w: WidgetDef; mode: DialogMode; onCl
         <button className="icon" aria-label="关闭" onClick={onClose}><Icon.close /></button>
       </div>
       <div className="db-body">
-        {mode === 'enlarge' ? <WidgetBody w={w} inDialog /> : <DataView w={w} mode={mode} copy={copy} />}
+        {mode === 'enlarge' ? <WidgetBody w={w} inDialog /> : <DataView w={w} mode={mode === 'sql' ? 'sql' : 'data'} copy={copy} />}
       </div>
     </>
   );

@@ -155,10 +155,10 @@ describe('趋势图和面积图', () => {
   test('时间轴按区间补齐：只有 12 月有数据时也显示 1–12 月，孤立的点画圆点；没有去年同期时不画那条线', async () => {
     const s = await spec('single', 'trend');
     expect(s.d.rows.map(r => r.month)).toEqual(periods({ from: '2026-01-01', to: '2026-12-15' }, 'month'));
-    expect(s.d.rows.filter(r => r.cur != null)).toHaveLength(1);
+    expect(s.d.rows.filter(r => r.amt != null)).toHaveLength(1);
     expect(s.option.series).toHaveLength(1);
     expect(s.option.series[0].showSymbol).toBe(true);
-    expect(s.option.legend.data).toEqual(['本期']);
+    expect(s.option.legend.data).toEqual(['金额']);
   });
 
   test('有缺口：缺的月份为空（断开），不跳过也不当成 0', async () => {
@@ -176,7 +176,7 @@ describe('趋势图和面积图', () => {
   test('没有数据：趋势图显示空状态，检查看板也会提示', async () => {
     expect((await spec('empty', 'trend')).empty).toBeTruthy();
     const e = await engine('empty'), r = await e.run('check_dashboard', {});
-    for (const w of r.widgets) expect(w.warnings, w.id).toContain('当前条件下没有数据');
+    for (const w of r.widgets) expect(r.problems.filter((x: any) => x.widget === w.id).map((x: any) => x.text).join(), w.id).toContain('当前条件下没有数据');
   });
 
   test('没有去年同期：只画本期；有同期时两条线都有', async () => {

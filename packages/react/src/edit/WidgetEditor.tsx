@@ -12,7 +12,7 @@ import { Check, Field, Group, Modal, Picker, Seg, Select, useRun } from './kit';
 
 const PREVIEW = '__preview';
 const DROP_EMPTY = ['tips', 'calc', 'filters', 'drill', 'variants', 'dims'] as const;
-const CALC_SHORT: Record<CalcFn, string> = { share: '占比', cum: '累计', rank: '排名', yoy: '同比', pop: '环比' };
+const CALC_SHORT: Record<CalcFn, string> = { share: '占比', cum: '累计', rank: '排名', yoy: '同比', pop: '环比', ytd: '年累计', mtd: '月累计', roll: '近几期' };
 const WIDTHS = [[3, '1/4'], [4, '1/3'], [6, '1/2'], [8, '2/3'], [12, '整行']] as const;
 
 /** 去掉空值，免得校验报“不支持的属性”或空数组 */

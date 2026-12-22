@@ -309,8 +309,8 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
   },
 
   trend({ e, w, d, C, f }) {
-    const g = d.grain!, m = w.measures![0], [, cur, prev, yoy] = d.cols, labels = !!w.style?.labels, smooth = !!w.style?.smooth, lg = legendLayout(w, true), lc = measureColors(e, C, w, [m])[0];
-    const now = d.rows.map(r => r.cur as number | null), old = d.rows.map(r => r.prev as number | null), hasPrev = old.some(finite);
+    const g = d.grain!, m = w.measures![0], col = (k: string) => d.cols.find(c => c.key === k) ?? { key: k, label: '' }, cur = col(m), prev = col(`${m}:prev`), yoy = col(`${m}:yoy`), labels = !!w.style?.labels, smooth = !!w.style?.smooth, lg = legendLayout(w, true), lc = measureColors(e, C, w, [m])[0];
+    const now = d.rows.map(r => r[m] as number | null), old = d.rows.map(r => (r[prev.key] ?? null) as number | null), hasPrev = old.some(finite);
     if (!now.some(finite) && !hasPrev) return nothing();
     // 只有一个时间点时居中；点少或有孤立的点时画圆点；没有去年同期数据时不画这条线，也不放它的图例
     const one = d.rows.length === 1, dots = labels || needSymbols(now);
@@ -318,7 +318,7 @@ export const charts: Record<string, (x: ChartInput) => ChartSpec> = {
       pickOf: () => null,
       option: {
         ...lg, legend: { ...lg.legend, data: hasPrev ? [cur.label, prev.label] : [cur.label] }, grid: { ...lg.grid, top: lg.grid.top + (labels ? 10 : 0), right: 28 },
-        tooltip: { formatter: (ps: any[]) => { const r = d.rows[ps[0].dataIndex]; return tip(g === 'week' ? `${r[g]} 当周` : r[g], [tipRow(lc, cur.label, f(r.cur, m)), ...(hasPrev ? [tipRow(C.mute, prev.label, f(r.prev, m)), tipRow('transparent', yoy.label, diffText(e, r.yoy, m))] : [])]); } },
+        tooltip: { formatter: (ps: any[]) => { const r = d.rows[ps[0].dataIndex]; return tip(g === 'week' ? `${r[g]} 当周` : r[g], [tipRow(lc, cur.label, f(r[m], m)), ...(hasPrev ? [tipRow(C.mute, prev.label, f(r[prev.key], m)), tipRow('transparent', yoy.label, diffText(e, r[yoy.key], m))] : [])]); } },
         xAxis: catAxis(C, d.rows.map(r => tl(g, r[g])), { boundaryGap: one }), yAxis: valAxis(C, axis(f, m)),
         series: [
           {

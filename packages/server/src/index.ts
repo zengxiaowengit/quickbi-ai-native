@@ -1,7 +1,10 @@
 export { openSqlite, mysqlDb, type SqlDb, type SqlExec, type SqlValue, type MysqlPoolLike } from './db';
 export { createRepo, schemaSql, type Repo, type RepoOptions, type AuditEntry } from './repo';
-export { createDataService, type DataService, type DataServiceOptions } from './data';
+export { createDataService, type DataService, type DataServiceOptions, type MetaSource, type QueryCtx, type QueryRecord, type ReadySource } from './data';
+export { codecOf, type Codec, type DictItem, type DictSource } from './dict';
+export { accountOf, fieldsOf } from './access';
 export { starrocks, type StarRocksOptions, type StarRocksConnection } from './starrocks';
+export { eventFor, viewOf, type ViewOptions } from './view';
 export { createSessions, repoStore, shareUrl, type Sessions, type SessionOptions, type OpenOptions } from './sessions';
 export { createAsk, ASK_TOOL, type Asker, type AskResult } from './ask';
 export { handleMcp, mcpTool, MCP_VERSIONS } from './mcp';

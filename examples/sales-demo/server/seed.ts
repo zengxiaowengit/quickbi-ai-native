@@ -29,22 +29,52 @@ export const sales: Dataset = {
   }
 };
 
-export const seedConfig: BIConfig = {
-  menu: [
-    { id: 'analysis', title: '经营分析', items: ['overview', 'region', 'product'] },
-    { id: 'query', title: '明细查询', items: ['detail'] }
-  ],
-  datasets: { sales },
-  dashboards: {
+/** 营业部资金日汇总表：权益、保证金是时点值，活跃客户数是表里算好的去重数；营业部存编码，名称来自平台字典 */
+export const fund: Dataset = {
+  id: 'fund',
+  title: '营业部资金',
+  desc: '营业部每天的客户权益、保证金、成交额、手续费和客户数，按客户类型分',
+  owner: '零售业务数据组',
+  table: 'demo.ads_branch_fund_d',
+  dateField: 'stat_date',
+  grain: ['branch', 'client_type'],
+  detail: ['day', 'company', 'branch', 'client_type', 'equity', 'margin', 'turnover', 'fee', 'net_deposit', 'active_clients'],
+  dims: {
+    company: { label: '分公司', column: 'company_id', dict: 'company' },
+    branch: { label: '营业部', column: 'branch_id', dict: 'branch', parent: 'company' },
+    client_type: { label: '客户类型', codes: { P: '自然人', G: '法人', S: '特殊法人' }, values: ['自然人', '法人', '特殊法人'] }
+  },
+  measures: {
+    equity: { label: '客户权益', nature: 'stock', unit: '元', desc: '日终权益。看一段时间时取最后一个交易日' },
+    equity_avg: { label: '日均权益', column: 'equity', nature: 'stock', time: 'avg', unit: '元', desc: '区间里每个交易日权益的平均' },
+    margin: { label: '保证金占用', nature: 'stock', unit: '元' },
+    risk: { label: '风险度', ratio: ['margin', 'equity'], format: 'percent', desc: '保证金占用 / 客户权益' },
+    turnover: { label: '成交额', unit: '元' },
+    fee: { label: '手续费收入', unit: '元' },
+    fee_target: { label: '手续费目标', unit: '元', desc: '按交易日平摊的目标' },
+    fee_rate: { label: '费率（万分之）', expr: 'fee / turnover * 10000', decimals: 3, desc: '手续费收入 / 成交额 × 10000' },
+    net_deposit: { label: '净入金', unit: '元', desc: '入金减出金，可能为负' },
+    new_clients: { label: '新开户数', unit: '户', decimals: 0 },
+    active_clients: { label: '活跃客户数', additive: false, unit: '户', decimals: 0, desc: '当天有成交的客户，按营业部、客户类型去重算好，不能相加' }
+  }
+};
+/** 实时成交表：一分钟一批 */
+export const trade: Dataset = {
+  id: 'trade', title: '实时成交', desc: '全公司逐分钟成交，延迟约 1 分钟', table: 'demo.rt_trade_1m', dateField: 'stat_date', timeField: 'trade_time', realtime: true,
+  dims: { sector: { label: '品种板块', values: ['黑色', '能源化工', '农产品', '有色贵金属', '金融期货', '新能源'] }, exchange: { label: '交易所' } },
+  measures: { turnover: { label: '成交额', unit: '元' }, lots: { label: '成交手数', unit: '手', decimals: 0 }, fee: { label: '手续费', unit: '元' } }
+};
+
+const dashboards: BIConfig['dashboards'] = {
     overview: {
       title: '经营总览', dataset: 'sales',
       widgets: [
         { id: 'kpi', type: 'kpi', title: '核心指标', w: 12, measures: ['amount', 'profit', 'rate', 'qty', 'price', 'cost'], style: { note: '环比对比上一个等长区间，同比对比去年同期。' } },
-        { id: 'trend', type: 'trend', title: '销售趋势', w: 8, h: 300,
+        { id: 'trend', type: 'trend', title: '销售趋势', w: 8, h: 344,
           variants: [{ name: '订单金额', measures: ['amount'] }, { name: '利润金额', measures: ['profit'] }, { name: '订单数量', measures: ['qty'] }] },
-        { id: 'mix', type: 'pie', title: '产品类型占比', w: 4, h: 300, dims: ['type'], measures: ['amount'], link: true },
-        { id: 'area', type: 'bar', title: '区域订单销售情况', w: 6, h: 300, dims: ['area'], measures: ['amount', 'profit'], drill: ['area', 'province', 'city'], link: true, jump: 'detail', style: { ref: { value: 'avg' } } },
-        { id: 'level', type: 'stack', title: '区域订单数量概览', w: 6, h: 300, dims: ['area'], series: 'level', measures: ['qty'], link: true, jump: 'detail' },
+        { id: 'mix', type: 'pie', title: '产品类型占比', w: 4, h: 344, dims: ['type'], measures: ['amount'], link: true },
+        { id: 'area', type: 'bar', title: '区域订单销售情况', w: 6, h: 344, dims: ['area'], measures: ['amount', 'profit'], drill: ['area', 'province', 'city'], link: true, jump: 'detail', style: { ref: { value: 'avg' } } },
+        { id: 'level', type: 'stack', title: '区域订单数量概览', w: 6, h: 344, dims: ['area'], series: 'level', measures: ['qty'], link: true, jump: 'detail' },
         { id: 'cross', type: 'cross', title: '产品销售详情', w: 12, dims: ['area', 'province', 'type'], measures: ['amount', 'profit', 'rate', 'qty', 'price', 'cost'], bar: 'amount', link: true,
           calc: [{ m: 'amount', fn: 'share' }, { m: 'amount', fn: 'yoy' }],
           style: { rules: [{ m: 'rate', op: '<', value: 0.1, tone: 'bad' }, { m: 'amount:yoy', op: '<', value: 0, tone: 'warn' }] } }
@@ -53,10 +83,10 @@ export const seedConfig: BIConfig = {
     region: {
       title: '区域分析', dataset: 'sales',
       widgets: [
-        { id: 'goal', type: 'goal', title: '区域目标完成率', w: 4, h: 330, dims: ['area'], measures: ['amount'], growth: 1.1, link: true },
-        { id: 'quad', type: 'scatter', title: '省份四象限', w: 8, h: 330, dims: ['province'], measures: ['amount', 'rate'], link: true, jump: 'detail' },
-        { id: 'heat', type: 'heat', title: '区域热力图', w: 7, h: 320, dims: ['area'], measures: ['amount'], link: true },
-        { id: 'rank', type: 'rank', title: '销售排行', w: 5, h: 320, dims: ['province'], measures: ['amount'], top: 8, link: true, jump: 'detail', calc: [{ fn: 'yoy' }],
+        { id: 'goal', type: 'goal', title: '区域目标完成率', w: 4, h: 376, dims: ['area'], measures: ['amount'], growth: 1.1, link: true },
+        { id: 'quad', type: 'scatter', title: '省份四象限', w: 8, h: 376, dims: ['province'], measures: ['amount', 'rate'], link: true, jump: 'detail' },
+        { id: 'heat', type: 'heat', title: '区域热力图', w: 7, h: 368, dims: ['area'], measures: ['amount'], link: true },
+        { id: 'rank', type: 'rank', title: '销售排行', w: 5, h: 368, dims: ['province'], measures: ['amount'], top: 8, link: true, jump: 'detail', calc: [{ fn: 'yoy' }],
           variants: [{ name: '省份', dims: ['province'] }, { name: '城市', dims: ['city'] }] },
         { id: 'pivot', type: 'cross', title: '区域 × 产品类型', w: 12, dims: ['area', 'province'], cols: 'type', measures: ['amount', 'rate'], link: true }
       ]
@@ -64,11 +94,11 @@ export const seedConfig: BIConfig = {
     product: {
       title: '产品分析', dataset: 'sales',
       widgets: [
-        { id: 'ptrend', type: 'area', title: '产品类型销售走势', w: 8, h: 310, series: 'type', measures: ['amount'], style: { smooth: true } },
-        { id: 'chan', type: 'bar', title: '渠道销售对比', w: 4, h: 310, dims: ['channel'], measures: ['amount'], link: true, jump: 'detail', style: { labels: true } },
-        { id: 'subrank', type: 'rank', title: '产品小类排行', w: 5, h: 330, dims: ['sub'], measures: ['amount'], top: 8, other: true, link: true, jump: 'detail',
+        { id: 'ptrend', type: 'area', title: '产品类型销售走势', w: 8, h: 352, series: 'type', measures: ['amount'], style: { smooth: true } },
+        { id: 'chan', type: 'bar', title: '渠道销售对比', w: 4, h: 352, dims: ['channel'], measures: ['amount'], link: true, jump: 'detail', style: { labels: true } },
+        { id: 'subrank', type: 'rank', title: '产品小类排行', w: 5, h: 376, dims: ['sub'], measures: ['amount'], top: 8, other: true, link: true, jump: 'detail',
           variants: [{ name: '金额', measures: ['amount'] }, { name: '利润', measures: ['profit'] }, { name: '数量', measures: ['qty'] }] },
-        { id: 'sublevel', type: 'stack', title: '小类客户等级构成', w: 7, h: 330, dims: ['sub'], series: 'level', measures: ['amount'], percent: true, horizontal: true, link: true },
+        { id: 'sublevel', type: 'stack', title: '小类客户等级构成', w: 7, h: 376, dims: ['sub'], series: 'level', measures: ['amount'], percent: true, horizontal: true, link: true },
         { id: 'pcross', type: 'cross', title: '产品渠道明细', w: 12, dims: ['type', 'sub', 'channel'], measures: ['amount', 'profit', 'rate', 'qty', 'price'], bar: 'amount', link: true }
       ]
     },
@@ -77,6 +107,41 @@ export const seedConfig: BIConfig = {
       widgets: [
         { id: 'list', type: 'detail', title: '订单明细表', w: 12, dims: ['day', 'area', 'province', 'city', 'type', 'sub', 'channel', 'level'], measures: ['amount', 'profit', 'qty', 'cost'] }
       ]
+    },
+    branch: {
+      title: '营业部经营', desc: '客户权益、手续费和客户情况，按分公司、营业部看', dataset: 'fund',
+      controls: ['date', { id: 'org', kind: 'tree', label: '机构', levels: ['company', 'branch'] }, 'client_type'],
+      tabs: [{ id: 'analysis', title: '分析' }, { id: 'list', title: '明细' }],
+      widgets: [
+        { id: 'kpi', type: 'kpi', title: '核心指标', w: 12, measures: ['equity', 'risk', 'turnover', 'fee', 'net_deposit', 'new_clients'], calc: [{ m: 'fee', fn: 'ytd' }], style: { note: '权益、风险度取期末；其余为期间合计。' } },
+        { id: 'eq', type: 'trend', title: '客户权益走势', tab: 'analysis', w: 8, measures: ['equity'], style: { smooth: true } },
+        { id: 'type', type: 'pie', title: '权益构成', tab: 'analysis', w: 4, dims: ['client_type'], measures: ['equity'], link: true },
+        { id: 'combo', type: 'combo', title: '成交额与费率', tab: 'analysis', w: 8, dims: ['month'], measures: ['turnover', 'fee_rate'], link: true },
+        { id: 'goal', type: 'goal', title: '手续费目标完成率', tab: 'analysis', w: 4, dims: ['company'], measures: ['fee'], target: 'fee_target', link: true },
+        { id: 'cash', type: 'waterfall', title: '各分公司净入金', tab: 'analysis', w: 6, dims: ['company'], measures: ['net_deposit'], style: { labels: true } },
+        { id: 'rank', type: 'rank', title: '营业部手续费排行', tab: 'analysis', w: 6, dims: ['branch'], measures: ['fee'], top: 10, link: true, calc: [{ fn: 'yoy' }] },
+        { id: 'sum', type: 'cross', title: '营业部汇总', tab: 'list', w: 12, dims: ['company', 'branch'], measures: ['equity', 'equity_avg', 'risk', 'turnover', 'fee', 'fee_rate', 'net_deposit'], subtotal: true, bar: 'equity' },
+        { id: 'rows', type: 'detail', title: '每日明细', tab: 'list', w: 12, dims: ['day', 'company', 'branch', 'client_type'], measures: ['equity', 'margin', 'turnover', 'fee', 'net_deposit', 'active_clients'] }
+      ]
+    },
+    live: {
+      title: '实时成交', desc: '当天逐分钟成交，每 30 秒刷新', dataset: 'trade', controls: ['date', 'sector'], refresh: 30,
+      widgets: [
+        { id: 'kpi', type: 'kpi', title: '当日累计', w: 12, measures: ['turnover', 'lots', 'fee'] },
+        { id: 'min', type: 'area', title: '分时成交额', w: 8, series: 'sector', measures: ['turnover'], grain: 'minute' },
+        { id: 'mix', type: 'rank', title: '板块排行', w: 4, dims: ['sector'], measures: ['turnover'], link: true, calc: [{ fn: 'share' }] },
+        { id: 'heat', type: 'heat', title: '板块 × 小时', w: 12, dims: ['sector'], measures: ['lots'], grain: 'hour', style: { labels: true } }
+      ]
     }
-  }
+};
+
+export const seedConfig: BIConfig = {
+  menu: [
+    { id: 'analysis', title: '经营分析', items: ['overview', 'region', 'product'] },
+    { id: 'branch', title: '营业部', items: ['branch', 'live'] },
+    { id: 'query', title: '明细查询', items: ['detail'] }
+  ],
+  datasets: { sales, fund, trade },
+  dashboards,
+  published: structuredClone(dashboards)
 };

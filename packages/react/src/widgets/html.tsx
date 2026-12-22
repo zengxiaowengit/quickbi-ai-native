@@ -7,7 +7,7 @@ import { measureVar } from './palette';
 import type { RenderProps } from './types';
 
 const op = (sel: string | null, v: unknown) => (sel && v !== sel ? 0.3 : 1);
-const SHORT: Record<CalcFn, string> = { share: '占比', cum: '累计', rank: '排名', yoy: '同比', pop: '环比' };
+const SHORT: Record<CalcFn, string> = { share: '占比', cum: '累计', rank: '排名', yoy: '同比', pop: '环比', ytd: '年累计', mtd: '月累计', roll: '近几期' };
 
 // 条件格式：颜色之外再加图标和文字说明，不只靠颜色区分
 const GLYPH = { good: '✓', warn: '!', bad: '✕' } as const;

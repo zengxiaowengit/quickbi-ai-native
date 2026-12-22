@@ -58,7 +58,7 @@ describe('配置库（SQLite）', () => {
     const jumpMenu = clone(seedConfig.menu);
     jumpMenu[1].items = [];
     await expect(repo.commit(U, [{ kind: 'dashboard', id: 'detail', body: null, base: 1 }, { kind: 'menu', id: 'main', body: jumpMenu, base: 1 }], {})).rejects.toThrow(/jump 看板 detail 不存在/);
-    await repo.commit(U, [{ kind: 'dashboard', id: 'product', body: null, base: 1 }, { kind: 'menu', id: 'main', body: menu, base: 1 }], { command: 'delete_dashboard', text: '删除产品' });
+    await repo.commit(U, [{ kind: 'dashboard', id: 'product', body: null, base: 1 }, { kind: 'published', id: 'product', body: null, base: 1 }, { kind: 'menu', id: 'main', body: menu, base: 1 }], { command: 'delete_dashboard', text: '删除产品' });
     expect(await repo.deleted('dashboard')).toMatchObject([{ id: 'product', title: seedConfig.dashboards.product.title, version: 2, by: '张三' }]);
     expect((await repo.load()).config.dashboards.product).toBeUndefined();
     expect((await repo.history('dashboard:product'))[0]).toMatchObject({ version: 2, deleted: true });
@@ -80,7 +80,7 @@ describe('配置库（SQLite）', () => {
 
     const audit = await repo.audit();
     expect(audit.map(a => [a.revision, a.user, a.command])).toEqual([[2, '张三', 'delete_dashboard'], [1, '系统', 'seed']]);
-    expect(audit[0].docs).toEqual(['dashboard:product', 'menu:main']);
+    expect(audit[0].docs).toEqual(['dashboard:product', 'published:product', 'menu:main']);
     expect((await repo.audit(10, 2)).map(a => a.revision)).toEqual([1]);
   });
 
@@ -202,7 +202,7 @@ describe('HTTP 接口', () => {
     expect(await call('POST', '/config/commit', '{bad', 'demo')).toMatchObject({ status: 400, body: { message: /JSON/ } });
     expect((await call('GET', '/nope')).status).toBe(404);
     expect((await call('POST', '/config/commit', { changes: [{ kind: 'dashboard', id: 'x', body: null, base: 0 }] }, 'viewer')).status).toBe(403);
-    expect((await call('POST', '/data/columns', { table: 'demo.ads_sales_order_d' }, 'viewer')).status).toBe(403);
+    expect((await call('POST', '/data/table', { name: 'demo.ads_sales_order_d' }, 'viewer')).status).toBe(403);
     expect((await call('POST', '/config/commit', 'x'.repeat(2.1 * 1024 * 1024))).status).toBe(413);
     // 只读用户能看、能查数、能存自己的收藏
     expect((await call('GET', '/config', undefined, 'viewer')).body.config.dashboards.overview.title).toBe('经营总览');
@@ -228,6 +228,7 @@ describe('HTTP 接口', () => {
   test('两个浏览器：一边改，另一边通过推送实时看到', async () => {
     const a = await browser('demo'), b = await browser('analyst');
     await b.openBoard('region');
+    await b.run('set_layout', { edit: true });
     const synced: unknown[] = [];
     b.on((t, d) => { if (t === 'synced') synced.push(d); });
     await a.openBoard('region');
@@ -364,7 +365,7 @@ describe('HTTP 接口', () => {
     expect(o.status).toBe(200);
     expect(o.body.share).toMatchObject({ board: 'overview', widget: 'trend', by: '只读访客', filters: [{ field: 'area', values: ['华南'] }] });
     expect(o.body.dashboard.widgets.map((w: any) => w.id)).toEqual(['trend']);
-    expect(o.body.dataset.id).toBe('sales');
+    expect(Object.keys(o.body.datasets)).toEqual(['sales']);
     expect(Date.parse(o.body.share.expiresAt) - Date.now()).toBeGreaterThan(29 * 86_400_000);
     // 服务端再校验一次，不信任客户端
     expect((await call('POST', '/shares', { body: { title: 'x', board: 'nope', range: { preset: 'year' }, filters: [] } })).status).toBe(400);
@@ -401,24 +402,24 @@ describe('StarRocks 取数', () => {
 
   test('服务账号连接：先切换到当前用户再查，用完断开，不复用连接', async () => {
     const f = fake(), run = starrocks({ connect: f.connect, runAs: u => u.id });
-    expect(await run('SELECT 1', U)).toEqual([{ amount: 1 }]);
+    expect(await run('SELECT 1', { user: U })).toEqual([{ amount: 1 }]);
     expect(f.log).toEqual(["EXECUTE AS 'u1' WITH NO REVERT", 'SELECT 1']);
     expect(f.open()).toBe(0);
   });
 
   test('没有对应账号、账号带特殊字符、切换失败：都不会用服务账号的身份去查', async () => {
-    const f = fake(), bad = (id: string) => starrocks({ connect: f.connect, runAs: () => id })('SELECT 1', U);
+    const f = fake(), bad = (id: string) => starrocks({ connect: f.connect, runAs: () => id })('SELECT 1', { user: U });
     for (const id of ['', "a' WITH", 'a b']) await expect(bad(id)).rejects.toThrow(/没有对应的 StarRocks 账号/);
     expect(f.log).toEqual([]);
     const g = fake({ fail: 'EXECUTE AS' });
-    await expect(starrocks({ connect: g.connect, runAs: u => u.id })('SELECT 1', U)).rejects.toThrow('SR 拒绝');
+    await expect(starrocks({ connect: g.connect, runAs: u => u.id })('SELECT 1', { user: U })).rejects.toThrow('SR 拒绝');
     expect(g.log).toHaveLength(1);
     expect(g.open()).toBe(0);
   });
 
   test('同时执行的查询数有上限，出错后排队的查询继续执行', async () => {
     const f = fake({ fail: 'BAD' }), run = starrocks({ connect: f.connect, concurrency: 2 });
-    const r = await Promise.allSettled(['SELECT 1', 'BAD', 'SELECT 2', 'BAD', 'SELECT 3', 'SELECT 4'].map(s => run(s, U)));
+    const r = await Promise.allSettled(['SELECT 1', 'BAD', 'SELECT 2', 'BAD', 'SELECT 3', 'SELECT 4'].map(s => run(s, { user: U })));
     expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(4);
     expect(f.peak()).toBe(2);
     expect(f.open()).toBe(0);

@@ -123,7 +123,7 @@ function CardHeader({ w }: { w: WidgetDef }) {
       {sel && <span className="sub">已选 {sel}</span>}
       <div className="tools">
         {w.variants && <Seg items={w.variants.map((v, j) => [j, v.name])} cur={st.variant ?? 0} onPick={v => ui.act('set_widget_view', { widget: w.id, variant: +v })} />}
-        {e.types[w.type]?.grain && <Seg items={[['day', '日'], ['week', '周'], ['month', '月']]} cur={e.grainOf(w.id)} onPick={g => ui.act('set_widget_view', { widget: w.id, grain: g })} />}
+        {e.types[w.type]?.grain && <Seg items={[['day', '日'], ['week', '周'], ['month', '月']]} cur={e.grainOf(w)} onPick={g => ui.act('set_widget_view', { widget: w.id, grain: g })} />}
         {(w.type === 'cross' || w.type === 'detail') && (
           <button className="link" aria-haspopup="true" aria-expanded={pop?.kind === 'fields'} onClick={toggle('fields')}>已选指标 {ms.filter(m => !hidden.has(m)).length}/{ms.length}</button>
         )}

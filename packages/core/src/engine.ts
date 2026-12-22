@@ -7,18 +7,21 @@
 // - 别人（或 AI 服务）提交后，配置库推送变更，引擎重新载入，并丢掉涉及这些文档的撤销记录。
 import { builtinCommands, type CommandDef } from './commands';
 import { changedKeys, docKey, docOf, docsOf, parseKey, putDoc, docTitle } from './docs';
+import { boardControls, controlLabel, inScope, mapField, mapFilter, type PlacedControl } from './controls';
+import { areaWidgets, layoutRects, type Rects } from './layout';
+import { derived, expandMeasures, fillDerived, sumRows } from './measure';
 import { check, compact, type Schema } from './schema';
 import { createMemoryStore } from './memory-store';
 import type {
-  Actor, BIConfig, Col, CommitMeta, ConfigEvent, ConfigSnapshot, ConfigStore, Dashboard, DataSource, Dataset, DocChange, DocKey, DocMeta,
-  EngineEvent, Filter, Grain, Host, Layout, Listener, LogEntry, NumFormat, PresetKey, Range, Row, Rule, Settings, State, User, ViewState, WidgetDef
+  Actor, BIConfig, Col, CommitMeta, ConfigEvent, ConfigSnapshot, ConfigStore, Dashboard, DataSource, Dataset, DateInfo, DocChange, DocKey, DocMeta,
+  EngineEvent, Filter, Grain, Host, Layout, Listener, LogEntry, NumFormat, PresetKey, QueryRequest, Range, Row, Rule, Settings, SortSpec, State, TrackEvent, User, ViewState, WidgetData, WidgetDef
 } from './types';
-import { addDays, addYears, BIError, clone, ConflictError, fail, list, num, pct, presetRange, short, spanDays } from './util';
-import { checkConfig, checkWidget, datasetOf, dimsOf, isTime, seriesDims, TIME_DIMS } from './validate';
+import { isActive } from './sql';
+import { addDays, addYears, BIError, clone, ConflictError, fail, iso, list, num, pct, presetRange, short, spanDays } from './util';
+import { checkConfig, checkFilterDef, checkWidget, datasetOf, dimsOf, grainsOf, isTime, seriesDims, TIME_DIMS } from './validate';
 import { builtinWidgets, type DataCtx, type WidgetType } from './widgets';
 
 export { TIME_DIMS, isTime };
-/** 数值格式化函数。mode：axis 坐标轴（更短），exact 明细表（精确值） */
 /**
  * 数值格式化。mode：不传为常规写法；axis 坐标轴刻度（最多 2 位小数、去掉末尾的 0，刻度间隔小时也不会重复）；
  * short 格子和标签里的紧凑写法（最多 1 位小数，换算后 ≥ 100 时不带小数，如 3229万）；exact 明细表里的精确值
@@ -42,7 +45,17 @@ export interface EngineOptions {
   canEdit?: boolean;
   /** 是否订阅配置库推送的变更，默认开启 */
   live?: boolean;
+  /** 能不能导出数据，默认能 */
+  canExport?: boolean;
+  /** 能不能发布看板，默认和 canEdit 一样 */
+  canPublish?: boolean;
+  /** 一直读写草稿（没有界面的 AI 会话）。界面上由编辑模式决定：编辑时看草稿，平时看已发布的内容 */
+  draft?: boolean;
 }
+/** 看板的发布状态：new 从没发布过；changed 有没发布的修改；published 和线上一致 */
+export type PublishState = 'new' | 'changed' | 'published';
+/** 组件实际生效的条件 */
+export interface Conditions { range: Range; filters: Filter[]; having: QueryRequest['having'] | null; /** 对这个组件不起作用的条件名称 */ skipped: string[] }
 
 export interface Tool { name: string; description: string; inputSchema: Schema }
 /** 一次修改涉及的文档改动前后的内容，用于撤销 / 重做 */
@@ -63,10 +76,13 @@ export class Engine {
   readonly types: Record<string, WidgetType>;
   readonly commands: Record<string, CommandDef>;
   readonly canEdit: boolean;
+  readonly canExport: boolean;
+  readonly canPublish: boolean;
+  readonly draft: boolean;
   readonly log: LogEntry[] = [];
   readonly undoStack: Patch[] = [];
   readonly redoStack: Patch[] = [];
-  conf: BIConfig = { menu: [], dashboards: {}, datasets: {} };
+  conf: BIConfig = { menu: [], dashboards: {}, datasets: {}, published: {} };
   /** 每个文档最近一次保存的版本、修改人、时间 */
   meta: Record<DocKey, DocMeta> = {};
   /** 配置库的全局修订号 */
@@ -75,13 +91,13 @@ export class Engine {
   saveState: SaveState = 'idle';
   saveError = '';
   /** 界面层注入：导出文件等浏览器能力 */
-  host: Host = { save: async () => fail('当前环境不支持导出文件') };
+  host: Host = { save: async () => fail('当前环境不支持导出文件'), saveBoard: async () => fail('当前环境不支持导出文件') };
   /** 每次状态变化加一，供 React useSyncExternalStore 使用 */
   version = 0;
   private maxUndo: number;
   private live: boolean;
   private subs = new Set<Listener>();
-  private dates: Record<string, { from: string; to: string }> = {};
+  private dates: Record<string, DateInfo & { error?: string }> = {};
   private dateReq = new Map<string, Promise<void>>();
   private valueReq = new Map<string, Promise<string[]>>();
   private valueMap = new Map<string, string[]>();
@@ -94,6 +110,10 @@ export class Engine {
   private unsub: (() => void) | null = null;
   private syncing: Promise<void> | null = null;
   private syncAgain = false;
+  /** 正在看的“只按菜单”的看板：日期范围和下拉取值要说明是哪个看板，服务端据此改用平台账号。其他看板为空 */
+  private via: string | undefined;
+  /** 最近一次刷新：at 之前的缓存结果不能再用；floor 是自动刷新时允许的缓存时间，很多人开着同一个看板时不会各查各的 */
+  private fresh: { at: number; floor: number } | null = null;
   /** edit() 每产生一条撤销记录加一，用来判断命令是否真的改了配置 */
   private edits = 0;
 
@@ -106,10 +126,13 @@ export class Engine {
     this.commands = { ...builtinCommands, ...o.commands };
     this.maxUndo = o.maxUndo ?? 50;
     this.canEdit = o.canEdit ?? true;
+    this.canExport = o.canExport ?? true;
+    this.canPublish = this.canEdit && (o.canPublish ?? true);
+    this.draft = o.draft ?? false;
     this.live = o.live ?? true;
     this.state = {
-      dash: '', range: { from: '', to: '' }, filters: [], link: null, widgets: {}, back: null, dialog: null,
-      layout: { sidebar: true, assistant: false, fullscreen: false, edit: false, ...o.layout }, favorites: [], theme: 'auto', nonce: 0
+      dash: '', tab: '', range: { from: '', to: '' }, ranges: {}, filters: [], link: null, widgets: {}, back: null, dialog: null, selected: [],
+      layout: { sidebar: true, assistant: false, fullscreen: false, edit: false, preview: false, ...o.layout }, favorites: [], theme: 'auto', nonce: 0
     };
   }
 
@@ -122,11 +145,7 @@ export class Engine {
     this.state.favorites = prefs?.favorites ?? [];
     this.state.theme = prefs?.theme ?? 'auto';
     const id = dashboard && Object.hasOwn(this.conf.dashboards, dashboard) ? dashboard : this.firstDashboard();
-    if (id) {
-      await this.prepare(this.conf.dashboards[id].dataset);
-      this.state.dash = id;
-      this.state.range = this.presetRange(this.settings.defaultRange);
-    }
+    if (id) await this.openBoard(id);
     if (this.live && this.store.subscribe) this.unsub = this.store.subscribe(ev => { void this.onRemote(ev); });
     this.emit('page');
   }
@@ -146,11 +165,21 @@ export class Engine {
   /** 目录里的第一个看板；一个看板都没有时返回空字符串 */
   firstDashboard(conf = this.conf): string { return conf.menu.find(g => g.items.length)?.items[0] ?? Object.keys(conf.dashboards)[0] ?? ''; }
   hasBoard() { return !!this.state.dash && Object.hasOwn(this.conf.dashboards, this.state.dash); }
+  /** 现在看的是草稿还是已发布的内容 */
+  get drafting() { return this.draft || this.state.layout.edit; }
+  /** 看板当前显示的内容：编辑时是草稿，平时是已发布的；从没发布过的只有草稿 */
   board(id = this.state.dash): Dashboard {
     if (!id) fail('还没有看板，请先用 create_dashboard 新建');
-    return Object.hasOwn(this.conf.dashboards, id) ? this.conf.dashboards[id] : fail(`没有看板 ${id}。可用：${list(Object.keys(this.conf.dashboards))}`);
+    if (!Object.hasOwn(this.conf.dashboards, id)) fail(`没有看板 ${id}。可用：${list(Object.keys(this.conf.dashboards))}`);
+    return (!this.drafting && this.canEdit && this.conf.published[id]) || this.conf.dashboards[id];
+  }
+  publishState(id = this.state.dash): PublishState {
+    const p = this.conf.published[id], d = this.conf.dashboards[id];
+    return !p ? 'new' : JSON.stringify(p) === JSON.stringify(d) ? 'published' : 'changed';
   }
   dataset(id = this.board().dataset): Dataset { return datasetOf(this.conf, id); }
+  /** 组件用的数据集 */
+  dsOf(w?: Pick<WidgetDef, 'dataset'> | null): Dataset { return this.dataset(w?.dataset ?? this.board().dataset); }
   widget(id: string): WidgetDef {
     return this.board().widgets.find(w => w.id === id) ?? fail(`当前看板没有组件 ${id}。可用：${list(this.board().widgets.map(w => w.id))}`);
   }
@@ -167,109 +196,215 @@ export class Engine {
   /** 数据集维度 + 自带的时间维度 */
   dims(ds = this.dataset()): Record<string, { label: string }> { return dimsOf(ds); }
   label(k: string, ds = this.dataset()) { return this.dims(ds)[k]?.label ?? ds.measures[k]?.label ?? k; }
-  /** 查询控件：看板没配置时用全局默认，并去掉数据集没有的字段 */
-  controls(dash = this.state.dash) {
-    const b = this.board(dash), ds = this.dataset(b.dataset);
-    return b.controls ?? this.settings.controls.filter(c => c === 'date' || ds.dims[c]);
+  /** 看板的全部查询控件（含各页签自己的） */
+  allControls(dash = this.state.dash): PlacedControl[] { const b = this.board(dash); return boardControls(b, this.settings.controls, this.dataset(b.dataset)); }
+  /** 查询控件：tab 为 null 时是整个看板的，否则是这个页签自己的 */
+  controls(tab: string | null = null, dash = this.state.dash): PlacedControl[] { return this.allControls(dash).filter(c => c.tab === tab); }
+  control(id: string): PlacedControl { const all = this.allControls(); return all.find(c => c.id === id) ?? fail(`没有查询控件 ${id}。可用：${list(all.map(c => c.id))}`); }
+  controlLabel(c: PlacedControl) { return controlLabel(c, this.dataset()); }
+  /** 看板的主日期控件：范围存在 state.range 里，其他日期控件存在 state.ranges 里 */
+  mainDate(dash = this.state.dash): PlacedControl | undefined { return this.controls(null, dash).find(c => c.kind === 'date'); }
+  /** 某个日期控件当前的区间 */
+  rangeOf(c: PlacedControl): Range { return this.mainDate()?.id === c.id ? this.state.range : this.state.ranges[c.id] ?? this.defaultRange(c); }
+  private defaultRange(c?: PlacedControl, dsId = this.board().dataset): Range { return this.presetRange(c?.default?.preset ?? (this.dataset(dsId).realtime ? 'last1' : this.settings.defaultRange), dsId); }
+  /** 级联和取值：控件现在能选哪些值 */
+  async controlValues(c: PlacedControl): Promise<string[]> {
+    const p = c.parent && this.allControls().find(x => x.id === c.parent), f = p ? this.state.filters.find(x => x.control === p.id || (!x.control && x.field === p.field)) : undefined;
+    return this.values(c.field!, this.board().dataset, f && isActive(f) ? [f] : undefined);
   }
-  dataRange(id = this.board().dataset) { return this.dates[id] ?? fail(`数据集 ${id} 还没有加载`); }
-  presetRange(p: PresetKey, ds = this.board().dataset) { return presetRange(p, this.dataRange(ds).to); }
+  /** 当前页签；看板没有页签时为 null */
+  tab(): string | null { const ts = this.board().tabs; return ts?.length ? (ts.some(t => t.id === this.state.tab) ? this.state.tab : ts[0].id) : null; }
+  /** 现在页面上看得到的组件：公共区 + 当前页签 */
+  visible(): WidgetDef[] { const d = this.board(), t = this.tab(); return t == null ? d.widgets : [...areaWidgets(d, null), ...areaWidgets(d, t)]; }
+  /** 一个区域里组件的位置 */
+  rects(tab: string | null = this.tab()): Rects { const d = this.board(); return layoutRects(areaWidgets(d, tab), this.types, d.canvas); }
+
+  dataRange(id = this.board().dataset): DateInfo { return this.dates[id] ?? fail(`数据集 ${id} 还没有加载`); }
+  presetRange(p: PresetKey, ds = this.board().dataset) { const r = this.dataRange(ds); return presetRange(p, r.to, r.from); }
   seriesDims(ds = this.dataset()) { return seriesDims(ds); }
+  grains(ds = this.dataset()) { return grainsOf(ds); }
+  /** 点了刷新（或到了自动刷新时间）：之前的缓存作废，重新读数据日期 */
+  async renew(auto = false) {
+    this.fresh = { at: Date.now(), floor: auto && this.hasBoard() ? (this.board().refresh ?? 0) * 900 : 0 };
+    await this.reloadDates();
+    this.state.nonce++;
+  }
+  private maxAge() { return this.fresh && { maxAge: Math.max(this.fresh.floor, Date.now() - this.fresh.at) }; }
   /** 载入数据集的日期范围（打开看板前需要） */
   prepare(dsId: string): Promise<void> {
     this.dataset(dsId);
-    if (this.dates[dsId]) return Promise.resolve();
+    if (this.dates[dsId] && !this.dates[dsId].error) return Promise.resolve();
     let p = this.dateReq.get(dsId);
     if (!p) {
-      p = this.source.dateRange(dsId).then(
+      p = this.source.dateRange(dsId, this.via).then(
         r => { this.dates[dsId] = r; },
-        e => { this.dateReq.delete(dsId); throw new BIError(`数据集 ${this.dataset(dsId).title} 取不到日期范围：${(e as Error).message}`); }
-      );
+        e => { throw new BIError(`数据集 ${this.dataset(dsId).title} 取不到日期范围：${(e as Error).message}`, (e as BIError).status); }
+      ).finally(() => this.dateReq.delete(dsId));
       this.dateReq.set(dsId, p);
     }
     return p;
   }
+  /** 准备看板用到的全部数据集。某个数据集取不到日期（没权限、表不存在）时不挡住整个看板，出错的组件自己显示原因 */
+  async ready(d: Dashboard = this.board()) {
+    await Promise.all([...new Set([d.dataset, ...d.widgets.map(w => w.dataset ?? d.dataset)])].map(id => this.prepare(id).catch(e => {
+      const t = addDays(iso(new Date()), -1);
+      this.dates[id] = { from: addYears(t, -1), to: t, ready: 'unknown', error: (e as Error).message };
+    })));
+  }
+  /** 数据集改过后，丢掉它的日期范围和取值缓存 */
+  forget(dsId: string) {
+    delete this.dates[dsId];
+    for (const k of this.valueReq.keys()) if (k.startsWith(dsId + '\u0001')) { this.valueReq.delete(k); this.valueMap.delete(k); }
+  }
+  /** 重新读取数据日期（刷新时）：跑出新的一天后，“本年”“最近 7 天”等快捷区间跟着往后走 */
+  async reloadDates() {
+    if (!this.hasBoard()) return;
+    const b = this.board(), old = this.dates;
+    this.dates = {};
+    this.valueReq.clear(); this.valueMap.clear();
+    await this.ready(b).catch(() => { this.dates = old; });
+    const s = this.state;
+    if (s.range.preset) s.range = this.presetRange(s.range.preset);
+    for (const [k, r] of Object.entries(s.ranges)) if (r.preset) s.ranges[k] = this.presetRange(r.preset);
+  }
 
-  /** 维度取值：优先用数据集里声明的固定取值，否则向取数层查询并缓存 */
-  values(field: string, dsId = this.board().dataset): Promise<string[]> {
+  /** 维度取值：优先用数据集里声明的固定取值，否则向取数层查询并缓存。within：只要这些条件下有的取值 */
+  values(field: string, dsId = this.board().dataset, within?: Filter[]): Promise<string[]> {
     const ds = this.dataset(dsId), d = ds.dims[field];
     if (!d) return isTime(field) ? Promise.resolve([]) : Promise.reject(new BIError(`数据集 ${ds.title} 没有维度 ${field}。可用：${list(Object.keys(ds.dims))}`));
-    if (d.values) return Promise.resolve(d.values.slice());
-    const key = `${dsId}\u0001${field}`;
+    if (d.values && !within) return Promise.resolve(d.values.slice());
+    const board = this.via, key = `${dsId}\u0001${field}${within ? '\u0001' + JSON.stringify(within) : ''}`;
     let p = this.valueReq.get(key);
     if (!p) {
-      p = this.source.values(dsId, field).then(v => { this.valueMap.set(key, v); return v; }, e => { this.valueReq.delete(key); throw e; });
+      p = this.source.values(dsId, field, within, board).then(v => { if (d.values) v = d.values.filter(x => v.includes(x)); this.valueMap.set(key, v); return v; }, e => { this.valueReq.delete(key); throw e; });
       this.valueReq.set(key, p);
     }
     return p.then(v => v.slice());
+  }
+  /** 树形筛选的节点：各级取值的组合 */
+  tree(levels: string[], dsId = this.board().dataset): Promise<string[][]> {
+    return this.source.tree ? this.source.tree(dsId, levels, this.via) : this.source.query({ dataset: dsId, dims: levels, measures: [Object.keys(this.dataset(dsId).measures).find(k => !derived(this.dataset(dsId).measures[k]))!], range: this.presetRange('last365', dsId), filters: [], limit: 5000 }).then(r => r.rows.map(x => levels.map(l => String(x[l]))));
   }
   /** 已知的取值（不发请求），颜色映射等同步场景使用 */
   knownValues(field: string, dsId = this.board().dataset): string[] | undefined {
     return this.conf.datasets[dsId]?.dims[field]?.values ?? this.valueMap.get(`${dsId}\u0001${field}`);
   }
 
-  /** 组件实际使用的筛选：全局条件 + 组件自己的筛选 + 其他组件的联动 + 自身下钻 */
-  filtersFor(w: WidgetDef): Filter[] {
-    const s = this.state;
-    return [...s.filters, ...(w.filters ?? []), ...(s.link && s.link.widget !== w.id ? s.link.filters : []), ...this.vs(w.id).drill];
+  /** 组件实际生效的条件：看板和页签的控件（按作用范围、字段对应关系）+ 组件自己的 + 其他组件的联动 + 自身下钻 */
+  conditions(w: WidgetDef): Conditions {
+    const s = this.state, d = this.board(), ds = this.dsOf(w), all = this.allControls(), skipped: string[] = [], filters: Filter[] = [], having: Filter[] = [];
+    const add = (f: Filter) => { if (!isActive(f)) return; const { control: _c, ...x } = f; Object.hasOwn(ds.measures, x.field) && !Object.hasOwn(ds.dims, x.field) ? having.push(x) : filters.push(x); };
+    for (const f of s.filters) {
+      if (!isActive(f)) continue;
+      const c = f.control ? all.find(x => x.id === f.control) : undefined;
+      if (c && !inScope(c, w)) continue;
+      const x = mapFilter(d, this.conf.datasets, f, d.dataset, ds.id, c, all);
+      x ? add(x) : skipped.push(c ? this.controlLabel(c) : this.label(f.field));
+    }
+    (w.filters ?? []).forEach(add);
+    if (s.link && s.link.widget !== w.id) {
+      const from = this.dsOf(d.widgets.find(x => x.id === s.link!.widget)).id;
+      for (const f of s.link.filters) { const k = mapField(d, this.conf.datasets, f.field, from, ds.id, undefined, all); k ? add({ ...f, field: k }) : skipped.push(this.label(f.field, this.dataset(from))); }
+    }
+    this.vs(w.id).drill.forEach(add);
+    // 指标的数值范围按组件的分组筛；没有类别维度的组件（指标卡、趋势图）没法按它筛
+    const lv = w.drill ? w.drill[this.vs(w.id).drill.length] : undefined, by = (lv ? [lv] : w.dims ?? []).filter(k => !isTime(k));
+    if (having.length && !by.length && w.type !== 'detail') having.splice(0).forEach(f => skipped.push(this.label(f.field, ds)));
+    return { range: this.rangeFor(w), filters, having: having.length ? { by: by.length ? by : Object.keys(ds.dims).slice(0, 1), filters: having } : null, skipped: [...new Set(skipped)] };
   }
-  grainOf(id: string): Grain {
-    const n = spanDays(this.state.range);
-    return this.vs(id).grain ?? (n <= 45 ? 'day' : n <= 180 ? 'week' : 'month');
+  filtersFor(w: WidgetDef): Filter[] { return this.conditions(w).filters; }
+  /** 组件实际的时间范围：组件自己的 → 管着它的日期控件 → 看板的日期；点了某一段时间联动时取交集；截到最近一个跑完的数据日 */
+  rangeFor(w: WidgetDef): Range {
+    const ds = this.dsOf(w), info = this.dates[ds.id], own = w.range;
+    let r: Range;
+    if (own) r = 'preset' in own ? this.presetRange(own.preset, ds.id) : { ...own };
+    else {
+      const cs = this.allControls().filter(c => c.kind === 'date' && inScope(c, w) && c.map?.[ds.id] !== null), c = cs.find(x => x.tab != null) ?? cs[0], main = this.mainDate();
+      r = c ? this.rangeOf(c) : main ? this.defaultRange(undefined, ds.id) : this.state.range;
+    }
+    const l = this.state.link;
+    if (l?.range && l.widget !== w.id && !own) { const from = l.range.from > r.from ? l.range.from : r.from, to = l.range.to < r.to ? l.range.to : r.to; if (from <= to) r = { from, to }; }
+    if (info && r.to > info.to && r.from <= info.to) r = { ...r, to: info.to };
+    return r;
   }
-  shifted(kind: 'pop' | 'yoy'): Range | null {
-    const r = this.state.range, n = spanDays(r);
-    const s = kind === 'yoy' ? { from: addYears(r.from, -1), to: addYears(r.to, -1) } : { from: addDays(r.from, -n), to: addDays(r.from, -1) };
-    return s.from < this.dataRange().from ? null : s;
+  grainOf(w: WidgetDef): Grain {
+    const r = this.rangeFor(w), n = spanDays(r), ok = grainsOf(this.dsOf(w)), g = this.vs(w.id).grain ?? w.grain ?? (n <= 1 && ok.includes('hour') ? 'hour' : n <= 45 ? 'day' : n <= 180 ? 'week' : n <= 1500 ? 'month' : 'year');
+    return ok.includes(g) ? g : ok[0];
   }
-  /** 比率指标需要的分子分母一起查，汇总时才能重新计算 */
-  expand(measures: string[], ds = this.dataset()) {
-    const out = new Set<string>();
-    for (const m of measures) { ds.measures[m]?.ratio?.forEach(x => out.add(x)); out.add(m); }
-    return [...out];
+  /** 环比（紧挨着的上一段，天数相同）或同比（去年同期）的区间；数据里没有时返回 null */
+  shifted(kind: 'pop' | 'yoy', r = this.state.range, dsId = this.board().dataset): Range | null {
+    const n = spanDays(r);
+    // 从月初、季初、年初开始的区间，和上一个月、季、年同样的天数比，不和“前 N 天”比
+    const m = r.preset === 'month' || r.preset === 'quarter' || r.preset === 'year' ? presetRange(({ month: 'lastMonth', quarter: 'lastQuarter', year: 'lastYear' } as const)[r.preset], r.to) : null;
+    const s = kind === 'yoy' ? { from: addYears(r.from, -1), to: addYears(r.to, -1) } : m ? { from: m.from, to: [addDays(m.from, n - 1), m.to].sort()[0] } : { from: addDays(r.from, -n), to: addDays(r.from, -1) };
+    return s.from < this.dataRange(dsId).from ? null : s;
   }
-  sumRows(rows: Row[], ds = this.dataset()): Row {
-    const o: Row = {};
-    for (const [k, m] of Object.entries(ds.measures)) if (!m.ratio && rows.some(r => k in r)) o[k] = rows.reduce((s, r) => s + (r[k] ?? 0), 0);
-    for (const [k, m] of Object.entries(ds.measures)) if (m.ratio && m.ratio.every(x => x in o)) o[k] = o[m.ratio[1]] ? o[m.ratio[0]] / o[m.ratio[1]] : null;
-    return o;
-  }
+  /** 比率和公式指标要用的基础指标一起查，汇总时才能重新计算 */
+  expand(measures: string[], ds = this.dataset()) { return expandMeasures(ds, measures); }
+  sumRows(rows: Row[], ds = this.dataset()): Row { return sumRows(ds, rows); }
 
   /** 取组件数据。def 可以是还没保存的草稿（编辑器预览用） */
   async widgetData(def: WidgetDef) {
-    const w = this.eff(def), t = this.types[w.type] ?? fail(`未注册的组件类型 ${w.type}`), ds = this.dataset(), range = this.state.range, filters = this.filtersFor(w);
+    const w = this.eff(def), t = this.types[w.type] ?? fail(`未注册的组件类型 ${w.type}`), ds = this.dsOf(w), { range, filters, having } = this.conditions(w), names = w.style?.names ?? {};
+    if (!t.still && this.dates[ds.id]?.error) fail(this.dates[ds.id].error!);
+    const label = (k: string) => names[k] ?? this.label(k, ds);
     const ctx: DataCtx = {
-      engine: this, w, st: this.vs(w.id), ds, range, filters, m: w.measures ?? [],
-      q: s => this.source.query({ dataset: ds.id, filters, dims: [], ...s, range: s.range ?? range, measures: this.expand(s.measures ?? [...(w.measures ?? []), ...(w.tips ?? [])], ds) }),
-      shifted: k => this.shifted(k),
-      grain: () => this.grainOf(w.id),
-      dcol: k => ({ key: k, label: this.label(k, ds) }),
-      mcol: k => ({ key: k, label: ds.measures[k].label, m: k, ref: k }),
-      tcols: () => (w.tips ?? []).map(k => ({ key: k, label: ds.measures[k].label, m: k, ref: k, tip: true })),
-      sum: rows => this.sumRows(rows, ds),
+      engine: this, w, st: this.vs(w.id), ds, range, filters, having, m: w.measures ?? [], last: this.dates[ds.id]?.to ?? range.to, until: ds.realtime && range.from === range.to && this.dates[ds.id]?.time?.slice(0, 10) === range.to ? this.dates[ds.id].time!.slice(11) : undefined,
+      q: async s => {
+        const ask = s.measures ?? [...(w.measures ?? []), ...(w.tips ?? [])], h = s.having === undefined ? having : s.having;
+        // 公式指标由查回来的基础指标算，不在 SQL 里重复算；只有按它排序取前 N 时才放进 SQL
+        const all = expandMeasures(ds, ask), sent = all.filter(k => !derived(ds.measures[k]) || s.sort?.key === k);
+        const r = await this.source.query({ dataset: ds.id, dims: s.dims ?? [], measures: sent, range: s.range ?? range, filters: s.filters ?? filters, ...(h && { having: h }), ...(s.until && { until: s.until }), ...(w.time && { time: w.time }), sort: s.sort, limit: s.limit, board: this.state.dash, widget: w.id, ...this.maxAge() });
+        if (sent.length < all.length) r.rows.forEach(x => fillDerived(ds, x));
+        return r;
+      },
+      shifted: k => this.shifted(k, range, ds.id),
+      grain: () => this.grainOf(w),
+      dcol: k => ({ key: k, label: label(k) }),
+      mcol: k => ({ key: k, label: label(k), m: k, ref: k }),
+      tcols: () => (w.tips ?? []).map(k => ({ key: k, label: label(k), m: k, ref: k, tip: true })),
+      sum: rows => sumRows(ds, rows),
       out: (cols, rows, results, extra) => ({ cols, rows, sql: results.filter(Boolean).map(r => r!.sql ?? '').filter(Boolean).join('\n\n'), ...extra })
     };
     return t.data(ctx);
   }
+  /**
+   * 明细行：点数字看明细、AI 查明细共用。给了 widget 时在它当前的条件上再加 filters、range（点中的那一格）。
+   * 字段默认用数据集的 detail 设置，没有设置时取日期、前几个维度和普通指标。
+   */
+  async detailRows(o: { widget?: string; dataset?: string; filters?: Filter[]; range?: Range; fields?: string[]; sort?: SortSpec; offset?: number; limit?: number }): Promise<WidgetData> {
+    const w = o.widget ? this.eff(this.widget(o.widget)) : null, ds = w ? this.dsOf(w) : this.dataset(o.dataset), c = w ? this.conditions(w) : null, plain = Object.keys(ds.measures).filter(k => !derived(ds.measures[k]));
+    const fields = o.fields ?? ds.detail ?? [ds.timeField ? 'minute' : 'day', ...Object.keys(ds.dims).slice(0, 8), ...[...new Set([...(w ? expandMeasures(ds, w.measures ?? []) : []), ...plain])].filter(k => plain.includes(k)).slice(0, 6)];
+    const dims = fields.filter(k => Object.hasOwn(dimsOf(ds), k)), measures = fields.filter(k => plain.includes(k)), bad = fields.filter(k => !dims.includes(k) && !measures.includes(k));
+    if (bad.length) fail(`明细里不能用 ${bad.join('、')}。可用：${list([...Object.keys(dimsOf(ds)), ...plain])}`);
+    if (o.sort && !fields.includes(o.sort.key)) fail(`只能按显示的字段排序：${fields.join('、')}`);
+    // 点中的时间段和组件的时间范围取交集
+    const base = c?.range ?? (this.hasBoard() && ds.id === this.board().dataset ? this.state.range : this.presetRange(this.settings.defaultRange, ds.id)), r = o.range;
+    const range = r ? { from: !c || r.from > base.from ? r.from : base.from, to: !c || r.to < base.to ? r.to : base.to } : base;
+    if (range.from > range.to) fail('点中的时间不在当前时间范围里');
+    const res = await this.source.detail({ dataset: ds.id, dims, measures, range, filters: [...(c?.filters ?? []), ...(o.filters ?? [])], ...(c?.having && { having: c.having }), sort: o.sort, offset: o.offset ?? 0, limit: o.limit ?? 20, board: this.state.dash || undefined, widget: o.widget });
+    const key = ds.rowKey && !dims.includes(ds.rowKey.field) ? [{ key: ds.rowKey.field, label: ds.rowKey.label }] : [];
+    return { cols: [...key, ...dims.map(k => ({ key: k, label: this.label(k, ds) })), ...measures.map(k => ({ key: k, label: this.label(k, ds), m: k, ref: k }))], rows: res.rows, sql: res.sql ?? '', total: res.total, paged: true };
+  }
   /** 决定组件是否需要重新取数：相关条件不变就复用结果 */
   requestKey(def: WidgetDef) {
-    // 样式只影响显示，改样式不重新取数
-    const { style: _s, ...w } = this.eff(def), { hidden: _h, ...v } = this.vs(w.id);
-    return JSON.stringify([w, this.state.range, this.filtersFor(def), v, this.state.nonce, this.state.dash, this.dataset().id]);
+    // 样式、位置只影响显示，改它们不重新取数；改显示名要重新生成列名
+    const { style: st, x: _x, y: _y, w: _w, h: _h, title: _t, tab: _tab, ...w } = this.eff(def), { hidden: _hd, open: _o, ...v } = this.vs(def.id);
+    return JSON.stringify([w, st?.names, this.conditions(this.eff(def)), v, this.state.nonce, this.dataset(this.dsOf(w).id)]);
   }
 
   // ———————————————————— 格式化 ————————————————————
 
-  fmt(v: number | null | undefined, m: string, d?: number) { return this.dataset().measures[m]?.format === 'percent' ? pct(v) : num(v, d); }
+  fmt(v: number | null | undefined, m: string, d?: number, ds = this.dataset()) { return ds.measures[m]?.format === 'percent' ? pct(v) : num(v, d); }
   /** 精确值，用于明细表 */
-  exact(v: number | null | undefined, m: string) {
+  exact(v: number | null | undefined, m: string, ds = this.dataset()) {
     if (v == null) return '--';
-    const def = this.dataset().measures[m], d = def?.decimals ?? 2;
+    const def = ds.measures[m], d = def?.decimals ?? 2;
     return def?.format === 'percent' ? pct(v, 2) : v.toLocaleString('zh-CN', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
   /** 组件的数值格式化：套用 style.formats，没有覆盖时与 fmt / exact 一致 */
   formatter(w?: WidgetDef): Fmt {
-    const ds = this.dataset(), fs = w?.style?.formats ?? {};
+    const ds = this.dsOf(w), fs = w?.style?.formats ?? {};
     return (v, m, mode) => {
       const def = ds.measures[m], f: NumFormat | undefined = fs[m];
       if (v == null || !isFinite(v)) return '--';
@@ -280,7 +415,7 @@ export class Engine {
         const d = f?.decimals != null ? Math.min(f.decimals, 1) : mode === 'axis' ? 2 : 1;
         return mode === 'axis' ? `${+(v * 100).toFixed(d)}%` : `${(v * 100).toFixed(d)}%`;
       }
-      if (!f) return mode === 'exact' ? this.exact(v, m) : mode === 'short' ? short(v) : num(v, 2);
+      if (!f) return mode === 'exact' ? this.exact(v, m, ds) : mode === 'short' ? short(v) : num(v, 2);
       const d = brief ? Math.min(f.decimals ?? 1, 1) : f.decimals ?? 2;
       const fix = (x: number) => x.toLocaleString('zh-CN', { minimumFractionDigits: brief ? 0 : d, maximumFractionDigits: d });
       const a = Math.abs(v), sc = f.scale ?? 'auto';
@@ -295,9 +430,10 @@ export class Engine {
     return w.style?.rules?.find(r => r.m === ref && (r.op === '>' ? v > r.value : r.op === '>=' ? v >= r.value : r.op === '<' ? v < r.value : v <= r.value)) ?? null;
   }
   /** 单元格文字：数据视图、导出、表格共用。同比 / 环比对百分比指标显示百分点 */
-  cell(c: Col, v: unknown, r: Row, f: Fmt = this.formatter()): string {
+  cell(c: Col, v: unknown, r: Row, f: Fmt = this.formatter(), ds = this.dataset()): string {
     if (c.rank) return v == null ? '--' : String(v);
-    if (c.diff) return v == null || !isFinite(v as number) ? '--' : c.m && this.dataset().measures[c.m]?.format === 'percent' ? `${((v as number) * 100).toFixed(1)}pp` : pct(v as number);
+    const dm = c.m ?? (c.self ? r.m : undefined);
+    if (c.diff) return v == null || !isFinite(v as number) ? '--' : dm && ds.measures[dm]?.format === 'percent' ? `${((v as number) * 100).toFixed(1)}pp` : pct(v as number);
     if (c.pct) return pct(v as number);
     if (c.self) return f(v as number, r.m);
     if (c.m) return f(v as number, c.m);
@@ -330,40 +466,106 @@ export class Engine {
     if (r.to! < lo || r.from! > hi) fail(`数据范围是 ${lo} 至 ${hi}`);
     return { from: r.from! < lo ? lo : r.from!, to: r.to! > hi ? hi : r.to! };
   }
+  /** 校验条件并规整。取值要存在；文字包含、数值范围、树形按各自的规则 */
   async checkFilters(fs: Filter[], dsId = this.board().dataset): Promise<Filter[]> {
     const ds = this.dataset(dsId), out: Filter[] = [];
     for (const f of fs) {
-      if (!Object.hasOwn(ds.dims, f.field)) fail(`没有维度 ${f.field}。可用：${list(Object.keys(ds.dims))}`);
-      if (!f.values.length) continue;
-      const all = await this.values(f.field, dsId), bad = f.values.filter(v => !all.includes(v));
-      if (bad.length) fail(`${ds.dims[f.field].label}没有取值 ${bad.join('、')}。可用：${list(all)}`);
-      out.push({ field: f.field, values: [...new Set(f.values.map(String))] });
+      const op = f.op ?? 'in', ctl = f.control ? { control: f.control } : {};
+      if (!isActive({ ...f, values: f.values ?? [] })) { if (op !== 'tree' && !Object.hasOwn(ds.dims, f.field) && !Object.hasOwn(ds.measures, f.field)) fail(`没有维度 ${f.field}。可用：${list(Object.keys(ds.dims))}`); continue; }
+      if (op === 'in' || op === 'not') {
+        if (!Object.hasOwn(ds.dims, f.field)) fail(Object.hasOwn(ds.measures, f.field) ? `${ds.measures[f.field].label}是指标，只能按数值范围筛选（op: "range"，min、max）` : `没有维度 ${f.field}。可用：${list(Object.keys(ds.dims))}`);
+        const all = await this.values(f.field, dsId), bad = f.values.filter(v => !all.includes(v));
+        // 取值太多时下拉只列出一部分，不能据此说取值不存在
+        if (bad.length && all.length < 2000) fail(`${ds.dims[f.field].label}没有取值 ${bad.join('、')}。可用：${list(all)}`);
+        out.push({ field: f.field, values: [...new Set(f.values.map(String))], ...(op === 'not' && { op }), ...ctl });
+      } else {
+        const x: Filter = { ...clone(f), values: f.values ?? [] };
+        checkFilterDef(x, ds, '查询条件', true);
+        out.push(op === 'tree' ? { ...x, field: x.levels![0] } : x);
+      }
     }
     return out;
   }
 
   // ———————————————————— 状态变更（只给命令用） ————————————————————
 
-  /** 打开看板，清掉联动、组件查看状态和弹窗。换数据集时，去掉新数据集没有的筛选字段。调用前要 await prepare */
-  open(id: string) {
-    const prev = this.state.dash && this.conf.dashboards[this.state.dash]?.dataset, next = this.board(id).dataset;
-    this.state.dash = id;
-    Object.assign(this.state, { link: null, widgets: {}, dialog: null });
-    if (prev !== next || !this.state.range.from) {
-      const ds = this.dataset(next);
-      this.state.filters = this.state.filters.filter(f => ds.dims[f.field]);
-      const r = this.state.range;
-      try { this.state.range = r.preset || !r.from ? this.presetRange(r.preset ?? this.settings.defaultRange, next) : this.checkRange(r, next); }
-      catch { this.state.range = this.presetRange(this.settings.defaultRange, next); }
+  /** 打开看板，清掉联动、组件查看状态和弹窗，套用看板的默认条件。同一个数据集之间切换时保留时间和筛选。调用前要 await prepare */
+  open(id: string, tab?: string) {
+    const s = this.state, prev = s.dash && this.conf.dashboards[s.dash]?.dataset, same = id === s.dash;
+    s.dash = id;
+    const d = this.board(id), ds = this.dataset(d.dataset), all = this.allControls(), main = this.mainDate();
+    Object.assign(s, { tab: tab ?? (same ? s.tab : '') , ranges: {}, link: null, widgets: {}, dialog: null, selected: [] });
+    if (tab && !d.tabs?.some(t => t.id === tab)) fail(`看板「${d.title}」没有页签 ${tab}。可用：${(d.tabs ?? []).map(t => `${t.id}（${t.title}）`).join('、') || '（没有页签）'}`);
+    s.tab = this.tab() ?? '';
+    if (prev !== d.dataset || !s.range.from || main?.default?.preset) {
+      s.filters = s.filters.filter(f => f.op !== 'tree' && Object.hasOwn(ds.dims, f.field));
+      const r = s.range;
+      try { s.range = main?.default?.preset || !r.from || ds.realtime ? this.defaultRange(main) : r.preset ? this.presetRange(r.preset) : this.checkRange(r); }
+      catch { s.range = this.defaultRange(main); }
+    }
+    // 上一个看板的控件条件：这个看板有同字段的控件就接上，没有就变成临时条件；再补上这个看板的默认条件
+    s.filters = s.filters.map(({ control: _c, ...f }) => { const c = all.find(x => x.tab == null && x.field === f.field && x.kind !== 'date'); return c ? { ...f, control: c.id } : f; });
+    this.applyDefaults();
+  }
+  /** 设置日期条件：control 不填时为看板的主日期；看板没有主日期时为当前页签的日期控件 */
+  setRange(r: Range, control?: string) {
+    const main = this.mainDate(), c = control ? this.control(control) : main ?? this.controls(this.tab()).find(x => x.kind === 'date');
+    if (c && c.id !== main?.id) this.state.ranges[c.id] = r; else this.state.range = r;
+  }
+  /**
+   * 设置筛选条件。asked 是提到的条件（空的表示清除），ok 是校验过、有内容的条件。
+   * 没写 control 的自动对应到同字段的查询控件，界面上的控件和 AI 设的条件是同一个；没有对应控件的作为临时条件。
+   */
+  setFilters(asked: Filter[], ok: Filter[], replace = false) {
+    const s = this.state, key = (f: Filter) => f.control ?? `\u0001${f.field}`, on = [...this.controls(this.tab()), ...this.controls(null)].filter(c => c.kind !== 'date');
+    const bind = (f: Filter): Filter => {
+      const op = f.op ?? 'in', c = f.control ? on.find(x => x.id === f.control) : on.find(x => (x.field === f.field && (x.kind === 'select' ? op === 'in' : x.kind === 'number' ? op === 'range' : x.kind === 'text' && op === 'contains')) || (x.kind === 'tree' && x.levels![0] === f.field && (op === 'tree' || op === 'in')));
+      if (!c) return f;
+      return c.kind === 'tree' && op === 'in' ? { field: f.field, values: [], op: 'tree', levels: c.levels, paths: (f.values ?? []).map(v => [v]), control: c.id } : { ...f, control: c.id };
+    };
+    // 只说清除某个字段时，不管原来是哪种方式都清掉
+    const gone = new Set(asked.flatMap(f => (isActive({ ...f, values: f.values ?? [] }) ? [key(bind(f))] : [f.control ?? '', `\u0001${f.field}`, ...on.filter(c => c.field === f.field || c.levels?.[0] === f.field).map(c => c.id)])));
+    s.filters = [...(replace ? [] : s.filters.filter(f => !gone.has(key(f)))), ...ok.map(bind)];
+  }
+  /** 级联：上级条件变了以后，去掉下级控件里已经选不到的取值 */
+  async trimChildren() {
+    for (const c of this.allControls()) {
+      const f = c.parent && c.kind === 'select' ? this.state.filters.find(x => x.control === c.id) : undefined;
+      if (!f || (f.op ?? 'in') !== 'in') continue;
+      const ok = await this.controlValues(c).catch(() => null), left = ok ? f.values.filter(v => ok.includes(v)) : f.values;
+      if (left.length < f.values.length) this.state.filters = left.length ? this.state.filters.map(x => (x === f ? { ...f, values: left } : x)) : this.state.filters.filter(x => x !== f);
     }
   }
-  async openBoard(id: string) { await this.prepare(this.board(id).dataset); this.open(id); }
+  /** 回到看板的默认条件 */
+  resetQuery() {
+    Object.assign(this.state, { range: this.defaultRange(this.mainDate()), ranges: {}, filters: [], link: null, widgets: {} });
+    this.applyDefaults();
+  }
+  /** 记录打开、导出，服务端写进审计 */
+  track(e: TrackEvent) { this.store.track?.(e); }
+  /** 控件设置了默认取值、现在又没有条件时，套用默认取值 */
+  applyDefaults() {
+    for (const c of this.allControls()) {
+      const v = c.default;
+      if (!v || c.kind === 'date' || this.state.filters.some(f => f.control === c.id)) continue;
+      const f: Filter | null = c.kind === 'number' ? (v.min != null || v.max != null ? { field: c.field!, values: [], op: 'range', min: v.min, max: v.max } : null)
+        : !v.values?.length ? null : c.kind === 'tree' ? { field: c.levels![0], values: [], op: 'tree', levels: c.levels, paths: v.values.map(x => x.split('/')) } : { field: c.field!, values: v.values, ...(c.kind === 'text' && { op: 'contains' as const }) };
+      if (f) this.state.filters.push({ ...f, control: c.id });
+    }
+  }
+  async openBoard(id: string, tab?: string) { await this.enter(id); this.open(id, tab); this.track({ type: 'open', board: id }); }
+  /** 打开前的准备：取到用到的数据集的日期范围。换了查数账号时，之前缓存的日期和取值不能再用 */
+  async enter(id: string) {
+    const d = this.board(id), via = !this.drafting && d.access === 'menu' ? id : undefined;
+    if (via !== this.via) { this.via = via; this.dates = {}; this.dateReq.clear(); this.valueReq.clear(); this.valueMap.clear(); }
+    await this.ready(d);
+  }
   /** 当前看板被删掉（撤销、别人删除）时换到第一个看板 */
   async ensureOpen() {
     if (this.hasBoard()) return;
     const id = this.firstDashboard();
     if (id) await this.openBoard(id);
-    else Object.assign(this.state, { dash: '', link: null, widgets: {}, dialog: null, back: null });
+    else Object.assign(this.state, { dash: '', tab: '', link: null, widgets: {}, dialog: null, back: null, selected: [] });
   }
 
   /** 修改配置的唯一入口：改副本 → 校验通过后生效、记撤销、后台保存 */
@@ -371,13 +573,27 @@ export class Engine {
     if (!this.canEdit) throw new BIError('当前用户没有修改看板的权限', 403);
     const next = clone(this.conf), out = fn(next), keys = changedKeys(this.conf, next);
     if (!keys.length) return out;
+    checkConfig(next, this.types);
     const meta = this.current ?? { by: 'user', command: 'edit', text: '修改配置' };
     this.pushUndo(this.undoStack, { text: meta.text, docs: Object.fromEntries(keys.map(k => [k, { before: docOf(this.conf, k), after: docOf(next, k) }])) });
     this.redoStack.length = 0;
     this.conf = next;
     this.edits++;
+    // 改了看板内容就进入编辑模式：改的是草稿，看的也要是草稿
+    if (!this.draft && keys.some(k => k.startsWith('dashboard:') && docOf(next, k))) this.state.layout.edit = true;
+    this.settle();
     this.queueSave(meta);
     return out;
+  }
+  /** 配置变化后，去掉已经不存在的选中组件、弹窗、页签 */
+  private settle() {
+    const s = this.state;
+    if (!this.hasBoard()) return;
+    const ids = new Set(this.board().widgets.map(w => w.id));
+    s.selected = s.selected.filter(id => ids.has(id));
+    if (s.dialog && !ids.has(s.dialog.widget)) s.dialog = null;
+    if (s.link && !ids.has(s.link.widget)) s.link = null;
+    s.tab = this.tab() ?? '';
   }
   /** 撤销 / 重做：把涉及的文档换回另一边的内容，整体校验后生效 */
   travel(back: boolean): Patch | null {
@@ -390,12 +606,13 @@ export class Engine {
     from.pop();
     this.pushUndo(to, p);
     this.conf = next;
+    this.settle();
     this.queueSave({ ...(this.current ?? { by: 'user', command: back ? 'undo' : 'redo' }), text: `${back ? '撤销' : '重做'}：${p.text}` });
     return p;
   }
   /** 直接写入文档（恢复历史版本、发布标签用）。走 edit，所以可以撤销 */
-  putDocs(docs: Record<DocKey, unknown | null>) {
-    this.edit(c => { for (const [k, v] of Object.entries(docs)) putDoc(c, k, v); checkConfig(c, this.types); });
+  putDocs(docs: Record<DocKey, unknown | null>, then?: (c: BIConfig) => void) {
+    this.edit(c => { for (const [k, v] of Object.entries(docs)) putDoc(c, k, v); then?.(c); });
   }
   private pushUndo(stack: Patch[], p: Patch) {
     stack.push(p);
@@ -482,6 +699,7 @@ export class Engine {
   private adopt(snap: ConfigSnapshot) {
     this.conf = clone(snap.config);
     this.conf.datasets ??= {};
+    this.conf.published ??= {};
     this.meta = { ...snap.meta };
     this.revision = snap.revision;
     this.saved = new Map([...docsOf(this.conf)].map(([k, v]) => [k, JSON.stringify(v)]));
@@ -506,12 +724,14 @@ export class Engine {
     this.adopt(snap);
     // 涉及这些文档的撤销记录作废：撤销它们会覆盖别人的修改
     for (const st of [this.undoStack, this.redoStack]) for (let i = st.length - 1; i >= 0; i--) if (Object.keys(st[i].docs).some(k => keys.has(k))) st.splice(i, 1);
-    for (const k of keys) if (k.startsWith('dataset:')) for (const v of this.valueReq.keys()) if (v.startsWith(k.slice(8) + '\u0001')) { this.valueReq.delete(v); this.valueMap.delete(v); }
+    for (const k of keys) if (k.startsWith('dataset:')) this.forget(k.slice(8));
+    if (this.hasBoard()) await this.ready(this.board()).catch(() => {});
     await this.ensureOpen().catch(() => {});
+    this.settle();
     // 谁改的（人还是 AI 代谁改的），以及当前看板上新增或改动了哪些组件，界面据此提示和高亮
     const by = [...new Set([...keys].map(k => this.meta[k] && (this.meta[k].actor === 'ai' ? `AI（${this.meta[k].by}）` : this.meta[k].by)).filter(Boolean))];
     const old = new Map(before.map(w => [w.id, JSON.stringify(w)]));
-    const widgets = keys.has(`dashboard:${dash}`) && dash === this.state.dash ? (this.conf.dashboards[dash]?.widgets ?? []).filter(w => old.get(w.id) !== JSON.stringify(w)).map(w => w.id) : [];
+    const widgets = this.drafting && keys.has(`dashboard:${dash}`) && dash === this.state.dash ? (this.conf.dashboards[dash]?.widgets ?? []).filter(w => old.get(w.id) !== JSON.stringify(w)).map(w => w.id) : [];
     this.emit('synced', { keys: [...keys], by, widgets });
     this.emit('page', widgets.length ? { focus: widgets.at(-1) } : undefined);
   }
@@ -532,6 +752,8 @@ export class Engine {
       const edits = this.edits;
       let r: any;
       try { r = await c.run(args, this); } finally { this.current = null; }
+      // 改动后看板可能用上了新的数据集，先取到它的日期范围再重画
+      if (this.edits !== edits && this.hasBoard()) await this.ready();
       entry.ok = true;
       if (c.kind === 'read') { this.emit('log', entry); return r; }
       if (typeof r === 'string') this.emit(r as EngineEvent);
@@ -564,13 +786,15 @@ export class Engine {
   snapshot() {
     const s = this.state;
     if (!this.hasBoard()) return { user: this.user.name, dashboard: null, hint: '还没有看板，请先用 create_folder / create_dashboard 新建', datasets: Object.values(this.conf.datasets).map(d => ({ id: d.id, title: d.title })) };
-    const d = this.board(), m = this.meta[docKey('dashboard', s.dash)];
+    const d = this.board(), m = this.meta[docKey('dashboard', s.dash)], info = this.dates[d.dataset], { widgets, title, dataset, ...rest } = d;
     return {
-      user: this.user.name,
-      dashboard: { id: s.dash, title: d.title, dataset: d.dataset, folder: this.folderOf(s.dash)?.id, version: m?.version, updatedBy: m?.by, updatedAt: m?.at },
-      range: s.range, filters: s.filters, controls: this.controls(),
+      user: this.user.name, canEdit: this.canEdit,
+      dashboard: { id: s.dash, title, dataset, ...rest, folder: this.folderOf(s.dash)?.id, showing: this.drafting ? '草稿' : '已发布的内容', publish: { new: '还没发布，只有能编辑的人看得到', changed: '草稿有没发布的修改', published: '草稿和线上一致' }[this.publishState()], version: m?.version, updatedBy: m?.by, updatedAt: m?.at },
+      ...(this.tab() && { tab: this.tab() }), dataUntil: info?.to,
+      range: s.range, ...(Object.keys(s.ranges).length && { ranges: s.ranges }), filters: s.filters, controls: this.allControls().map(({ tab, ...c }) => ({ ...c, label: this.controlLabel({ tab, ...c }), ...(tab && { tab }) })),
       link: s.link && { widget: s.link.widget, field: s.link.field, value: s.link.value },
-      widgets: d.widgets.map(w => {
+      ...(s.selected.length && { selected: s.selected }),
+      widgets: widgets.map(w => {
         const v = this.vs(w.id);
         return { ...w, view: { ...(w.variants && { variant: w.variants[v.variant ?? 0]?.name }), ...(v.drill.length && { drill: v.drill }), ...(v.grain && { grain: v.grain }), ...(v.sort && { sort: v.sort }), ...(v.page && { page: v.page }) } };
       })

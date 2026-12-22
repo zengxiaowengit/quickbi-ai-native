@@ -9,6 +9,7 @@
 //   GET  /config/events                  → text/event-stream，每次提交推送一条 ConfigEvent
 //   GET  /prefs、PUT /prefs              → 个人偏好
 //   POST /shares { body, expiresDays }    → ShareLink（分享链接）
+//   POST /track  TrackEvent               → {}（打开看板、导出的记录，写进审计）
 import { httpClient, readEvents, type HttpOptions } from './http';
 import type { CommitResult, ConfigEvent, ConfigSnapshot, ConfigStore, DeletedDoc, Prefs, Release, ShareLink, VersionInfo } from './types';
 
@@ -27,6 +28,7 @@ export function createHttpStore(o: HttpStoreOptions): ConfigStore {
     ...(o.events !== false && { subscribe: (fn: (e: ConfigEvent) => void) => readEvents(o, '/config/events', d => fn(d as ConfigEvent)) }),
     loadPrefs: async () => (await h.call<{ prefs: Prefs | null }>('GET', '/prefs')).prefs,
     savePrefs: async p => { await h.call('PUT', '/prefs', p); },
-    createShare: (body, expiresDays) => h.call<ShareLink>('POST', '/shares', { body, expiresDays })
+    createShare: (body, expiresDays) => h.call<ShareLink>('POST', '/shares', { body, expiresDays }),
+    track: e => { h.call('POST', '/track', e).catch(() => {}); }
   };
 }

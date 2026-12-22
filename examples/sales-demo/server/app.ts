@@ -6,7 +6,7 @@ import { dirname } from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Settings, User } from '@anbi/core';
 import { createApi, createDataService, createRepo, openSqlite, type LlmProxy } from '@anbi/server';
-import { createMockSource } from './mock-warehouse';
+import { createMockExecute, mockDict, mockReady } from './mock-warehouse';
 import { seedConfig } from './seed';
 import { INSTRUCTIONS } from '../src/instructions';
 
@@ -14,7 +14,8 @@ import { INSTRUCTIONS } from '../src/instructions';
 export const USERS: Record<string, User & { edit: boolean }> = {
   demo: { id: 'demo', name: '示例用户', edit: true },
   analyst: { id: 'analyst', name: '分析师小王', edit: true },
-  viewer: { id: 'viewer', name: '只读访客', edit: false }
+  viewer: { id: 'viewer', name: '只读访客', edit: false },
+  east: { id: 'east', name: '华东负责人', edit: false }
 };
 export const settings: Partial<Settings> = { controls: ['date', 'area', 'type', 'channel', 'level'], trendColor: 'cn', defaultRange: 'year' };
 
@@ -36,8 +37,7 @@ export async function createDemoApp(o: { db?: string; latency?: number; llm?: Ll
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const repo = await createRepo(openSqlite(file));
   await repo.seed(seedConfig, '示例初始配置');
-  const data = createDataService(repo, { source: () => mock });
-  const mock = createMockSource(id => data.dataset(id), { latency: o.latency });
+  const execute = createMockExecute({ latency: o.latency }), data = createDataService(repo, { execute, dict: mockDict, ready: mockReady(execute) });
   const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-anbi-user'] ?? '')] ?? USERS.demo;
   const api = createApi({
     repo, data, settings,

@@ -123,7 +123,7 @@ export function Head() {
 
 /** 不在查询控件里的条件（例如跳转带过来的）和联动条件，点一下移除 */
 export function Chips() {
-  const e = useEngine(), ui = useUI(), s = e.state, controls = e.controls(), extra = s.filters.filter(f => !controls.includes(f.field));
+  const e = useEngine(), ui = useUI(), s = e.state, controls = new Set(e.allControls().map(c => c.field)), extra = s.filters.filter(f => !f.control && !controls.has(f.field));
   return (
     <div className="chips" aria-live="polite">
       {extra.map(f => <button key={f.field} className="chip" title="移除这个条件" onClick={() => ui.act('set_query', { filters: [{ field: f.field, values: [] }] })}>{e.label(f.field)}：{f.values.join('、')}</button>)}

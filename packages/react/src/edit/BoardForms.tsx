@@ -13,7 +13,8 @@ export function BoardForm({ id, folder, onClose, onDelete }: { id?: string; fold
   const [newFolder, setNewFolder] = useState(e.conf.menu.length ? '' : '我的看板');
   const [dsId, setDsId] = useState(orig?.dataset ?? (e.hasBoard() ? e.board().dataset : dss[0]?.id ?? ''));
   const ds = e.conf.datasets[dsId], defaults = (d = ds) => (d ? e.settings.controls.filter(c => c === 'date' || d.dims[c]) : []);
-  const [controls, setControls] = useState<string[]>(() => (id ? e.controls(id) : defaults()));
+  const names = (b: string) => e.controls(null, b).filter(c => c.kind === 'date' || c.field).map(c => (c.kind === 'date' ? 'date' : c.field!));
+  const [controls, setControls] = useState<string[]>(() => (id ? names(id) : defaults()));
   const ctlOpts = ds ? [['date', '日期'] as const, ...Object.entries(ds.dims).map(([k, d]) => [k, d.label] as const)] : [];
   const [dsOpen, setDsOpen] = useState(false);
   // 在叠开的数据集面板里新建了第一个数据集：自动选上
@@ -37,7 +38,7 @@ export function BoardForm({ id, folder, onClose, onDelete }: { id?: string; fold
     if (title.trim() !== orig.title) args.title = title.trim();
     if (desc.trim() !== (orig.desc ?? '')) args.desc = desc.trim();
     if (folderId !== e.folderOf(id!)?.id) args.folder = folderId;
-    if (JSON.stringify(controls) !== JSON.stringify(e.controls(id))) args.controls = controls;
+    if (JSON.stringify(controls) !== JSON.stringify(names(id!))) args.controls = controls;
     if (Object.keys(args).length === 1 || (await run('update_dashboard', args))) onClose();
   }
 

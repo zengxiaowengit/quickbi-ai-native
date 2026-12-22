@@ -3,6 +3,7 @@
 //   - 每次查询用新连接，用完断开，不放回连接池：切换过身份的连接不能给下一个人用（#81876）
 // 不依赖具体驱动，传入 mysql2/promise 的 createConnection 即可。
 import { fail, type Row, type User } from '@anbi/core';
+import type { QueryCtx } from './data';
 
 /** mysql2/promise 的 Connection 里用到的部分 */
 export interface StarRocksConnection {
@@ -22,7 +23,7 @@ export interface StarRocksOptions {
 export function starrocks(o: StarRocksOptions) {
   const max = o.concurrency ?? 16, waiting: (() => void)[] = [];
   let running = 0;
-  return async (sql: string, user: User): Promise<Row[]> => {
+  return async (sql: string, { user }: Pick<QueryCtx, 'user'>): Promise<Row[]> => {
     const as = o.runAs?.(user);
     // 用户名要拼进语句，只接受常见字符；为空时绝不能退回服务账号的身份去查
     if (o.runAs && !/^[\w.@-]+$/.test(as ?? '')) fail('当前用户没有对应的 StarRocks 账号，不能查询');

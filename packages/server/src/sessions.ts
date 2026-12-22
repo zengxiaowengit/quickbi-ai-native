@@ -3,6 +3,7 @@
 import { createEngine, type CommandDef, type ConfigStore, type Engine, type Settings, type ShareLink, type User, type WidgetType } from '@anbi/core';
 import type { DataService } from './data';
 import type { Repo } from './repo';
+import { eventFor, viewOf, type ViewOptions } from './view';
 
 /** 页面地址 + ?s=<id>。page 不知道时给相对地址 */
 export const shareUrl = (id: string, page?: string) => (page ? new URL(`?s=${encodeURIComponent(id)}`, page).href : `?s=${encodeURIComponent(id)}`);
@@ -10,17 +11,17 @@ export const shareUrl = (id: string, page?: string) => (page ? new URL(`?s=${enc
 /** 会话里分享时用的上下文：页面地址（生成链接）、强制的有效期（服务端问数时由调用方指定）、记下生成过的链接 */
 export interface ShareContext { page?: string; shareDays?: number | null; shared?: (ShareLink & { title: string })[] }
 
-/** 把配置库包装成某个用户身份的 ConfigStore */
-export function repoStore(repo: Repo, user: User, ctx: () => ShareContext = () => ({})): ConfigStore {
+/** 把配置库包装成某个用户身份的 ConfigStore。view 决定这个人看到草稿还是只看到已发布的内容 */
+export function repoStore(repo: Repo, user: User, ctx: () => ShareContext = () => ({}), view: ViewOptions = { edit: true }): ConfigStore {
   return {
-    load: () => repo.load(),
+    load: async () => viewOf(await repo.load(), view),
     commit: (changes, meta) => repo.commit(user, changes, meta),
     history: (k, l) => repo.history(k, l),
     version: (k, v) => repo.version(k, v),
     deleted: kind => repo.deleted(kind),
     releases: () => repo.releases(),
     createRelease: (name, note) => repo.createRelease(user, name, note),
-    subscribe: fn => repo.subscribe(fn),
+    subscribe: fn => repo.subscribe(ev => { const x = eventFor(ev, view); if (x) fn(x); }),
     loadPrefs: () => repo.getPrefs(user),
     savePrefs: p => repo.setPrefs(user, p),
     createShare: async (body, days): Promise<ShareLink> => {
@@ -72,9 +73,10 @@ export function createSessions(o: SessionOptions) {
     }
     if (map.size >= max) end([...map.values()].sort((a, b) => a.last - b.last)[0].id);
     const s = { id, user, last: Date.now(), queue: Promise.resolve(), page: oo.page, shareDays: oo.shareDays, shared: [] } as unknown as Session;
+    const canEdit = !oo.readonly && (o.canEdit ? await o.canEdit(user) : true);
     s.engine = await createEngine({
-      store: repoStore(o.repo, user, () => s), source: o.data.forUser(user), user, widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings,
-      canEdit: !oo.readonly && (o.canEdit ? await o.canEdit(user) : true)
+      store: repoStore(o.repo, user, () => s, { edit: canEdit }), source: o.data.forUser(user), user, widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings,
+      canEdit, draft: canEdit
     });
     map.set(id, s);
     return s;

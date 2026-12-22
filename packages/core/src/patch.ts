@@ -3,11 +3,11 @@
  *
  * - 组件属性：只改传入的，没传的保持不变；值为 null 表示删除这个属性。
  * - style：按设置项合并，只传要改的那几项；某一项为 null 表示去掉这项设置。
- *   colors（维度取值 → 颜色）、formats（指标 → 数值格式）再按取值 / 指标合并。
+ *   colors（维度取值 → 颜色）、formats（指标 → 数值格式）、names（字段 → 显示名）再按取值 / 字段合并。
  * - 其余的值整体替换：辅助线 ref、条件格式 rules、某个指标的格式，以及 dims、measures、calc、filters、tips 等数组。
  *   数组没有稳定的键，按位置合并容易出错；带子字段的设置（如辅助线的标签）整体替换，不会留下旧的子字段。
  */
-const MAPS = new Set(['colors', 'formats']);
+const MAPS = new Set(['colors', 'formats', 'names']);
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);

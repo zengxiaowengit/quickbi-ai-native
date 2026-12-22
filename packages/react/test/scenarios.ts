@@ -82,7 +82,8 @@ const datasetOf = (s: Scenario): Dataset => ({
 export const edgeConfig: BIConfig = {
   menu: [{ id: 'edge', title: '边界场景', items: SCENARIOS.map(s => s.id) }],
   datasets: Object.fromEntries(SCENARIOS.map(s => [s.id, datasetOf(s)])),
-  dashboards: Object.fromEntries(SCENARIOS.map(s => [s.id, { title: s.title, dataset: s.id, widgets: WIDGETS }]))
+  dashboards: Object.fromEntries(SCENARIOS.map(s => [s.id, { title: s.title, dataset: s.id, widgets: WIDGETS }])),
+  published: {}
 };
 
 /** 内存数据源：按请求的维度对明细行分组汇总，语义和 SQL 一致（没有维度时总返回一行，空集合的合计为 null） */

@@ -12,8 +12,8 @@ describe('SQL 生成', () => {
   test('维度映射列名，时间维度格式化，比率指标除零保护', () => {
     const sql = toSql(ds, { ...base, dims: ['region', 'month'], measures: ['gmv', 'aov'], filters: [{ field: 'shop', values: ['A', 'B'] }], sort: { key: 'gmv', desc: true }, limit: 10 });
     expect(sql).toContain('region_name AS region');
-    expect(sql).toContain("DATE_FORMAT(dt, '%Y-%m') AS month");
-    expect(sql).toContain('SUM(gmv) / NULLIF(COUNT(order_id), 0) AS aov');
+    expect(sql).toContain("DATE_FORMAT(dt, '%Y-%m') AS `month`");
+    expect(sql).toContain('(1.0 * SUM(gmv) / NULLIF(COUNT(order_id), 0)) AS aov');
     expect(sql).toContain("shop IN ('A', 'B')");
     expect(sql).toMatch(/GROUP BY region_name, DATE_FORMAT\(dt, '%Y-%m'\)\nORDER BY gmv DESC\nLIMIT 10;$/);
   });
@@ -25,7 +25,7 @@ describe('SQL 生成', () => {
 
   test('明细带主键排序和分页', () => {
     const sql = toDetailSql(ds, { ...base, dims: ['day', 'region'], measures: ['gmv'], offset: 40, limit: 20 });
-    expect(sql).toMatch(/^SELECT order_id, DATE_FORMAT\(dt, '%Y-%m-%d'\) AS day, region_name AS region, gmv/);
+    expect(sql).toMatch(/^SELECT order_id, DATE_FORMAT\(dt, '%Y-%m-%d'\) AS `day`, region_name AS region, gmv/);
     expect(sql).toMatch(/ORDER BY dt DESC, order_id\nLIMIT 40, 20;$/);
   });
 });

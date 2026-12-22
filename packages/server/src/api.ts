@@ -5,9 +5,10 @@
 //   GET  /config/history?key=                  文档历史           GET  /config/version?key=&v=  某个版本
 //   GET  /config/deleted?kind=                 回收站             GET|POST /config/releases   发布标签
 //   GET  /config/audit?limit=&before=          操作审计           GET  /config/events      变更推送（SSE）
-//   GET|PUT /prefs                             个人偏好
+//   GET|PUT /prefs                             个人偏好           POST /track              记下打开看板、导出
 //   POST /shares、GET /shares/<id>             分享链接：保存；打开（过期 410），返回要显示的看板和数据集
-//   POST /data/date-range|values|query|detail|columns              查询服务
+//   POST /data/date-range|values|tree|query|detail|scope           查询服务
+//   POST /data/tables|table|preview                                建数据集：找表、表详情、预览（要编辑权限）
 //   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-anbi-session）；format=anthropic|openai 直接给出函数调用格式
 //   GET  /openapi.json                         同一批命令的 OpenAPI 文档，Agent 平台一键导入
 //   POST /mcp                                  MCP（Streamable HTTP），给支持 MCP 的客户端用
@@ -15,12 +16,13 @@
 //   POST /llm/chat/completions | /llm/v1/messages  页面助手的模型转发（配置了 llm 时，按上游格式二选一），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type User, type WidgetType } from '@anbi/core';
+import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type TrackEvent, type User, type WidgetType } from '@anbi/core';
 import type { DataService } from './data';
 import { ASK_TOOL, createAsk } from './ask';
 import { handleMcp } from './mcp';
 import type { Repo } from './repo';
 import { createSessions, shareUrl, type Sessions } from './sessions';
+import { eventFor, viewOf } from './view';
 
 export type Action = 'edit' | 'ai';
 export interface ApiOptions {
@@ -45,6 +47,8 @@ export interface ApiOptions {
   /** 请求体上限，默认 2 MB（模型转发至少 16 MB） */
   maxBody?: number;
   version?: string;
+  /** 页面上打开看板、导出数据时调用，用来记访问和导出 */
+  onTrack?(user: User, ev: TrackEvent, req: IncomingMessage): void | Promise<void>;
   onError?(err: unknown, req: IncomingMessage): void;
 }
 
@@ -158,9 +162,9 @@ export function createApi(o: ApiOptions) {
   if (asker) titles.ask = { kind: 'read', title: ASK_TOOL.title };
   const toolsFor = async (user: User) => [...(await sessions.tools(user)), ...(asker ? [{ name: ASK_TOOL.name, description: ASK_TOOL.description, inputSchema: ASK_TOOL.inputSchema }] : [])];
   const pageOf = (req: IncomingMessage, path: string) => o.pageUrl ?? pageFrom(o.publicUrl ?? publicBase(req, path));
-  const clients = new Set<ServerResponse>();
-  o.repo.subscribe((ev: ConfigEvent) => { const line = `data: ${JSON.stringify(ev)}\n\n`; for (const c of clients) c.write(line); });
-  const beat = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 25_000);
+  const clients = new Map<ServerResponse, { edit: boolean }>();
+  o.repo.subscribe((ev: ConfigEvent) => { for (const [c, v] of clients) { const x = eventFor(ev, v); if (x) c.write(`data: ${JSON.stringify(x)}\n\n`); } });
+  const beat = setInterval(() => { for (const c of clients.keys()) c.write(': ping\n\n'); }, 25_000);
   beat.unref?.();
 
   async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams, user: User) {
@@ -172,31 +176,40 @@ export function createApi(o: ApiOptions) {
         // assistant 不为空表示服务端配置了模型转发，页面据此启用模型助手（不需要重新打包前端）
         return send(res, 200, { user, canEdit: await can(user, 'edit', req), canAi, settings: o.settings ?? {}, assistant: o.llm && canAi ? { protocol: o.llm.protocol, path: '/llm', model: o.llm.model ?? null, fallbacks: o.llm.protocol === 'anthropic' && o.llm.fallbacks !== false } : null });
       }
-      case 'GET /config': return send(res, 200, await r.load());
+      case 'GET /config': return send(res, 200, viewOf(await r.load(), { edit: await can(user, 'edit', req) }));
       case 'POST /config/commit': {
         await need('edit');
         const b = await body();
         return send(res, 200, await r.commit(user, b.changes, b.meta ?? {}));
       }
-      case 'GET /config/history': return send(res, 200, { items: await r.history(q.get('key') ?? '', Number(q.get('limit') ?? 50)) });
-      case 'GET /config/version': return send(res, 200, { body: await r.version(q.get('key') ?? '', Number(q.get('v'))) });
+      case 'GET /config/history': await need('edit'); return send(res, 200, { items: await r.history(q.get('key') ?? '', Number(q.get('limit') ?? 50)) });
+      case 'GET /config/version': await need('edit'); return send(res, 200, { body: await r.version(q.get('key') ?? '', Number(q.get('v'))) });
       case 'GET /config/deleted': {
+        await need('edit');
         const kind = (q.get('kind') ?? 'dashboard') as DocKind;
         if (!DOC_KINDS.includes(kind)) throw new HttpError(400, 'kind 应为 dashboard 或 dataset');
         return send(res, 200, { items: await r.deleted(kind) });
       }
-      case 'GET /config/releases': return send(res, 200, { items: await r.releases() });
+      case 'GET /config/releases': await need('edit'); return send(res, 200, { items: await r.releases() });
       case 'POST /config/releases': { await need('edit'); const b = await body(); return send(res, 200, await r.createRelease(user, b.name, b.note ?? '')); }
-      case 'GET /config/audit': return send(res, 200, { items: await r.audit(Number(q.get('limit') ?? 50), q.get('before') ? Number(q.get('before')) : undefined) });
+      case 'GET /config/audit': await need('edit'); return send(res, 200, { items: await r.audit(Number(q.get('limit') ?? 50), q.get('before') ? Number(q.get('before')) : undefined) });
       case 'GET /config/events': {
+        const view = { edit: await can(user, 'edit', req) };
         res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
         res.write(`retry: 5000\ndata: ${JSON.stringify({ revision: await r.revision(), keys: [], by: '', actor: 'system', text: 'hello' })}\n\n`);
-        clients.add(res);
+        clients.set(res, view);
         req.on('close', () => clients.delete(res));
         return;
       }
       case 'GET /prefs': return send(res, 200, { prefs: await r.getPrefs(user) });
       case 'PUT /prefs': await r.setPrefs(user, await body()); return send(res, 200, { ok: true });
+      case 'POST /track': {
+        const b = await body();
+        if (!b || (b.type !== 'open' && b.type !== 'export') || typeof b.board !== 'string') throw new HttpError(400, '记录格式不正确：需要 { type: open | export, board }');
+        const s = (x: unknown) => (typeof x === 'string' ? x.slice(0, 64) : undefined);
+        await o.onTrack?.(user, { type: b.type, board: s(b.board)!, ...(s(b.widget) && { widget: s(b.widget) }), ...(s(b.format) && { format: s(b.format) }) } as TrackEvent, req);
+        return send(res, 200, { ok: true });
+      }
       case 'POST /shares': {
         const b = await body(), s = await r.createShare(user, b.body, b.expiresDays ?? null);
         return send(res, 200, { id: s.id, url: shareUrl(s.id, pageOf(req, path)), expiresAt: s.expiresAt });
@@ -219,11 +232,15 @@ export function createApi(o: ApiOptions) {
     if (m === 'POST' && path.startsWith('/data/')) {
       const src = o.data.forUser(user), b = await body();
       switch (path) {
-        case '/data/date-range': return send(res, 200, await src.dateRange(b.dataset));
-        case '/data/values': return send(res, 200, { values: await src.values(b.dataset, b.field) });
+        case '/data/date-range': return send(res, 200, await src.dateRange(b.dataset, b.board));
+        case '/data/values': return send(res, 200, { values: await src.values(b.dataset, b.field, b.within, b.board) });
+        case '/data/tree': return send(res, 200, { nodes: await src.tree(b.dataset, b.levels, b.board) });
         case '/data/query': return send(res, 200, await src.query(b));
         case '/data/detail': return send(res, 200, await src.detail(b));
-        case '/data/columns': await need('edit'); return send(res, 200, { columns: await src.columns!(b.table) });
+        case '/data/scope': return send(res, 200, await src.scope(b.dataset, b.board));
+        case '/data/tables': await need('edit'); return send(res, 200, { tables: await src.tables(b.q) });
+        case '/data/table': await need('edit'); return send(res, 200, await src.table(b.name));
+        case '/data/preview': await need('edit'); return send(res, 200, await src.preview({ table: b.table, sql: b.sql, dataset: b.dataset }, b.limit));
       }
     }
     if (m === 'POST' && path.startsWith('/tools/')) {
@@ -288,5 +305,5 @@ export function createApi(o: ApiOptions) {
       send(res, status, { message: status >= 500 && !(e instanceof BIError || e instanceof HttpError) ? '服务出错了，请稍后重试' : err.message, ...(e instanceof ConflictError && { docs: err.docs }) });
     }
   }
-  return Object.assign(handle, { sessions, close() { clearInterval(beat); for (const c of clients) c.end(); clients.clear(); sessions.close(); asker?.close(); } });
+  return Object.assign(handle, { sessions, close() { clearInterval(beat); for (const c of clients.keys()) c.end(); clients.clear(); sessions.close(); asker?.close(); } });
 }

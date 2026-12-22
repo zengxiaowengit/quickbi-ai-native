@@ -9,7 +9,7 @@ const rangeText = (r: Range) => (r.preset ? PRESETS[r.preset] : `${r.from} 至 $
 const valText = (v: string[]) => (!v.length ? '全部' : v.length === 1 ? v[0] : `${v[0]} 等 ${v.length} 项`);
 
 export function QueryBar() {
-  const e = useEngine(), ui = useUI(), s = e.state, controls = e.controls(), fields = controls.filter(c => c !== 'date');
+  const e = useEngine(), ui = useUI(), s = e.state, controls = e.controls().filter(c => c.kind === 'date' || c.kind === 'select').map(c => (c.kind === 'date' ? 'date' : c.field!)), fields = controls.filter(c => c !== 'date');
   const fromState = (): Draft => ({ range: { ...s.range }, f: Object.fromEntries(fields.map(k => [k, [...(s.filters.find(x => x.field === k)?.values ?? [])]])) });
   const applied = JSON.stringify([s.dash, s.range, s.filters, controls]);
   const [draft, setDraft] = useState<Draft>(fromState);

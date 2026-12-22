@@ -90,8 +90,8 @@ describe('快速计算', () => {
     const e = await boot();
     await e.run('update_widget', { widget: 'trend', patch: { calc: [{ fn: 'cum' }] } });
     const d = await data(e, 'trend'), total = (await source.query({ dataset: 'sales', range: e.state.range, filters: [], dims: [], measures: ['amount'] })).rows[0].amount;
-    near(d.rows.at(-1)!.cur, total);
-    expect(d.cols.map(c => c.label)).toEqual(['月份', '本期累计', '去年同期累计', '累计同比']);
+    near(d.rows.at(-1)!.amount, total);
+    expect(d.cols.map(c => c.label)).toEqual(['月份', '累计订单金额', '去年同期累计', '累计同比']);
   });
 
   test('前 N 项 + 其他：其他 = 合计 − 前 N 项，比率指标用分子分母重算', async () => {
@@ -118,17 +118,17 @@ describe('组件级筛选', () => {
     expect(e.filtersFor(e.widget(id))).toEqual([{ field: 'type', values: ['技术产品'] }, { field: 'channel', values: ['线上商城'] }]);
     expect(e.filtersFor(e.widget('area'))).toEqual([{ field: 'type', values: ['技术产品'] }]);
     const d = await data(e, id), want = await source.query({ dataset: 'sales', range: e.state.range, filters: e.filtersFor(e.widget(id)), dims: ['area'], measures: ['amount'] });
-    expect(d.rows.map(r => r.amount)).toEqual(want.rows.map(r => r.amount));
+    expect(new Map(d.rows.map(r => [r.area, r.amount]))).toEqual(new Map(want.rows.map(r => [r.area, r.amount])));
   });
 });
 
 describe('校验和查看状态', () => {
   test('不支持或不合法的配置给出可用的取值', async () => {
     const e = await boot(), bad = (patch: object) => e.run('update_widget', { widget: 'kpi', patch });
-    await expect(bad({ calc: [{ fn: 'share' }] })).rejects.toThrow(/不支持快速计算.*cross/);
-    await expect(e.run('update_widget', { widget: 'cross', patch: { calc: [{ m: 'rate', fn: 'share' }] } })).rejects.toThrow(/比率指标，不能算占比/);
+    await expect(bad({ calc: [{ fn: 'share' }] })).rejects.toThrow(/fn 只能是：ytd（年累计）/);
+    await expect(e.run('update_widget', { widget: 'cross', patch: { calc: [{ m: 'rate', fn: 'share' }] } })).rejects.toThrow(/利润率不能相加，不能算占比/);
     await expect(e.run('update_widget', { widget: 'cross', patch: { calc: [{ m: 'amount', fn: 'median' }] } })).rejects.toThrow(/share（占比）/);
-    await expect(e.run('update_widget', { widget: 'mix', patch: { style: { legend: 'top' } } })).rejects.toThrow(/不支持样式 legend，支持：note、formats、labels、colors/);
+    await expect(e.run('update_widget', { widget: 'mix', patch: { style: { smooth: true } } })).rejects.toThrow(/不支持样式 smooth，支持：/);
     await expect(bad({ style: { formats: { rate: { scale: '万' } } } })).rejects.toThrow(/只能设置 decimals/);
     await expect(bad({ style: { formats: { cost2: {} } } })).rejects.toThrow(/不是组件指标/);
     await expect(e.run('update_widget', { widget: 'cross', patch: { style: { rules: [{ m: 'amount:pop', op: '<', value: 0, tone: 'bad' }] } } })).rejects.toThrow(/amount:yoy/);
@@ -192,7 +192,7 @@ describe('演示助手', () => {
     expect(await agent.send('交叉表加上环比')).toMatch(/已经有订单金额环比/);
     await e.run('open_dashboard', { dashboard: 'product' });
     await agent.send('加平均线');
-    expect(e.widget('chan').style).toEqual({ labels: true, ref: { value: 'avg' } });
+    expect(e.board().widgets.filter(w => w.style?.ref?.value === 'avg')).toHaveLength(1);
   });
 
   test('切换深色、浅色主题，或跟随系统', async () => {

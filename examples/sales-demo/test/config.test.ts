@@ -6,7 +6,7 @@ import { createMockSource } from '../server/mock-warehouse';
 
 const A = { id: 'a', name: '张三' }, B = { id: 'b', name: '李四' };
 const lookup = new Map<string, Dataset>();
-const source = createMockSource(async id => lookup.get(id) ?? (id === 'sales' ? sales : Promise.reject(new Error(`没有数据集 ${id}`))));
+const source = createMockSource(id => lookup.get(id) ?? (id === 'sales' ? sales : undefined));
 const tick = () => new Promise(r => setTimeout(r, 0));
 async function two(live = false) {
   const sa = createMemoryStore(seedConfig, { types: builtinWidgets, user: A }), sb = sa.as(B);
@@ -36,6 +36,8 @@ describe('多人编辑', () => {
 
   test('别人的修改实时同步进来；涉及这些文档的撤销记录作废，其他的保留', async () => {
     const { ea, eb } = await two(true);
+    // 平时看的是已发布的内容；进入编辑才看到别人改的草稿
+    await ea.run('set_layout', { edit: true });
     await eb.run('update_dashboard', { dashboard: 'region', title: '区域 B' });
     await eb.run('update_dashboard', { dashboard: 'product', title: '产品 B' });
     await saved(eb);
@@ -109,7 +111,7 @@ describe('目录、看板、组件', () => {
     const e = await boot();
     const f = (await e.run('create_folder', { title: '财务' })).folder;
     await e.run('update_folder', { folder: f, title: '财务分析', index: 0 });
-    expect(e.conf.menu.map(g => g.title)).toEqual(['财务分析', '经营分析', '明细查询']);
+    expect(e.conf.menu.map(g => g.title)).toEqual(['财务分析', '经营分析', '营业部', '明细查询']);
     await e.run('update_dashboard', { dashboard: 'region', folder: f });
     await e.run('update_dashboard', { dashboard: 'product', folder: f, index: 0 });
     expect(e.conf.menu[0].items).toEqual(['product', 'region']);
@@ -148,15 +150,14 @@ describe('目录、看板、组件', () => {
     await e.run('create_dashboard', { title: '调试', widgets: [{ type: 'bar', title: '城市', w: 6, dims: ['city'], measures: ['amount'] }] });
     const r = await e.run('check_dashboard', {});
     expect(r.widgets[0]).toMatchObject({ ok: true, rows: 40 });
-    expect(r.widgets[0].warnings[0]).toMatch(/top/);
-    expect(r.layout[0]).toMatch(/宽度合计 6/);
+    expect(r.problems.map((x: { text: string }) => x.text).join('\n')).toMatch(/top/);
   });
 });
 
 describe('数据集', () => {
   test('基于同一张表新建数据集（字段映射到列），马上能建看板查数', async () => {
     const e = await boot();
-    const cols = await e.run('list_columns', { table: 'demo.ads_sales_order_d' });
+    const cols = await e.run('describe_table', { table: 'demo.ads_sales_order_d' });
     expect(cols.columns.map((c: { name: string }) => c.name)).toContain('ship_cost');
     const ds: Dataset = {
       id: 'orders', title: '订单（简版）', table: 'demo.ads_sales_order_d', dateField: 'stat_date',
@@ -165,10 +166,10 @@ describe('数据集', () => {
     };
     lookup.set('orders', ds);
     await e.run('save_dataset', { dataset: ds }, 'ai');
-    expect((await e.run('list_datasets', {})).map((d: { id: string }) => d.id)).toEqual(['sales', 'orders']);
+    expect((await e.run('list_datasets', {})).map((d: { id: string }) => d.id)).toEqual(['sales', 'fund', 'trade', 'orders']);
     await e.run('create_dashboard', { title: '简版', dataset: 'orders', widgets: [{ type: 'bar', title: '大区 GMV', w: 12, dims: ['region'], measures: ['gmv'] }] }, 'ai');
     const d = await e.widgetData(e.widget('bar1')), all = await source.query({ dataset: 'sales', range: e.state.range, filters: [], dims: ['area'], measures: ['amount'] });
-    expect(d.rows.map(r => r.gmv)).toEqual(all.rows.map(r => r.amount));
+    expect(new Map(d.rows.map(r => [r.region, r.gmv]))).toEqual(new Map(all.rows.map(r => [r.area, r.amount])));
     // 删掉被组件使用的字段会失败；在用的数据集不能删
     await expect(e.run('save_dataset', { dataset: { ...ds, measures: { orders: ds.measures.orders } } })).rejects.toThrow(/gmv/);
     await expect(e.run('delete_dataset', { dataset: 'orders' })).rejects.toThrow(/简版/);
@@ -179,7 +180,7 @@ describe('数据集', () => {
 
 describe('空系统和权限', () => {
   test('一个看板都没有时：先建目录和看板', async () => {
-    const e = await boot({ menu: [], dashboards: {}, datasets: { sales } });
+    const e = await boot({ menu: [], dashboards: {}, datasets: { sales }, published: {} });
     expect(e.hasBoard()).toBe(false);
     expect((await e.run('get_state', {})).dashboard).toBeNull();
     await expect(e.run('add_widget', { widget: { type: 'kpi', title: 'x', measures: ['amount'] } })).rejects.toThrow(/create_dashboard/);

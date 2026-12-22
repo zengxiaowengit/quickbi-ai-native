@@ -48,35 +48,74 @@ export const weekStart = (s: string) => {
   const d = parseDay(s);
   return addDays(s, -((d.getDay() + 6) % 7));
 };
-/** 区间内的全部时间点：日、周（当周周一）、月 YYYY-MM。时间轴按它补齐，没有数据的点显示为空，不会被跳过 */
-export function periods(r: Range, g: Grain, max = 1000): string[] {
+/** 加减月份，日期超出当月天数时落到月末 */
+export const addMonths = (s: string, n: number) => {
+  const [y, m, d] = s.split('-').map(Number), t = new Date(y, m - 1 + n, 1), last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(Math.min(d, last))}`;
+};
+export const monthEnd = (s: string) => { const [y, m] = s.split('-').map(Number); return iso(new Date(y, m, 0)); };
+
+/** 从细到粗 */
+export const GRAINS: Grain[] = ['minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'];
+export const GRAIN_NAME: Record<Grain, string> = { minute: '分钟', hour: '小时', day: '日', week: '周', month: '月', quarter: '季', year: '年' };
+/** 日期所在的时间点。日 YYYY-MM-DD，周为当周周一，月 YYYY-MM，季 YYYY-Q1，年 YYYY。小时和分钟要用 timeField，这里按日处理 */
+export function periodOf(day: string, g: Grain): string {
+  if (g === 'week') return weekStart(day);
+  if (g === 'month') return day.slice(0, 7);
+  if (g === 'quarter') return `${day.slice(0, 4)}-Q${Math.ceil(+day.slice(5, 7) / 3)}`;
+  if (g === 'year') return day.slice(0, 4);
+  return day;
+}
+/** 时间点覆盖的日期区间 */
+export function periodRange(v: string, g: Grain): { from: string; to: string } {
+  if (g === 'year') return { from: `${v}-01-01`, to: `${v}-12-31` };
+  if (g === 'quarter') { const y = v.slice(0, 4), q = +v.slice(6), from = `${y}-${pad(q * 3 - 2)}-01`; return { from, to: monthEnd(addMonths(from, 2)) }; }
+  if (g === 'month') return { from: `${v}-01`, to: monthEnd(`${v}-01`) };
+  if (g === 'week') return { from: v, to: addDays(v, 6) };
+  return { from: v.slice(0, 10), to: v.slice(0, 10) };
+}
+/** 前后第 n 个时间点 */
+export function shiftPeriod(v: string, g: Grain, n: number): string {
+  if (g === 'minute' || g === 'hour') {
+    const d = parseDay(v.slice(0, 10));
+    d.setHours(+v.slice(11, 13), +v.slice(14, 16) + (g === 'minute' ? n : n * 60));
+    return `${iso(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  const from = periodRange(v, g).from;
+  if (g === 'day' || g === 'week') return addDays(from, g === 'day' ? n : n * 7);
+  return periodOf(addMonths(from, n * { month: 1, quarter: 3, year: 12 }[g]), g);
+}
+/** 去年同期的时间点；周按 52 周前对齐 */
+export const lastYearOf = (v: string, g: Grain) =>
+  g === 'week' ? addDays(v, -364) : g === 'minute' || g === 'hour' ? addYears(v.slice(0, 10), -1) + v.slice(10) : g === 'day' ? addYears(v, -1) : `${+v.slice(0, 4) - 1}${v.slice(4)}`;
+/** 区间内的全部时间点。时间轴按它补齐，没有数据的点显示为空，不会被跳过 */
+export function periods(r: Range, g: Grain, max = 1500): string[] {
   const out: string[] = [];
-  if (g === 'month') {
-    let y = +r.from.slice(0, 4), m = +r.from.slice(5, 7);
-    for (let k = r.from.slice(0, 7); k <= r.to.slice(0, 7) && out.length < max; k = `${y}-${pad(m)}`) {
-      out.push(k);
-      if (++m > 12) { m = 1; y++; }
-    }
+  if (g === 'minute' || g === 'hour') {
+    const end = `${r.to} 23:59`;
+    for (let v = `${r.from} 00:00`; v <= end && out.length < max; v = shiftPeriod(v, g, 1)) out.push(v);
     return out;
   }
-  for (let d = g === 'week' ? weekStart(r.from) : r.from; d <= r.to && out.length < max; d = addDays(d, g === 'week' ? 7 : 1)) out.push(d);
+  const last = periodOf(r.to, g);
+  for (let v = periodOf(r.from, g); v <= last && out.length < max; v = shiftPeriod(v, g, 1)) out.push(v);
   return out;
 }
 
 export const PRESETS: Record<PresetKey, string> = {
-  last7: '最近 7 天', last30: '最近 30 天', last90: '最近 90 天',
-  month: '本月', quarter: '本季度', year: '本年', last365: '最近一年'
+  last1: '最近一个数据日', last7: '最近 7 天', last30: '最近 30 天', last90: '最近 90 天', week: '本周', month: '本月', lastMonth: '上月',
+  quarter: '本季度', lastQuarter: '上季度', year: '本年', lastYear: '去年', last12m: '近 12 个月', last365: '最近一年', all: '全部'
 };
 
-/** 快捷区间，以数据的最后一天为“今天” */
-export function presetRange(p: PresetKey, last: string): Range {
-  const [y, m] = last.split('-').map(Number);
-  const from = {
-    last7: addDays(last, -6), last30: addDays(last, -29), last90: addDays(last, -89),
-    month: `${y}-${pad(m)}-01`, quarter: `${y}-${pad(m - ((m - 1) % 3))}-01`, year: `${y}-01-01`,
-    last365: addDays(addYears(last, -1), 1)
-  }[p];
-  return { from, to: last, preset: p };
+/** 快捷区间，以数据的最后一天为“今天”。first 是数据的第一天，只有 all 用到 */
+export function presetRange(p: PresetKey, last: string, first = '2000-01-01'): Range {
+  const m1 = `${last.slice(0, 7)}-01`, q1 = periodRange(periodOf(last, 'quarter'), 'quarter').from, y = last.slice(0, 4);
+  const [from, to = last] = ({
+    last1: [last], last7: [addDays(last, -6)], last30: [addDays(last, -29)], last90: [addDays(last, -89)],
+    week: [weekStart(last)], month: [m1], quarter: [q1], year: [`${y}-01-01`],
+    lastMonth: [addMonths(m1, -1), addDays(m1, -1)], lastQuarter: [addMonths(q1, -3), addDays(q1, -1)], lastYear: [`${+y - 1}-01-01`, `${+y - 1}-12-31`],
+    last12m: [addMonths(m1, -11)], last365: [addDays(addYears(last, -1), 1)], all: [first]
+  } satisfies Record<PresetKey, string[]>)[p];
+  return { from, to, preset: p };
 }
 
 // ———————————————————— 数字格式（中文习惯：万 / 亿） ————————————————————

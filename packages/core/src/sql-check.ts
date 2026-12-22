@@ -1,0 +1,163 @@
+// SQL 数据集的写法检查：只能是一条 SELECT（可以带 WITH），SELECT 列表里不能有子查询，不能调用会改数据或读系统信息的语句。
+// 浏览器保存前提示、服务端保存时强制，用同一份。表有没有登记、能不能裁剪分区由服务端再查。
+import { fail } from './util';
+
+interface Tok { t: 'word' | 'str' | 'num' | 'p'; v: string; at: number }
+
+function scan(sql: string): Tok[] {
+  const out: Tok[] = [];
+  for (let i = 0; i < sql.length;) {
+    const c = sql[i], two = sql.slice(i, i + 2);
+    if (/\s/.test(c)) { i++; continue; }
+    if (two === '--' || c === '#') { const j = sql.indexOf('\n', i); i = j < 0 ? sql.length : j; continue; }
+    if (two === '/*') {
+      if (sql[i + 2] === '+' || sql[i + 2] === '!') fail('SQL 里不能写 /*+ 提示 */ 或 /*! 条件注释 */');
+      const j = sql.indexOf('*/', i + 2); if (j < 0) fail('SQL 的注释没有结束'); i = j + 2; continue;
+    }
+    if (c === "'" || c === '"') {
+      let j = i + 1;
+      for (; j < sql.length; j++) { if (sql[j] === '\\') { j++; continue; } if (sql[j] === c) { if (sql[j + 1] === c) { j++; continue; } break; } }
+      if (j >= sql.length) fail('SQL 的引号没有配对');
+      out.push({ t: 'str', v: sql.slice(i, j + 1), at: i }); i = j + 1; continue;
+    }
+    if (c === '`') { const j = sql.indexOf('`', i + 1); if (j < 0) fail('SQL 的反引号没有配对'); out.push({ t: 'word', v: sql.slice(i + 1, j), at: i }); i = j + 1; continue; }
+    const w = /^[A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff$]*/.exec(sql.slice(i, i + 200));
+    if (w) { out.push({ t: 'word', v: w[0], at: i }); i += w[0].length; continue; }
+    const n = /^\d+(\.\d+)?/.exec(sql.slice(i, i + 60));
+    if (n) { out.push({ t: 'num', v: n[0], at: i }); i += n[0].length; continue; }
+    out.push({ t: 'p', v: c, at: i }); i++;
+  }
+  return out;
+}
+const BANNED = new Set(['insert', 'update', 'delete', 'drop', 'alter', 'create', 'truncate', 'grant', 'revoke', 'set', 'execute', 'call', 'load', 'outfile', 'kill', 'admin', 'submit', 'export', 'refresh', 'cancel', 'install', 'use', 'files', 'sleep']);
+const CLAUSE = new Set(['where', 'group', 'having', 'order', 'limit', 'union', 'intersect', 'except', 'minus', 'qualify', 'window', 'on', 'using']);
+
+export interface SqlInfo {
+  /** 引用的物理表，库名.表名 */
+  tables: string[];
+  /** 最外层 SELECT 输出的列名；有 * 或没有别名的表达式时不全，star 为 true */
+  columns: string[];
+  star: boolean;
+}
+
+/** 检查一条 SQL，返回它用到的表和输出的列。不合规时说明哪里不行、怎么改 */
+export function checkSql(sql: string): SqlInfo {
+  const ts = scan(sql ?? '');
+  while (ts.at(-1)?.v === ';') ts.pop();
+  if (!ts.length) fail('SQL 是空的');
+  if (ts.some(t => t.t === 'p' && t.v === ';')) fail('只能写一条 SELECT，不能用分号连多条语句');
+  const kw = (i: number) => (ts[i]?.t === 'word' && sql[ts[i].at] !== '`' ? ts[i].v.toLowerCase() : '');
+  if (kw(0) !== 'select' && kw(0) !== 'with') fail('只能写 SELECT 查询（可以用 WITH 开头）');
+  ts.forEach((t, i) => {
+    const k = kw(i);
+    // 后面跟着点号的是别名或库名，前面是点号的是列名，不算关键字
+    // INSERT()、REPLACE() 这类同名函数可以用；SLEEP()、FILES() 不行
+    if (BANNED.has(k) && ts[i - 1]?.v !== '.' && ts[i + 1]?.v !== '.' && kw(i - 1) !== 'as' && (ts[i + 1]?.v !== '(' || k === 'sleep' || k === 'files')) fail(`SQL 里不能用 ${t.v.toUpperCase()}`);
+    if (t.v === '@') fail('SQL 里不能用变量（@）');
+    if (k === 'information_schema' || k === 'sys' || k === '_statistics_') if (ts[i + 1]?.v === '.') fail(`不能查系统库 ${t.v}`);
+  });
+  const ctes = new Set<string>(), tables = new Set<string>();
+  let columns: string[] = [], star = false, outer = true;
+
+  /** 从 i 处的 SELECT 开始读一个查询块，返回结束位置（遇到同层右括号或结尾） */
+  function select(i: number, top: boolean): number {
+    if (kw(i) === 'with') {
+      i++;
+      if (kw(i) === 'recursive') fail('不支持递归 WITH');
+      for (;;) {
+        ctes.add(ts[i]?.v.toLowerCase() ?? '');
+        i++;
+        if (ts[i]?.v === '(') i = skip(i);
+        if (kw(i) !== 'as' || ts[i + 1]?.v !== '(') fail('WITH 的写法应为 WITH 名称 AS ( SELECT … )');
+        i = select(i + 2, false);
+        if (ts[i]?.v !== ')') fail('WITH 里的括号没有配对');
+        i++;
+        if (ts[i]?.v !== ',') break;
+        i++;
+      }
+    }
+    if (ts[i]?.v === '(') { i = select(i + 1, top); if (ts[i]?.v !== ')') fail('括号没有配对'); i++; return after(i, top); }
+    if (kw(i) !== 'select') fail(`这里应该是 SELECT：${ts[i]?.v ?? '（结尾）'}`);
+    i++;
+    if (kw(i) === 'distinct' || kw(i) === 'all') i++;
+    // SELECT 列表
+    let start = i, depth = 0;
+    const item = (a: number, b: number) => {
+      if (!top || !outer) return;
+      const last = ts[b - 1];
+      if (last?.v === '*') { star = true; return; }
+      if (last?.t === 'word' && (b - a === 1 || ts[b - 2]?.v === '.' || kw(b - 2) === 'as' || ts[b - 2]?.v === ')' || ts[b - 2]?.t !== 'p')) columns.push(last.v);
+      else star = true;
+    };
+    for (; i < ts.length; i++) {
+      const v = ts[i].v;
+      if (v === '(') { depth++; if (kw(i + 1) === 'select' || kw(i + 1) === 'with') fail('SELECT 列表里不能有子查询（会绕过行权限和脱敏）。请改成 JOIN 或 WITH'); }
+      else if (v === ')') { if (!depth) break; depth--; }
+      else if (!depth && v === ',') { item(start, i); start = i + 1; }
+      else if (!depth && (kw(i) === 'from' || kw(i) === 'union' || kw(i) === 'limit')) break;
+    }
+    item(start, i);
+    if (kw(i) === 'from') i = from(i + 1);
+    return after(i, top);
+  }
+  /** FROM 后面：表、子查询、JOIN */
+  function from(i: number): number {
+    for (;;) {
+      if (kw(i) === 'lateral') i++;
+      if (ts[i]?.v === '(') {
+        if (kw(i + 1) === 'select' || kw(i + 1) === 'with') { i = select(i + 1, false); if (ts[i]?.v !== ')') fail('括号没有配对'); i++; }
+        else { i = from(i + 1); if (ts[i]?.v !== ')') fail('括号没有配对'); i++; }
+      } else if (ts[i]?.t === 'word') {
+        let name = ts[i].v; i++;
+        while (ts[i]?.v === '.' && ts[i + 1]?.t === 'word') { name += '.' + ts[i + 1].v; i += 2; }
+        if (ts[i]?.v === '(') { if (!/^(unnest|generate_series|table)$/i.test(name)) fail(`FROM 里不能用表函数 ${name}`); i = skip(i); }
+        else if (!ctes.has(name.toLowerCase())) {
+          if (!name.includes('.')) fail(`表 ${name} 要写全：库名.表名`);
+          tables.add(name);
+        }
+      } else fail(`FROM 后面应该是表名：${ts[i]?.v ?? '（结尾）'}`);
+      // 走到下一个表或下一个子句
+      let join = false;
+      for (; i < ts.length; i++) {
+        const k = kw(i), v = ts[i].v;
+        if (v === ')') return i;
+        if (v === ',') { i++; join = true; break; }
+        if (k === 'join') { i++; if (ts[i]?.v === '[') while (ts[i++]?.v !== ']') if (i >= ts.length) fail('JOIN 提示没有结束'); join = true; break; }
+        if (v === '(') { i = parens(i) - 1; continue; }
+        if (k !== 'on' && k !== 'using' && CLAUSE.has(k)) return i;
+      }
+      if (!join) return i;
+    }
+  }
+  /** WHERE、GROUP BY 等：里面可以有子查询（IN / EXISTS），一样要检查 */
+  function after(i: number, top: boolean): number {
+    for (; i < ts.length; i++) {
+      if (ts[i].v === ')') return i;
+      if (ts[i].v === '(') { i = parens(i) - 1; continue; }
+      if (kw(i) === 'union' || kw(i) === 'intersect' || kw(i) === 'except' || kw(i) === 'minus') {
+        i++;
+        if (kw(i) === 'all' || kw(i) === 'distinct') i++;
+        const keep = outer; outer = false;
+        i = select(i, top) - 1;
+        outer = keep;
+      }
+    }
+    return i;
+  }
+  /** 括号里可能是子查询，也可能是普通表达式。返回右括号之后的位置 */
+  function parens(i: number): number {
+    if (kw(i + 1) === 'select' || kw(i + 1) === 'with') { const e = select(i + 1, false); if (ts[e]?.v !== ')') fail('括号没有配对'); return e + 1; }
+    for (let j = i + 1; j < ts.length; j++) { if (ts[j].v === ')') return j + 1; if (ts[j].v === '(') j = parens(j) - 1; }
+    return fail('括号没有配对');
+  }
+  function skip(i: number): number { let d = 0; for (; i < ts.length; i++) { if (ts[i].v === '(') d++; else if (ts[i].v === ')' && !--d) return i + 1; } return fail('括号没有配对'); }
+
+  const end = select(0, true);
+  if (end < ts.length) fail('括号没有配对');
+  if (!tables.size) fail('SQL 里没有用到任何表');
+  const dup = columns.filter((c, i) => columns.indexOf(c) !== i);
+  if (dup.length) fail(`输出的列名重复：${[...new Set(dup)].join('、')}，请用 AS 改名`);
+  return { tables: [...tables], columns, star };
+}
+/** 数据集用到的物理表 */
+export const tablesOf = (ds: { table?: string; sql?: string }): string[] => { if (ds.table) return [ds.table]; try { return checkSql(ds.sql ?? '').tables; } catch { return []; } };

@@ -5,6 +5,7 @@
 //   anbi_release      发布标签：某一时刻所有文档的版本号
 //   anbi_pref         个人偏好（收藏）
 //   anbi_share        分享链接：内容（定义和条件，不含数据）、谁分享的、过期时间
+//   anbi_state        库自身的状态，如“已经区分草稿和发布”
 // 并发：提交时逐个比对 base 版本，UPDATE ... WHERE version = base，任何一个不一致整个事务回滚并返回冲突。
 // 校验：提交前把改动套到当前完整配置上，用 @anbi/core 的同一份规则校验，不信任客户端。
 import {
@@ -35,7 +36,8 @@ CREATE TABLE IF NOT EXISTS anbi_release (
 CREATE TABLE IF NOT EXISTS anbi_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL);
 CREATE TABLE IF NOT EXISTS anbi_share (
   id VARCHAR(32) NOT NULL PRIMARY KEY, body TEXT NOT NULL, user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL,
-  at VARCHAR(32) NOT NULL, expires_at VARCHAR(32));`,
+  at VARCHAR(32) NOT NULL, expires_at VARCHAR(32));
+CREATE TABLE IF NOT EXISTS anbi_state (k VARCHAR(64) NOT NULL PRIMARY KEY, v VARCHAR(500) NOT NULL);`,
   mysql: `
 CREATE TABLE IF NOT EXISTS anbi_doc (
   kind VARCHAR(16) NOT NULL, id VARCHAR(64) NOT NULL, version INT NOT NULL, body MEDIUMTEXT,
@@ -55,7 +57,8 @@ CREATE TABLE IF NOT EXISTS anbi_release (
 CREATE TABLE IF NOT EXISTS anbi_pref (user_id VARCHAR(64) NOT NULL PRIMARY KEY, body TEXT NOT NULL, at VARCHAR(32) NOT NULL) DEFAULT CHARSET = utf8mb4;
 CREATE TABLE IF NOT EXISTS anbi_share (
   id VARCHAR(32) NOT NULL PRIMARY KEY, body MEDIUMTEXT NOT NULL, user_id VARCHAR(64) NOT NULL, user_name VARCHAR(64) NOT NULL,
-  at VARCHAR(32) NOT NULL, expires_at VARCHAR(32)) DEFAULT CHARSET = utf8mb4;`
+  at VARCHAR(32) NOT NULL, expires_at VARCHAR(32)) DEFAULT CHARSET = utf8mb4;
+CREATE TABLE IF NOT EXISTS anbi_state (k VARCHAR(64) NOT NULL PRIMARY KEY, v VARCHAR(500) NOT NULL) DEFAULT CHARSET = utf8mb4;`
 };
 /** 建表语句，DBA 手工建表时可以直接用 */
 export const schemaSql = (dialect: SqlDb['dialect']) => DDL[dialect].trim();
@@ -153,6 +156,18 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
     return r;
   }
 
+  /** 早先的库不分草稿和发布，改完就对所有人生效：第一次用新版本启动时，把现有看板都发布一次，看的人看到的不变 */
+  async function publishExisting() {
+    if ((await db.all('SELECT v FROM anbi_state WHERE k = ?', ['published'])).length) return;
+    const s = await snapshot(db), todo = Object.entries(s.config.dashboards).filter(([id]) => !s.meta[docKey('published', id)]);
+    // 多个实例同时启动时只有一个能写进去，另一个的冲突可以忽略
+    try {
+      for (let i = 0; i < todo.length; i += maxChanges) await commit(SYSTEM, todo.slice(i, i + maxChanges).map(([id, body]) => ({ kind: 'published', id, body, base: 0 })), { by: 'system', command: 'upgrade', text: '升级：发布现有看板' });
+    } catch (e) { if (!(e instanceof ConflictError)) throw e; }
+    await db.run('INSERT INTO anbi_state (k, v) VALUES (?, ?)', ['published', now()]).catch(() => {});
+  }
+  await publishExisting();
+
   return {
     db, types,
     load: () => snapshot(db),
@@ -225,10 +240,11 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
       if (r.expires_at && r.expires_at <= now()) throw new BIError('分享链接已过期，请联系分享人重新分享', 410);
       return { ...JSON.parse(r.body), id, by: r.user_name, at: r.at, expiresAt: r.expires_at };
     },
-    /** 库是空的时候写入初始配置（首次部署、演示） */
+    /** 库是空的时候写入初始配置（首次部署、演示）。没有单独给出发布内容时，看板全部直接发布 */
     async seed(config: BIConfig, text = '初始化') {
       if ((await db.all('SELECT kind FROM anbi_doc LIMIT 1')).length) return false;
-      await commit(SYSTEM, [...docsOf(config)].map(([k, body]) => ({ ...parseKey(k), body, base: 0 })), { by: 'system', command: 'seed', text });
+      const c = Object.keys(config.published ?? {}).length ? config : { ...config, published: config.dashboards };
+      await commit(SYSTEM, [...docsOf(c)].map(([k, body]) => ({ ...parseKey(k), body, base: 0 })), { by: 'system', command: 'seed', text });
       return true;
     },
     subscribe(fn: (e: ConfigEvent) => void) { subs.add(fn); return () => { subs.delete(fn); }; }

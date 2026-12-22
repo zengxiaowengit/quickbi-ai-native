@@ -6,7 +6,7 @@ import { useEngine } from '../context';
 import { Field, Group, Modal, Select, useRun } from './kit';
 
 type Role = '' | 'dim' | 'measure';
-interface Row { col: string; type?: string; comment?: string; role: Role; key: string; label: string; agg?: 'sum' | 'count'; unit?: string; percent?: boolean; decimals?: number; keep: Partial<DimDef & MeasureDef> }
+interface Row { col: string; type?: string; comment?: string; role: Role; key: string; label: string; agg?: MeasureDef['agg']; unit?: string; percent?: boolean; decimals?: number; keep: Partial<DimDef & MeasureDef> }
 interface Ratio { key: string; label: string; a: string; b: string; percent: boolean; unit?: string; desc?: string }
 
 const NUM = /int|decimal|double|float|numeric|real/i, DATE = /^date/i;
@@ -27,7 +27,7 @@ function fromRows(base: Pick<Dataset, 'id' | 'title' | 'desc' | 'table' | 'dateF
   for (const r of rows) {
     const col = r.key !== r.col ? { column: r.col } : {};
     if (r.role === 'dim') dims[r.key] = { ...r.keep, label: r.label, ...col };
-    if (r.role === 'measure') measures[r.key] = { ...r.keep, label: r.label, ...col, ...(r.agg === 'count' && { agg: 'count' }), ...(r.unit && { unit: r.unit }), ...(r.percent && { format: 'percent' }), ...(r.decimals != null && { decimals: r.decimals }) };
+    if (r.role === 'measure') measures[r.key] = { ...r.keep, label: r.label, ...col, ...(r.agg && r.agg !== 'sum' && { agg: r.agg }), ...(r.unit && { unit: r.unit }), ...(r.percent && { format: 'percent' }), ...(r.decimals != null && { decimals: r.decimals }) };
   }
   for (const x of ratios) measures[x.key] = { label: x.label, ratio: [x.a, x.b], ...(x.percent && { format: 'percent' }), ...(x.unit && { unit: x.unit }), ...(x.desc && { desc: x.desc }) };
   // JSON 往返去掉值为 undefined 的属性（如没填的说明）
@@ -62,7 +62,7 @@ function DatasetForm({ id, onSaved, onDeleted }: { id?: string; onSaved(id: stri
   const checked = useMemo(() => { try { return { ds: checkDataset(clone(draft())), err: '' }; } catch (x) { return { ds: null, err: (x as Error).message }; } }, [base, rows, ratios]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function readColumns() {
-    const r = await run<{ columns: Column[] }>('list_columns', { table: base.table.trim() });
+    const r = await run<{ columns: Column[] }>('describe_table', { table: base.table.trim() });
     if (!r) return;
     setCols(r.columns);
     const have = new Set(rows.map(x => x.col));
@@ -119,7 +119,7 @@ function DatasetForm({ id, onSaved, onDeleted }: { id?: string; onSaved(id: stri
                   <td><select className="inp" aria-label={`${r.col} 用途`} value={r.role} onChange={ev => upd(i, { role: ev.target.value as Role })}><option value="">不用</option><option value="dim">维度</option><option value="measure">指标</option></select></td>
                   <td><input className="inp" aria-label={`${r.col} 字段 key`} value={r.key} disabled={!r.role} onChange={ev => upd(i, { key: ev.target.value })} /></td>
                   <td><input className="inp" aria-label={`${r.col} 名称`} value={r.label} disabled={!r.role} maxLength={20} onChange={ev => upd(i, { label: ev.target.value })} /></td>
-                  <td>{r.role === 'measure' && <select className="inp" aria-label={`${r.col} 汇总方式`} value={r.agg ?? 'sum'} onChange={ev => upd(i, { agg: ev.target.value as 'sum' | 'count' })}><option value="sum">求和</option><option value="count">计数</option></select>}</td>
+                  <td>{r.role === 'measure' && <select className="inp" aria-label={`${r.col} 汇总方式`} value={r.agg ?? 'sum'} onChange={ev => upd(i, { agg: ev.target.value as MeasureDef['agg'] })}><option value="sum">求和</option><option value="count">计数</option><option value="distinct">去重计数</option><option value="max">最大</option><option value="min">最小</option><option value="avg">平均</option></select>}</td>
                   <td>{r.role === 'measure' && <input className="inp" aria-label={`${r.col} 单位`} value={r.unit ?? ''} maxLength={10} onChange={ev => upd(i, { unit: ev.target.value || undefined })} />}</td>
                   <td>{r.role === 'measure' && <select className="inp" aria-label={`${r.col} 格式`} value={r.percent ? 'p' : r.decimals != null ? String(r.decimals) : ''} onChange={ev => upd(i, ev.target.value === 'p' ? { percent: true, decimals: undefined } : { percent: false, decimals: ev.target.value ? +ev.target.value : undefined })}>
                     <option value="">数值</option><option value="0">整数</option><option value="2">2 位小数</option><option value="p">百分比</option></select>}</td>

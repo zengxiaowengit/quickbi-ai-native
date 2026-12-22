@@ -1,0 +1,556 @@
+// 修改类命令：改目录、看板、组件、数据集。改的都是草稿，发布后看的人才能看到；都能撤销，每一步都有历史版本。
+import { expandControl } from '../controls';
+import { docKey, DOC_NAMES, MENU_KEY, parseKey } from '../docs';
+import type { Engine } from '../engine';
+import { areaWidgets, autoLayout, layoutRects, moveRect, type Rect } from '../layout';
+import { patchWidget } from '../patch';
+import { changeDefault, swapDataset } from '../remap';
+import { A, I, N, O, S, type Schema } from '../schema';
+import { fromTemplate, TEMPLATES, type TemplateId } from '../templates';
+import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, WidgetDef } from '../types';
+import { clone, fail, list } from '../util';
+import { checkDataset, ID_RE, MAX_WIDGETS } from '../validate';
+import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, newId, putInMenu, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDS, type CommandDef } from './shared';
+
+/** 当前看板的草稿。修改类命令都改草稿，和页面上正在看草稿还是已发布的内容无关 */
+const draft = (e: Engine, c: BIConfig = e.conf): Dashboard => c.dashboards[e.state.dash];
+const find = (e: Engine, id: string): WidgetDef => draft(e).widgets.find(w => w.id === id) ?? fail(`当前看板没有组件 ${id}。可用：${list(draft(e).widgets.map(w => w.id))}`);
+const names = (e: Engine, ids: string[]) => ids.map(id => draft(e).widgets.find(w => w.id === id)?.title ?? id).join('、');
+const pick = (a: { widget?: string; widgets?: string[] }): string[] => { const ids = [...new Set([...(a.widget ? [a.widget] : []), ...(a.widgets ?? [])])]; return ids.length ? ids : fail('请给 widget 或 widgets'); };
+const tabOf = (d: Dashboard, id: string): BoardTab => d.tabs?.find(t => t.id === id) ?? fail(`没有页签 ${id}。可用：${d.tabs?.map(t => `${t.id}（${t.title}）`).join('、') || '（看板没有页签，先用 add_tab 新建）'}`);
+/** 命令里的页签参数：空字符串是页签上方的公共区 */
+const place = (d: Dashboard, w: WidgetDef, tab: string | undefined) => { if (tab) { tabOf(d, tab); w.tab = tab; } else delete w.tab; };
+const TAB_ARG = S('页签 id；空字符串表示页签上方的公共区');
+/** 控件所在的列表：看板自己的，或者某个页签的。看板没有写 controls 时先按默认值补上 */
+function controlList(e: Engine, d: Dashboard, tab: string | null): (string | Control)[] {
+  if (tab) return (tabOf(d, tab).controls ??= []);
+  return (d.controls ??= e.controls(null).map(({ tab: _t, ...c }) => (c.kind === 'date' && c.id === 'date' ? 'date' : c.field === c.id && c.kind === 'select' ? c.id : c)));
+}
+function findControl(e: Engine, d: Dashboard, id: string) {
+  for (const tab of [null, ...(d.tabs ?? []).map(t => t.id)]) {
+    const l = controlList(e, d, tab), i = l.findIndex(c => expandControl(c, tab).id === id);
+    if (i >= 0) return { list: l, i, tab };
+  }
+  return fail(`没有查询控件 ${id}。可用：${list(e.allControls().map(c => c.id))}`);
+}
+const RECT: Schema = O({ widget: WID, x: N('左边位置（0–12 栅格，0.5 的倍数）'), y: I('上边位置（像素，8 的倍数）', 0, 100000), w: N('宽度（栅格）'), h: I('高度（像素，含标题）', 48, 4000) }, ['widget']);
+const setRects = (d: Dashboard, rs: Map<string, Rect>) => d.widgets.forEach(w => { const r = rs.get(w.id); if (r) Object.assign(w, r); });
+
+export const editCommands: Record<string, CommandDef> = {
+  // ———————————————— 目录 ————————————————
+  create_folder: {
+    kind: 'edit', board: false, title: '新建目录', desc: '在左侧目录新建一个文件夹。index 为位置（从 0 开始），省略放最后。', params: O({ title: S('名称，1–20 字'), id: S('英文短 id，可省略'), index: I('位置', 0, 100) }, ['title']),
+    say: a => a.title,
+    run(a: { title: string; id?: string; index?: number }, e) {
+      const id = e.edit(c => {
+        const id = a.id ?? newId('f', x => c.menu.some(g => g.id === x));
+        if (!ID_RE.test(id)) fail('目录 id 只能用字母开头的英文、数字、下划线、短横线');
+        if (c.menu.some(g => g.id === id)) fail(`目录 id ${id} 已存在`);
+        if (c.menu.some(g => g.title === a.title.trim())) fail(`已经有名为「${a.title.trim()}」的目录`);
+        c.menu.splice(a.index ?? c.menu.length, 0, { id, title: a.title.trim(), items: [] });
+        return id;
+      });
+      return { page: 1, folder: id };
+    }
+  },
+  update_folder: {
+    kind: 'edit', board: false, title: '修改目录', desc: '重命名目录，或调整它在目录列表里的位置。', params: O({ folder: FID, title: S('新名称'), index: I('新位置', 0, 100) }, ['folder']),
+    say: (a, e) => `${ftitle(e, a.folder)}${a.title ? ` → ${a.title}` : ''}`,
+    run(a: { folder: string; title?: string; index?: number }, e) {
+      e.edit(c => {
+        const g = folder(c, a.folder);
+        if (a.title != null) {
+          if (c.menu.some(x => x !== g && x.title === a.title!.trim())) fail(`已经有名为「${a.title.trim()}」的目录`);
+          g.title = a.title.trim();
+        }
+        if (a.index != null) { c.menu.splice(c.menu.indexOf(g), 1); c.menu.splice(a.index, 0, g); }
+      });
+      return 'chrome';
+    }
+  },
+  delete_folder: {
+    kind: 'edit', board: false, title: '删除目录', desc: '删除目录。目录里还有看板时，需要用 moveTo 指定把它们移到哪个目录。', params: O({ folder: FID, moveTo: S('看板移到哪个目录') }, ['folder']),
+    say: (a, e) => ftitle(e, a.folder),
+    run(a: { folder: string; moveTo?: string }, e) {
+      e.edit(c => {
+        const g = folder(c, a.folder);
+        if (g.items.length) {
+          if (!a.moveTo) fail(`目录「${g.title}」里还有 ${g.items.length} 个看板，请用 moveTo 指定移到哪个目录`);
+          if (a.moveTo === a.folder) fail('moveTo 不能是要删除的目录');
+          folder(c, a.moveTo!).items.push(...g.items);
+        }
+        c.menu = c.menu.filter(x => x !== g);
+      });
+      return 'chrome';
+    }
+  },
+
+  // ———————————————— 看板 ————————————————
+  create_dashboard: {
+    kind: 'edit', board: false, title: '新建看板',
+    desc: `新建看板并打开（草稿，发布后别人才看得到）。dataset 用 list_datasets 选；folder 省略时放在当前看板所在目录。三种写法：给 template，按数据集自动生成一个能用的看板再改（${Object.entries(TEMPLATES).map(([k, t]) => `${k} ${t.title}：${t.desc}`).join('；')}）；用 widgets 一次给全；先建空看板再 add_widget。内容多时用 tabs 分页签，widget.tab 写页签 id。`,
+    params: O({ id: S('英文短 id，可省略'), title: S('标题，1–30 字'), desc: S('看板说明'), dataset: S('默认数据集 id'), folder: FID, template: S('模板', { enum: Object.keys(TEMPLATES) }), controls: CONTROLS, tabs: A(TAB, '页签'), widgets: A(WIDGET), refresh: I('自动刷新间隔（秒）', 5, 86400), canvas: S('grid 自动对齐（默认）、free 自由摆放可叠放', { enum: ['grid', 'free'] }), access: S('权限方式：user 按打开人的数据权限（默认）、menu 能打开的人看到的数都一样', { enum: ['user', 'menu'] }) }, ['title']),
+    say: a => a.title,
+    async run(a: { id?: string; title: string; dataset?: string; folder?: string; template?: TemplateId; widgets?: WidgetDef[]; tabs?: BoardTab[] } & Partial<Pick<Dashboard, 'desc' | 'controls' | 'refresh' | 'canvas' | 'access'>>, e) {
+      const ds = e.dataset(a.dataset ?? (e.hasBoard() ? e.board().dataset : fail(`请指定 dataset。可用：${list(Object.keys(e.conf.datasets))}`)));
+      if (a.template && a.widgets?.length) fail('template 和 widgets 只能用一个');
+      const t = a.template ? fromTemplate(a.template, ds) : null;
+      const id = e.edit(c => {
+        const id = a.id ?? newId('board', x => Object.hasOwn(c.dashboards, x));
+        if (!ID_RE.test(id)) fail('id 只能用字母开头的英文、数字、下划线、短横线');
+        if (Object.hasOwn(c.dashboards, id)) fail(`看板 id ${id} 已存在`);
+        if (!c.menu.length) c.menu.push({ id: 'f1', title: '我的看板', items: [] });
+        const fid = a.folder ?? e.folderOf(e.state.dash)?.id ?? c.menu[0].id, tabs = (a.tabs ?? t?.tabs)?.map((x, i) => ({ ...x, id: x.id || `t${i + 1}` })), controls = a.controls ?? t?.controls;
+        const d: Dashboard = c.dashboards[id] = { title: a.title.trim(), ...(a.desc && { desc: a.desc }), dataset: ds.id, ...(controls && { controls }), ...(tabs?.length && { tabs }), ...(a.canvas && { canvas: a.canvas }), ...(a.refresh && { refresh: a.refresh }), ...(a.access && { access: a.access }), widgets: [] };
+        putInMenu(c, id, fid);
+        (a.widgets ?? t?.widgets ?? []).forEach(w => e.addWidget(d.widgets, w, c, ds.id));
+        return id;
+      });
+      e.state.back = null;
+      await e.openBoard(id);
+      return { page: 1, dashboard: id, ...layoutOf(e) };
+    }
+  },
+  update_dashboard: {
+    kind: 'edit', title: '修改看板', desc: '修改看板标题、说明、默认数据集、自动刷新、权限方式、画布方式、手机显示，或移动到其他目录 / 位置（folder、index）。改 dataset 只换“默认”是哪个，现有组件看到的数据不变；要把组件一起换成新数据集用 swap_dataset。',
+    params: O({
+      dashboard: DID, title: S('新标题'), desc: S('看板说明'), folder: FID, index: I('在目录里的位置', 0, 200), dataset: S('默认数据集 id'), controls: CONTROLS, refresh: I('自动刷新间隔（秒），0 表示关闭', 0, 86400),
+      access: S('user 按打开人的数据权限；menu 只按菜单，能打开的人看到的数都一样（用平台账号查）', { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐；free 自由摆放，可以叠放', { enum: ['grid', 'free'] }),
+      mobile: O({ order: A(S('组件 id'), '手机上的组件顺序'), hidden: A(S('组件 id'), '手机上不显示的组件') }, [], '手机显示')
+    }),
+    say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}：${[a.title && '标题', a.desc != null && '说明', a.controls && '查询控件', (a.folder || a.index != null) && '位置', a.dataset && '默认数据集', a.refresh != null && '自动刷新', a.access && '权限方式', a.canvas && '画布方式', a.mobile && '手机显示'].filter(Boolean).join('、')}`,
+    run(x: { dashboard?: string; folder?: string; index?: number } & Partial<Dashboard>, e) {
+      const a = { ...x, dashboard: x.dashboard ?? e.state.dash };
+      e.board(a.dashboard);
+      e.edit(c => {
+        if (a.dataset) c.dashboards[a.dashboard] = changeDefault(c.dashboards[a.dashboard], e.dataset(a.dataset).id);
+        const d = c.dashboards[a.dashboard];
+        if (a.title != null) d.title = a.title.trim();
+        if (a.desc != null) a.desc ? (d.desc = a.desc) : delete d.desc;
+        if (a.controls) d.controls = a.controls;
+        if (a.refresh != null) a.refresh ? (d.refresh = a.refresh) : delete d.refresh;
+        if (a.access) a.access === 'menu' ? (d.access = 'menu') : delete d.access;
+        // 换成自由摆放时，把现在的位置固定下来，画面不变
+        if (a.canvas && a.canvas !== (d.canvas ?? 'grid')) {
+          for (const t of [null, ...(d.tabs ?? []).map(t => t.id)]) setRects(d, layoutRects(areaWidgets(d, t), e.types, d.canvas));
+          a.canvas === 'free' ? (d.canvas = 'free') : delete d.canvas;
+        }
+        if (a.mobile) (a.mobile.order?.length || a.mobile.hidden?.length) ? (d.mobile = a.mobile) : delete d.mobile;
+        if (a.folder || a.index != null) {
+          const fid = a.folder ?? e.folderOf(a.dashboard)!.id;
+          folder(c, fid);
+          removeFromMenu(c, a.dashboard);
+          putInMenu(c, a.dashboard, fid, a.index);
+        }
+      });
+      return a.dashboard === e.state.dash && Object.keys(a).some(k => !['dashboard', 'title', 'desc', 'folder', 'index'].includes(k)) ? 'page' : 'chrome';
+    }
+  },
+  copy_dashboard: {
+    kind: 'edit', title: '复制看板', desc: '复制一个看板（含全部组件），放在同一目录或指定目录，并打开副本。', params: O({ dashboard: DID, title: S('副本标题，默认“原标题 副本”'), folder: FID }, ['dashboard']),
+    say: (a, e) => title(e, a.dashboard),
+    async run(a: { dashboard: string; title?: string; folder?: string }, e) {
+      const src = e.board(a.dashboard);
+      const id = e.edit(c => {
+        const id = newId('board', x => Object.hasOwn(c.dashboards, x)), copy: Dashboard = { ...clone(src), title: (a.title ?? `${src.title} 副本`).slice(0, 30) };
+        // 组件跳转到原看板自身的，副本里也跳到副本
+        copy.widgets.forEach(w => { if (w.jump === a.dashboard) w.jump = id; });
+        c.dashboards[id] = copy;
+        const fid = a.folder ?? e.folderOf(a.dashboard)!.id, g = folder(c, fid);
+        putInMenu(c, id, fid, g.items.includes(a.dashboard) ? g.items.indexOf(a.dashboard) + 1 : undefined);
+        return id;
+      });
+      await e.openBoard(id);
+      return { page: 1, dashboard: id };
+    }
+  },
+  delete_dashboard: {
+    kind: 'edit', title: '删除看板', desc: '删除看板（已发布的也一起下线），可用 undo 或 restore_version 恢复（回收站见 list_deleted）。仅在用户明确要求时使用。', params: O({ dashboard: DID }, ['dashboard']),
+    say: (a, e) => title(e, a.dashboard),
+    async run(a: { dashboard: string }, e) {
+      e.board(a.dashboard);
+      const used = [e.conf.dashboards, e.conf.published].flatMap(t => Object.entries(t).filter(([id]) => id !== a.dashboard).flatMap(([, d]) => d.widgets.filter(w => w.jump === a.dashboard).map(w => `${d.title} / ${w.title}`)));
+      if (used.length) fail(`这些组件会跳转到它，请先修改并发布：${[...new Set(used)].join('、')}`);
+      e.edit(c => { delete c.dashboards[a.dashboard]; delete c.published[a.dashboard]; removeFromMenu(c, a.dashboard); });
+      e.state.back = null;
+      e.state.favorites = e.state.favorites.filter(x => x !== a.dashboard);
+      await e.ensureOpen();
+      return 'page';
+    }
+  },
+  publish_dashboard: {
+    kind: 'edit', title: '发布看板', desc: '把看板的草稿发布出去，看的人从此看到这个版本。发布前先用 check_dashboard 检查；AI 搭好看板后先让用户确认，用户同意了再发布。', params: O({ dashboard: DID, note: S('这次改了什么') }),
+    say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}${a.note ? `（${a.note}）` : ''}`,
+    run(a: { dashboard?: string; note?: string }, e) {
+      if (!e.canPublish) fail('当前用户没有发布权限，请让有权限的人发布');
+      const id = a.dashboard ?? e.state.dash;
+      e.board(id);
+      if (!e.conf.dashboards[id].widgets.length) fail('看板还没有组件，不能发布');
+      const diff = boardDiff(e.conf.published[id] ?? null, e.conf.dashboards[id]);
+      if (e.publishState(id) === 'published') return { dashboard: id, published: true, changes: '草稿和线上一致，不用重新发布' };
+      e.edit(c => { c.published[id] = clone(c.dashboards[id]); });
+      return { page: 1, dashboard: id, published: true, changes: diff };
+    }
+  },
+  unpublish_dashboard: {
+    kind: 'edit', title: '下线看板', desc: '看的人不能再看到这个看板，草稿保留。仅在用户明确要求时使用。', params: O({ dashboard: DID }),
+    say: (a, e) => title(e, a.dashboard ?? e.state.dash),
+    run(a: { dashboard?: string }, e) {
+      if (!e.canPublish) fail('当前用户没有发布权限');
+      const id = a.dashboard ?? e.state.dash;
+      if (!e.conf.published[id]) fail('这个看板还没有发布');
+      e.edit(c => { delete c.published[id]; });
+      return { page: 1, dashboard: id };
+    }
+  },
+  discard_draft: {
+    kind: 'edit', title: '放弃草稿', desc: '丢掉还没发布的修改，草稿恢复成线上的样子。可以撤销。', params: O({ dashboard: DID }),
+    say: (a, e) => title(e, a.dashboard ?? e.state.dash),
+    run(a: { dashboard?: string }, e) {
+      const id = a.dashboard ?? e.state.dash;
+      if (!e.conf.published[id]) fail('这个看板还没有发布过，没有可以恢复的线上版本');
+      e.edit(c => { c.dashboards[id] = clone(c.published[id]); });
+      return { page: 1, dashboard: id };
+    }
+  },
+  swap_dataset: {
+    kind: 'edit', title: '更换数据集', desc: '把当前看板里用到某个数据集的组件和查询条件，换成另一个数据集。字段按同名对应；名字不一样的在 map 里写 { 旧字段: 新字段 }。有对不上的字段时整体不生效，并说明是哪个组件的哪个字段。',
+    params: O({ from: S('原来的数据集 id，默认是看板的默认数据集'), to: S('新数据集 id'), map: { type: 'object', description: '字段对应：{ 旧字段: 新字段 }' } }, ['to']),
+    say: (a, e) => `${e.conf.datasets[a.from ?? draft(e).dataset]?.title} → ${e.conf.datasets[a.to]?.title ?? a.to}`,
+    run(a: { from?: string; to: string; map?: Record<string, string> }, e) {
+      const from = e.dataset(a.from ?? draft(e).dataset).id, to = e.dataset(a.to).id;
+      if (from === to) fail('新旧数据集相同');
+      e.edit(c => { c.dashboards[e.state.dash] = swapDataset(draft(e, c), from, to, a.map); });
+      return { page: 1, ...layoutOf(e) };
+    }
+  },
+
+  // ———————————————— 查询控件、页签 ————————————————
+  add_control: {
+    kind: 'edit', title: '添加查询控件', desc: "给看板（或某个页签）添加一个查询控件：日期、下拉、树形下拉、数值范围、文字包含。写 field 就是下拉；其他方式写 kind。", params: O({ control: { ...CONTROL, required: [] }, tab: S('页签 id，不写时加在整个看板上'), index: I('位置', 0, 20) }, ['control']),
+    say: (a, e) => a.control.label ?? (a.control.kind === 'date' ? '日期' : e.label(a.control.field ?? a.control.levels?.[0] ?? '')),
+    run(a: { control: Partial<Control>; tab?: string; index?: number }, e) {
+      const id = e.edit(c => {
+        const d = draft(e, c), l = controlList(e, d, a.tab || null), all = new Set([null, ...(d.tabs ?? []).map(t => t.id)].flatMap(t => controlList(e, d, t).map(x => expandControl(x, t).id)));
+        const kind = a.control.kind ?? 'select', base = (a.tab ? `${a.tab}.` : '') + (kind === 'date' ? 'date' : a.control.field ?? a.control.levels?.[0] ?? kind);
+        const x = { ...a.control, kind, id: a.control.id ?? (all.has(base) ? newId(`${base}_`, y => all.has(y)) : base) } as Control;
+        l.splice(a.index ?? l.length, 0, x);
+        return x.id;
+      });
+      e.applyDefaults();
+      return { page: 1, control: id };
+    }
+  },
+  update_control: {
+    kind: 'edit', title: '修改查询控件', desc: '修改查询控件，只传要改的属性，null 表示删除这个属性；index 调整位置，tab 移到别的页签（空字符串表示整个看板）。', params: O({ control: S('控件 id，见 get_state 的 controls'), patch: { type: 'object', description: '同查询控件定义的属性' }, index: I('新位置', 0, 20), tab: S('页签 id，空字符串表示整个看板') }, ['control']),
+    say: a => a.control,
+    run(a: { control: string; patch?: Record<string, unknown>; index?: number; tab?: string }, e) {
+      e.edit(c => {
+        const d = draft(e, c), { list: l, i, tab } = findControl(e, d, a.control), { tab: _t, ...old } = expandControl(l[i], tab);
+        if (a.patch && 'id' in a.patch && a.patch.id !== old.id) fail('不能修改控件 id');
+        const next = a.patch || (a.tab != null && a.tab !== (tab ?? '')) ? (patchWidget(old, a.patch ?? {}) as Control) : l[i], to = a.tab == null ? l : controlList(e, d, a.tab || null);
+        l.splice(i, 1);
+        to.splice(a.index ?? (to === l ? i : to.length), 0, next);
+      });
+      e.state.filters = e.state.filters.filter(f => f.control !== a.control);
+      e.applyDefaults();
+      return { page: 1, control: a.control };
+    }
+  },
+  remove_control: {
+    kind: 'edit', title: '移除查询控件', desc: '移除一个查询控件，它的条件一起清掉。', params: O({ control: S('控件 id') }, ['control']),
+    say: a => a.control,
+    run(a: { control: string }, e) {
+      e.edit(c => {
+        const d = draft(e, c), { list: l, i } = findControl(e, d, a.control);
+        l.splice(i, 1);
+        for (const t of [null, ...(d.tabs ?? []).map(t => t.id)]) for (const x of controlList(e, d, t)) if (typeof x !== 'string' && x.parent === a.control) delete x.parent;
+      });
+      e.state.filters = e.state.filters.filter(f => f.control !== a.control);
+      delete e.state.ranges[a.control];
+      return { page: 1 };
+    }
+  },
+  add_tab: {
+    kind: 'edit', title: '添加页签', desc: '给看板添加页签。看板第一次加页签时，现有组件都放进这个页签；widgets 可以指定把哪些组件移进来。没有放进任何页签的组件在页签上方，切换页签时一直显示（适合放指标卡）。',
+    params: O({ title: S('名称，1–20 字'), id: S('英文短 id，可省略'), index: I('位置', 0, 11), widgets: WIDS, controls: CONTROLS }, ['title']),
+    say: a => a.title,
+    run(a: { title: string; id?: string; index?: number; widgets?: string[]; controls?: (string | Control)[] }, e) {
+      a.widgets?.forEach(id => find(e, id));
+      const id = e.edit(c => {
+        const d = draft(e, c), first = !d.tabs?.length, ts = (d.tabs ??= []), id = a.id ?? newId('t', x => ts.some(t => t.id === x));
+        ts.splice(a.index ?? ts.length, 0, { id, title: a.title.trim(), ...(a.controls && { controls: a.controls }) });
+        const move = new Set(a.widgets ?? (first ? d.widgets.map(w => w.id) : []));
+        for (const w of d.widgets) if (move.has(w.id)) { w.tab = id; if (a.widgets) { delete w.x; delete w.y; } }
+        return id;
+      });
+      e.state.tab = id;
+      return { page: 1, tab: id };
+    }
+  },
+  update_tab: {
+    kind: 'edit', title: '修改页签', desc: '重命名页签、调整顺序，或设置这个页签自己的查询控件。', params: O({ tab: S('页签 id'), title: S('新名称'), index: I('新位置', 0, 11), controls: CONTROLS }, ['tab']),
+    say: (a, e) => `${draft(e).tabs?.find(t => t.id === a.tab)?.title ?? a.tab}${a.title ? ` → ${a.title}` : ''}`,
+    run(a: { tab: string; title?: string; index?: number; controls?: (string | Control)[] }, e) {
+      e.edit(c => {
+        const d = draft(e, c), t = tabOf(d, a.tab);
+        if (a.title != null) t.title = a.title.trim();
+        if (a.controls) a.controls.length ? (t.controls = a.controls) : delete t.controls;
+        if (a.index != null) { d.tabs!.splice(d.tabs!.indexOf(t), 1); d.tabs!.splice(a.index, 0, t); }
+      });
+      return { page: 1 };
+    }
+  },
+  remove_tab: {
+    kind: 'edit', title: '移除页签', desc: '移除页签。里面的组件默认一起删除；moveTo 写别的页签 id，或空字符串（页签上方的公共区），组件就移过去。', params: O({ tab: S('页签 id'), moveTo: TAB_ARG }, ['tab']),
+    say: (a, e) => draft(e).tabs?.find(t => t.id === a.tab)?.title ?? a.tab,
+    run(a: { tab: string; moveTo?: string }, e) {
+      if (a.moveTo === a.tab) fail('moveTo 不能是要移除的页签');
+      e.edit(c => {
+        const d = draft(e, c); tabOf(d, a.tab);
+        d.tabs = d.tabs!.filter(t => t.id !== a.tab);
+        if (!d.tabs.length) delete d.tabs;
+        if (a.moveTo == null && d.tabs) d.widgets = d.widgets.filter(w => w.tab !== a.tab);
+        else for (const w of d.widgets) if (w.tab === a.tab) { place(d, w, a.moveTo); if (d.tabs) { delete w.x; delete w.y; } }
+        dropRefs(d);
+      });
+      return { page: 1 };
+    }
+  },
+
+  // ———————————————— 组件 ————————————————
+  add_widget: {
+    kind: 'edit', title: '添加组件', desc: '在当前看板添加一个组件。看板有页签时默认放进当前页签，widget.tab 可以指定（空字符串表示页签上方的公共区）。after 指定放在哪个组件后面，省略则放最后。', params: O({ widget: WIDGET, after: S('组件 id') }, ['widget']),
+    say: a => a.widget?.title,
+    run(a: { widget: WidgetDef; after?: string }, e) {
+      const id = e.edit(c => {
+        const d = draft(e, c), l = d.widgets, i = a.after ? l.findIndex(w => w.id === a.after) : l.length - 1, w = clone(a.widget);
+        if (i < 0 && a.after) fail(`没有组件 ${a.after}`);
+        place(d, w, w.tab ?? (a.after ? l[i].tab : e.tab() ?? undefined));
+        const id = e.addWidget(l, w, c, d.dataset, i + 1), p = a.after ? l[i] : null, n = l[i + 1];
+        // 前一个组件有固定位置：新组件放在它正下方，后面的往下让
+        if (p?.x != null && n.x == null) Object.assign(n, { x: Math.min(p.x, 12 - n.w), y: p.y! + (p.h ?? 336) });
+        return id;
+      });
+      return { page: 1, focus: id, widget: id, ...layoutOf(e) };
+    }
+  },
+  update_widget: {
+    kind: 'edit', title: '修改组件', desc: '修改组件配置，只传要改的属性，没传的保持不变；值为 null 表示删除这个属性。style 按设置项合并：只传要改的设置，例如 {"style":{"ref":{"value":"avg"}}} 加平均线，已有的数据标签等设置不变；某项为 null 表示去掉这项设置；colors、formats、names 再按维度取值 / 字段合并。辅助线 ref、条件格式 rules、单个指标的格式整体替换；dims、measures、calc、filters、tips 等数组也整体替换，要在数组里追加，先用 get_state 读出原来的再一起传。返回的 updated 是修改后这些属性的完整值。只改 title、w、h、style 时保留下钻等查看状态。',
+    params: O({ widget: WID, patch: { type: 'object', description: '同组件定义的属性' } }, ['widget', 'patch']),
+    say: (a, e) => `${find(e, a.widget).title}：${Object.keys(a.patch ?? {}).map(k => FIELD_NAMES[k] ?? k).join('、')}`,
+    run(a: { widget: string; patch: Record<string, unknown> }, e) {
+      const n = patchAll(e, [{ widget: a.widget, patch: a.patch }])[0] as unknown as Record<string, unknown>;
+      return { page: 1, focus: a.widget, widget: a.widget, updated: Object.fromEntries(Object.keys(a.patch).map(k => [k, n[k] ?? null])), ...layoutOf(e) };
+    }
+  },
+  update_widgets: {
+    kind: 'edit', title: '批量修改组件', desc: '一次改多个组件，算一步，可以一起撤销。同样的修改用 widgets + patch；每个改得不一样用 items。patch 的规则同 update_widget。', params: O({ widgets: WIDS, patch: { type: 'object', description: '对 widgets 里每个组件做同样的修改' }, items: A(O({ widget: WID, patch: { type: 'object', description: '这个组件的修改' } }, ['widget', 'patch'])) }),
+    say: (a, e) => { const ids = a.items?.map((x: { widget: string }) => x.widget) ?? a.widgets ?? []; return `${ids.length} 个（${names(e, ids)}）`; },
+    run(a: { widgets?: string[]; patch?: Record<string, unknown>; items?: { widget: string; patch: Record<string, unknown> }[] }, e) {
+      const items = a.items ?? (a.widgets?.length && a.patch ? a.widgets.map(widget => ({ widget, patch: a.patch! })) : fail('请给 widgets 和 patch，或 items'));
+      patchAll(e, items);
+      return { page: 1, widgets: items.map(x => x.widget), ...layoutOf(e) };
+    }
+  },
+  copy_widget: {
+    kind: 'edit', title: '复制组件', desc: '复制一个或多个组件。默认放在原组件后面；tab 放到别的页签，dashboard 放到别的看板（不会切换过去）。', params: O({ widget: WID, widgets: WIDS, tab: TAB_ARG, dashboard: S('目标看板 id，默认当前看板') }),
+    say: (a, e) => `${names(e, pick(a))}${a.dashboard ? ` 到 ${title(e, a.dashboard)}` : ''}`,
+    run(a: { widget?: string; widgets?: string[]; tab?: string; dashboard?: string }, e) {
+      const src = pick(a).map(id => find(e, id)), from = draft(e).dataset, other = a.dashboard != null && a.dashboard !== e.state.dash;
+      if (other) e.board(a.dashboard);
+      const ids = e.edit(c => {
+        const d = other ? c.dashboards[a.dashboard!] : draft(e, c);
+        if (d.widgets.length + src.length > MAX_WIDGETS) fail(`一个看板最多 ${MAX_WIDGETS} 个组件`);
+        return src.map(s => {
+          const { id: _id, x: _x, y: _y, ...rest } = clone(s), w = { ...rest, title: other ? s.title : `${s.title} 副本`.slice(0, 40) } as WidgetDef;
+          if ((s.dataset ?? from) !== d.dataset) w.dataset = s.dataset ?? from;
+          place(d, w, a.tab ?? (other ? d.tabs?.[0]?.id : s.tab));
+          return e.addWidget(d.widgets, w, c, d.dataset, !other && a.tab == null ? d.widgets.findIndex(x => x.id === s.id) + 1 : undefined);
+        });
+      });
+      return other ? { page: 1, dashboard: a.dashboard, widgets: ids } : { page: 1, focus: ids.at(-1), widget: ids[0], widgets: ids, ...layoutOf(e) };
+    }
+  },
+  move_widget: {
+    kind: 'edit', title: '移动组件', desc: '调整组件的顺序或页签。index 是在所在区域里的第几个（从 0 开始），整个区域按新顺序从左到右重新排；tab 移到别的页签；layer 调整自由摆放时的上下层。要精确摆放用 arrange_widgets。',
+    params: O({ widget: WID, widgets: WIDS, index: I('目标位置', 0, 100), tab: TAB_ARG, layer: S('front 最上层、back 最下层', { enum: ['front', 'back'] }) }),
+    say: (a, e) => `${names(e, pick(a))}${a.index != null ? ` 到第 ${a.index + 1} 位` : a.tab != null ? ` 到${draft(e).tabs?.find(t => t.id === a.tab)?.title ?? '公共区'}` : a.layer === 'front' ? ' 到最上层' : a.layer ? ' 到最下层' : ''}`,
+    run(a: { widget?: string; widgets?: string[]; index?: number; tab?: string; layer?: 'front' | 'back' }, e) {
+      const ids = pick(a); ids.forEach(id => find(e, id));
+      if (a.index == null && a.tab == null && !a.layer) fail('请给 index、tab 或 layer');
+      e.edit(c => {
+        const d = draft(e, c), moving = d.widgets.filter(w => ids.includes(w.id));
+        if (a.tab != null) for (const w of moving) { if ((w.tab ?? '') !== a.tab) { delete w.x; delete w.y; } place(d, w, a.tab); }
+        if (a.layer) { const rest = d.widgets.filter(w => !ids.includes(w.id)); d.widgets = a.layer === 'front' ? [...rest, ...moving] : [...moving, ...rest]; }
+        if (a.index == null) return;
+        const tab = d.tabs?.length ? moving[0].tab ?? null : null, area = areaWidgets(d, tab), rs = layoutRects(area, e.types, d.canvas);
+        const seq = area.filter(w => !ids.includes(w.id)).sort((x, y) => rs.get(x.id)!.y - rs.get(y.id)!.y || rs.get(x.id)!.x - rs.get(y.id)!.x);
+        seq.splice(a.index, 0, ...moving);
+        seq.forEach(w => { delete w.x; delete w.y; });
+        const set = new Set(seq);
+        d.widgets = [...d.widgets.filter(w => !set.has(w)), ...seq];
+      });
+      return { page: 1, focus: ids[0], widget: ids[0], ...layoutOf(e) };
+    }
+  },
+  arrange_widgets: {
+    kind: 'edit', title: '摆放组件', desc: '精确设置组件的位置和大小，等同于在画布上拖动和拉伸：x、w 是 12 栅格（0.5 的倍数），y、h 是像素（8 的倍数，h 含标题），没写的保持不变。一次给多个时按给的位置放，互相重叠的（自由摆放除外）往下让。只想排整齐用 auto_layout。',
+    params: O({ items: A(RECT) }, ['items']),
+    say: (a, e) => names(e, a.items.map((x: { widget: string }) => x.widget)),
+    run(a: { items: ({ widget: string } & Partial<Rect>)[] }, e) {
+      if (!a.items.length) fail('items 不能为空');
+      a.items.forEach(x => find(e, x.widget));
+      e.edit(c => {
+        const d = draft(e, c), byTab = new Map<string | null, typeof a.items>();
+        for (const x of a.items) { const t = d.tabs?.length ? d.widgets.find(w => w.id === x.widget)!.tab ?? null : null; byTab.set(t, [...(byTab.get(t) ?? []), x]); }
+        for (const [tab, items] of byTab) {
+          let rs = layoutRects(areaWidgets(d, tab), e.types, d.canvas);
+          if (items.length === 1 || d.canvas === 'free') for (const { widget, ...r } of items) rs = moveRect(rs, widget, r, d.canvas);
+          else {
+            for (const { widget, ...r } of items) rs.set(widget, moveRect(rs, widget, r, 'free').get(widget)!);
+            // 整体写回后再按“往上靠、不重叠”整理一遍
+            setRects(d, rs);
+            rs = layoutRects(areaWidgets(d, tab), e.types, d.canvas);
+          }
+          setRects(d, rs);
+        }
+      });
+      return { page: 1, focus: a.items[0].widget, ...layoutOf(e) };
+    }
+  },
+  auto_layout: {
+    kind: 'edit', title: '自动排版', desc: '重新排整齐：标题文字在最上，指标卡一行，走势配占比或排行，表格在最下面占满一行。搭完看板后用它，不用自己算位置。不传 tab 时排整个看板。', params: O({ tab: TAB_ARG }),
+    say: (a, e) => (a.tab ? draft(e).tabs?.find(t => t.id === a.tab)?.title ?? a.tab : ''),
+    run(a: { tab?: string }, e) {
+      e.edit(c => {
+        const d = draft(e, c), tabs = a.tab == null ? [null, ...(d.tabs ?? []).map(t => t.id)] : [a.tab ? tabOf(d, a.tab).id : null], done = tabs.flatMap(t => autoLayout(areaWidgets(d, t), e.types)), ids = new Set(done.map(w => w.id));
+        d.widgets = [...d.widgets.filter(w => !ids.has(w.id)), ...done];
+      });
+      return { page: 1, ...layoutOf(e) };
+    }
+  },
+  remove_widget: {
+    kind: 'edit', title: '移除组件', desc: '从当前看板移除一个或多个组件，可用 undo 恢复。', params: O({ widget: WID, widgets: WIDS }),
+    say: (a, e) => names(e, pick(a)),
+    run(a: { widget?: string; widgets?: string[] }, e) {
+      const ids = pick(a); ids.forEach(id => find(e, id));
+      e.edit(c => { const d = draft(e, c); d.widgets = d.widgets.filter(w => !ids.includes(w.id)); dropRefs(d); });
+      return { page: 1, ...layoutOf(e) };
+    }
+  },
+
+  // ———————————————— 数据集 ————————————————
+  save_dataset: {
+    kind: 'edit', board: false, title: '保存数据集',
+    desc: '新建或整体替换一个数据集（业务口径：来源表或 SQL、日期列、维度、指标）。先用 search_tables 找现成的结果表、describe_table 看字段，再用 preview_data 看前几行，确认没问题再保存。修改会校验所有用到它的看板（包括已发布的），删掉被组件使用的字段会失败并列出组件。改了马上对用到它的看板生效。',
+    params: O({ dataset: DATASET }, ['dataset']),
+    say: a => a.dataset?.title ?? a.dataset?.id,
+    async run(a: { dataset: Dataset }, e) {
+      const ds = checkDataset(clone(a.dataset)), isNew = !Object.hasOwn(e.conf.datasets, ds.id);
+      e.edit(c => { c.datasets[ds.id] = ds; });
+      e.forget(ds.id);
+      return { page: isNew ? undefined : 1, dataset: ds.id, created: isNew, ...(!isNew && { usedBy: boardsUsing(e.conf, ds.id).map(([, d]) => d.title) }) };
+    }
+  },
+  delete_dataset: {
+    kind: 'edit', board: false, title: '删除数据集', desc: '删除没有被任何看板使用的数据集，可撤销。', params: O({ dataset: S('数据集 id') }, ['dataset']),
+    say: (a, e) => e.conf.datasets[a.dataset]?.title ?? a.dataset,
+    run(a: { dataset: string }, e) {
+      e.dataset(a.dataset);
+      const used = boardsUsing(e.conf, a.dataset).map(([, d]) => d.title);
+      if (used.length) fail(`这些看板在用它，不能删除：${used.join('、')}`);
+      e.edit(c => { delete c.datasets[a.dataset]; });
+      return 'chrome';
+    }
+  },
+
+  // ———————————————— 版本 ————————————————
+  restore_version: {
+    kind: 'edit', board: false, title: '恢复历史版本',
+    desc: '把看板草稿、数据集或目录恢复到某个历史版本（恢复本身也是一个新版本，可以撤销）。kind 为 published 时直接把线上内容换回以前发布的版本，草稿不变，用于发布出错后马上回退。version 省略时恢复最近一个未删除的版本，用于从回收站找回。看板不在目录里时放进 folder 或第一个目录。',
+    params: O({ kind: KIND, id: S('看板或数据集 id；目录省略'), version: I('版本号', 1), folder: FID }),
+    say: (a, e) => `${a.kind === 'menu' ? '目录' : a.kind === 'dataset' ? e.conf.datasets[a.id]?.title ?? a.id : title(e, a.id ?? e.state.dash)}${a.kind === 'published' ? '的线上内容' : ''}${a.version ? ` 到版本 ${a.version}` : ''}`,
+    async run(a: { kind?: DocKind; id?: string; version?: number; folder?: string }, e) {
+      const k = keyOf(a.kind ?? 'dashboard', a.id, e), { kind, id } = parseKey(k);
+      if (kind === 'published' && !e.canPublish) fail('当前用户没有发布权限');
+      const v = a.version ?? (await e.store.history(k, 100)).find(x => !x.deleted)?.version ?? fail(`${DOC_NAMES[kind]} ${id} 没有可恢复的版本`);
+      const body = await e.store.version(k, v) ?? fail(`版本 ${v} 是删除记录，请选一个更早的版本`);
+      e.edit(c => {
+        if (kind === 'menu') c.menu = clone(body) as BIConfig['menu'];
+        else if (kind === 'dataset') c.datasets[id] = clone(body) as Dataset;
+        else c[kind === 'dashboard' ? 'dashboards' : 'published'][id] = clone(body) as Dashboard;
+        reconcileMenu(c, a.folder);
+      });
+      if (kind === 'dataset') e.forget(id);
+      if (kind === 'dashboard') await e.openBoard(id); else await e.ensureOpen();
+      return { page: 1, key: k, version: v };
+    }
+  },
+  create_release: {
+    kind: 'edit', board: false, undoable: false, title: '打发布标签', desc: '给当前全部配置打一个标签（快照），之后可以用 restore_release 整体回到这个状态。大改之前建议先打标签。', params: O({ name: S('名称，1–40 字，如“v1.2 上线前”'), note: S('说明') }, ['name']),
+    say: a => a.name,
+    async run(a: { name: string; note?: string }, e) {
+      await e.whenSaved();
+      if (e.dirty()) fail('还有修改没有保存成功，请稍后再打标签');
+      const r = await e.store.createRelease(a.name, a.note ?? '');
+      return { release: r.id, name: r.name, docs: Object.keys(r.docs).length };
+    }
+  },
+  restore_release: {
+    kind: 'edit', board: false, title: '回到发布标签', desc: '把全部配置（看板、发布的内容、数据集、目录）恢复到某个发布标签时的状态；标签之后新建的会被删除（可在回收站找回）。整体是一次修改，可以撤销。', params: O({ release: I('标签编号，见 list_releases', 1) }, ['release']),
+    say: a => `#${a.release}`,
+    async run(a: { release: number }, e) {
+      if (!e.canPublish) fail('当前用户没有发布权限');
+      const r = (await e.store.releases()).find(x => x.id === a.release) ?? fail(`没有发布标签 ${a.release}`), next: Record<DocKey, unknown | null> = {};
+      for (const [k, v] of Object.entries(r.docs)) next[k] = await e.store.version(k, v);
+      const { dashboards, datasets, published } = e.conf;
+      for (const k of [MENU_KEY, ...Object.keys(dashboards).map(id => docKey('dashboard', id)), ...Object.keys(datasets).map(id => docKey('dataset', id)), ...Object.keys(published).map(id => docKey('published', id))]) if (!(k in next)) next[k] = null;
+      e.putDocs(next, c => reconcileMenu(c));
+      Object.keys(datasets).forEach(id => e.forget(id));
+      await e.ensureOpen();
+      return { page: 1, release: r.id, name: r.name };
+    }
+  },
+  undo: {
+    kind: 'edit', board: false, title: '撤销', desc: '撤销上一次配置修改（只能撤销自己在本次会话里的修改）。', params: O(),
+    run: (_a, e) => travel(e, true)
+  },
+  redo: {
+    kind: 'edit', board: false, title: '重做', desc: '恢复刚撤销的修改。', params: O(),
+    run: (_a, e) => travel(e, false)
+  }
+};
+
+async function travel(e: Engine, back: boolean) {
+  const p = e.travel(back) ?? fail(back ? '没有可撤销的修改' : '没有可重做的修改');
+  Object.assign(e.state, { link: null, widgets: {}, dialog: null });
+  await e.ensureOpen();
+  return { page: 1, text: p.text };
+}
+/** 组件删掉后，清理控件的作用范围和手机顺序里的引用 */
+function dropRefs(d: Dashboard) {
+  const ids = new Set(d.widgets.map(w => w.id)), keep = (xs: string[]) => xs.filter(id => ids.has(id));
+  for (const l of [d.controls, ...(d.tabs ?? []).map(t => t.controls)]) for (const c of l ?? []) if (typeof c !== 'string' && c.only) { c.only = keep(c.only); if (!c.only.length) delete c.only; }
+  if (d.mobile) d.mobile = { ...(d.mobile.order && { order: keep(d.mobile.order) }), ...(d.mobile.hidden && { hidden: keep(d.mobile.hidden) }) };
+}
+/** 改一个或多个组件。只改标题、尺寸、样式时保留下钻、切换项、联动等查看状态 */
+function patchAll(e: Engine, items: { widget: string; patch: Record<string, unknown> }[]): WidgetDef[] {
+  for (const x of items) { find(e, x.widget); if ('id' in x.patch) fail('不能修改组件 id'); }
+  const out = e.edit(c => {
+    const d = draft(e, c);
+    return items.map(({ widget, patch }) => {
+      const i = d.widgets.findIndex(w => w.id === widget), old = d.widgets[i], n = patchWidget(old, patch);
+      if ('tab' in patch) { place(d, n, n.tab); if ((n.tab ?? null) !== (old.tab ?? null) && !('x' in patch)) { delete n.x; delete n.y; } }
+      // 换了数据集，换成新数据集的默认写法；变宽后超出画布的往左挪
+      if (n.x != null && n.w && n.x + n.w > 12 && !('x' in patch)) n.x = Math.max(0, 12 - n.w);
+      return (d.widgets[i] = e.checkWidget(n, c, d.dataset));
+    });
+  });
+  for (const { widget, patch } of items) {
+    if (Object.keys(patch).every(k => ['title', 'w', 'h', 'x', 'y', 'tab', 'style'].includes(k))) continue;
+    delete e.state.widgets[widget];
+    if (e.state.link?.widget === widget) e.state.link = null;
+  }
+  return out;
+}
