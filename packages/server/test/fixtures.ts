@@ -3,8 +3,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { BIConfig, Dashboard, Row, User } from '@anbi/core';
-import type { MysqlPoolLike, SqlValue } from '../src';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { BIError, type BIConfig, type Dashboard, type Row, type User } from '@anbi/core';
+import { createApi, createAudit, createDataService, createMetrics, createRepo, openSqlite, type ApiOptions, type MysqlPoolLike, type RepoOptions, type SqlDb, type SqlValue } from '../src';
 
 export const board = (title: string, o: Partial<Dashboard> = {}): Dashboard => ({ title, dataset: 'a', widgets: [{ id: 'w1', type: 'bar', title: '图', w: 6, dims: ['area'], measures: ['fee'] }], ...o });
 /** 三个看板：one、two 已发布，draft 只有草稿；two 用数据集 b */
@@ -68,3 +70,30 @@ export function fakeMysql(fail: (sql: string) => string | undefined = () => unde
   };
   return { pool, sqls, state, db };
 }
+
+/** 测试里的角色：admin 什么都能做，li 能编辑，wang 只能看 */
+export const roles: NonNullable<ApiOptions['authorize']> = (u, a) => (u.id === 'admin' ? true : a === 'admin' ? false : a === 'ai' || a === 'export' ? true : a === 'edit' ? u.id === 'li' : undefined);
+export interface Reply { status: number; body: any; headers: Headers }
+
+/** 起一个副本：真实的 HTTP 服务 + 配置库 + 访问记录。身份从 x-user 头来，只在测试里这样用 */
+export async function replica(o: { db?: SqlDb; file?: string; repoOptions?: RepoOptions; onError?(e: unknown): void; execute?(sql: string): Promise<Row[]> } & Partial<Omit<ApiOptions, 'repo' | 'data'>> = {}) {
+  const repo = await createRepo(o.db ?? openSqlite(o.file ?? ':memory:'), { poll: 20, ...o.repoOptions }), errors: unknown[] = [];
+  await repo.seed(conf());
+  const onError = (e: unknown) => { errors.push(e); };
+  const audit = createAudit({ db: repo.db, flushMs: 10, sharedAccount: 'anbi_public', onError }), metrics = createMetrics();
+  const data = createDataService(repo, { execute: o.execute ?? execute, onQuery: r => { audit.onQuery(r); metrics.onQuery(r); } });
+  const api = createApi({ repo, data, audit, metrics, authorize: roles, onError, auth: req => { const id = req.headers['x-user']; return typeof id === 'string' ? { id, name: id } : null; }, ...o });
+  const server = createServer((q, s) => { void api(q, s, (q.url ?? '/').replace(/^\/api/, '') || '/'); });
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+  async function call(user: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Reply> {
+    const res = await fetch(base + path, { method, redirect: 'manual', headers: { ...(user && { 'x-user': user }), ...(body !== undefined && { 'content-type': 'application/json' }), ...headers }, ...(body !== undefined && { body: JSON.stringify(body) }) }), text = await res.text();
+    let json: unknown = text;
+    try { json = JSON.parse(text); } catch { /* 不是 JSON 就给原文 */ }
+    return { status: res.status, body: json, headers: res.headers };
+  }
+  /** 调一条命令，出错时抛出和页面上一样的错误 */
+  const tool = async (user: string, name: string, args: object = {}, session?: string) => { const r = await call(user, 'POST', `/tools/${name}`, args, session ? { 'x-anbi-session': session } : {}); if (r.status !== 200) throw new BIError(r.body.message, r.status); return r.body.result; };
+  return { repo, api, audit, metrics, data, base, call, tool, errors, close: async () => { await api.close(); server.closeAllConnections(); await new Promise(r => server.close(r)); await audit.close(); await repo.close(); } };
+}
+export const query = (dataset = 'a', o: object = {}) => ({ dataset, dims: ['area'], measures: ['fee'], filters: [], range: { from: '2026-01-01', to: '2026-01-31' }, ...o });
