@@ -1,4 +1,4 @@
-// 边界场景测试：10 个数据场景 × 15 个组件（12 种类型），每个组合都真正画出来——
+// 边界场景测试：scenarios.ts 里的每个数据场景 × 每个组件（所有图表类型和写法），每个组合都真正画出来——
 // 图表用 ECharts 的服务端 SVG 渲染（三种尺寸），HTML 组件用 react-dom/server 渲染，
 // 检查不报错、没有 NaN / Infinity / undefined、ECharts 没有告警；再逐个检查各图表在边界上的默认表现。
 import { describe, expect, test, vi } from 'vitest';
@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { hasData, num, periods, type Engine, type WidgetData, type WidgetDef } from '@anbi/core';
-import { charts, clip, type Box, type ChartSpec } from '../src/widgets/charts';
+import { charts, clip, textWidth, type Box, type ChartSpec } from '../src/widgets/charts';
 import { chartOption, renderers } from '../src/widgets/registry';
 import { UIContext, type UI } from '../src/context';
 import { bootScenario, LIGHT, SCENARIOS, WIDGETS } from './scenarios';
@@ -86,13 +86,13 @@ describe('热力图', () => {
 
   test('列是时间，粒度跟趋势图一样按区间自动选（短区间按日、中等按周、长区间按月），可以切换；没有数据的列留空', async () => {
     const e = await bootScenario('normal'), w = e.widget('heat'), cols = async () => {
-      const d = await e.widgetData(w), s = charts.heat({ e, w: e.eff(w), d, sel: null, C: LIGHT, f: e.formatter(w) }), o = s.option as Record<string, any>;
-      return { s, g: d.grain, xs: o.xAxis.data as string[], tip: o.tooltip.formatter({ value: [0, 0, 1], color: '#000', data: { row: d.rows[0] } }) as string };
+      const d = await e.widgetData(w), s = charts.heat({ e, w: e.eff(w), d, sel: null, C: LIGHT, f: e.formatter(w) }), o = s.option as Record<string, any>, x = fit(s, 1180, 300);
+      return { s, g: d.grain, xs: (o.xAxis.data as string[]).map(x.xAxis.axisLabel.formatter) as string[], tip: o.tooltip.formatter({ dataIndex: 0 }) as string };
     };
     await e.run('set_query', { range: { from: '2026-11-01', to: '2026-11-16' } });
     let c = await cols();
     expect(c.g).toBe('day');
-    expect(c.xs).toEqual(periods({ from: '2026-11-01', to: '2026-11-16' }, 'day').map(x => x.slice(5)));
+    expect(c.xs).toEqual(periods({ from: '2026-11-01', to: '2026-11-16' }, 'day').map(x => `${+x.slice(5, 7)}/${+x.slice(8)}`));
     // 手机宽度放不下 16 天：出现横向滚动条，默认停在最近的几天
     const z = fit(c.s, 340, 300).dataZoom[0];
     expect(z.xAxisIndex).toBe(0);
@@ -102,8 +102,8 @@ describe('热力图', () => {
     await e.run('set_query', { range: { from: '2026-08-01', to: '2026-11-15' } });
     c = await cols();
     expect(c.g).toBe('week');
-    expect(c.xs[0]).toBe('07-27');
-    expect(c.tip).toContain('2026-07-27 当周');
+    expect(c.xs[0]).toBe('7/27');
+    expect(c.tip).toMatch(/2026年第\d+周（\d+\/\d+–\d+\/\d+）/);
     await e.run('set_widget_view', { widget: 'heat', grain: 'month' });
     c = await cols();
     expect(c.g).toBe('month');
@@ -156,16 +156,20 @@ describe('趋势图和面积图', () => {
     const s = await spec('single', 'trend');
     expect(s.d.rows.map(r => r.month)).toEqual(periods({ from: '2026-01-01', to: '2026-12-15' }, 'month'));
     expect(s.d.rows.filter(r => r.amt != null)).toHaveLength(1);
-    expect(s.option.series).toHaveLength(1);
-    expect(s.option.series[0].showSymbol).toBe(true);
     expect(s.option.legend.data).toEqual(['金额']);
+    // 12 月还没过完：单独一条，画成空心圆点
+    const tail = s.option.series.at(-1);
+    expect(tail.showSymbol).toBe(true);
+    expect(tail.data.at(-1)).toMatchObject({ value: expect.any(Number), itemStyle: { color: LIGHT.card } });
   });
 
   test('有缺口：缺的月份为空（断开），不跳过也不当成 0', async () => {
     const s = await spec('sparse', 'trend'), now = s.option.series[0].data as (number | null)[];
     expect(now).toHaveLength(12);
     expect([3, 4, 6, 7, 11].map(m => now[m - 1])).toEqual([null, null, null, null, null]);
-    expect(now.filter(v => v != null)).toHaveLength(7);
+    // 12 月没过完，画在单独的虚线上
+    expect(now.filter(v => v != null)).toHaveLength(6);
+    expect(s.option.series.at(-1).data[11].value).toBeGreaterThan(0);
     expect(s.option.series[0].showSymbol).toBe(true);
     const a = await spec('sparse', 'area');
     expect(a.option.series[0].data[2]).toBeNull();
@@ -180,19 +184,19 @@ describe('趋势图和面积图', () => {
   });
 
   test('没有去年同期：只画本期；有同期时两条线都有', async () => {
-    expect((await spec('noprev', 'trend')).option.series).toHaveLength(1);
-    expect((await spec('normal', 'trend')).option.series).toHaveLength(2);
+    expect((await spec('noprev', 'trend')).option.legend.data).toEqual(['金额']);
+    expect((await spec('normal', 'trend')).option.legend.data).toEqual(['金额', '去年同期']);
   });
 });
 
 describe('柱图', () => {
   test('40 个类别：出现滚动条，名称倾斜并截断；style.scroll=false 时全部挤在一屏', async () => {
     const x = fit(await spec('many', 'bar'));
-    expect(x.dataZoom).toHaveLength(1);
-    // 只能拖动不能缩放；滚动时数值轴保持全部数据的刻度
-    expect(x.dataZoom[0]).toMatchObject({ xAxisIndex: 0, startValue: 0, zoomLock: true, filterMode: 'empty' });
+    // 滚动条，加上按住图左右拖。只能拖动不能缩放；滚动时数值轴保持全部数据的刻度
+    expect(x.dataZoom.map((z: any) => z.type)).toEqual(['slider', 'inside']);
+    for (const z of x.dataZoom) expect(z).toMatchObject({ xAxisIndex: 0, startValue: 0, zoomLock: true, filterMode: 'empty' });
     expect(x.dataZoom[0].endValue).toBeLessThan(39);
-    expect(x.xAxis.axisLabel).toMatchObject({ rotate: 40, overflow: 'truncate', interval: 0 });
+    expect(x.xAxis.axisLabel).toMatchObject({ rotate: 40, interval: 0 });
     // 名称有相同的长前缀：从中间省略，保留能区分各项的结尾
     expect(x.xAxis.axisLabel.formatter('华东大区·上海浦东新区第12营业部')).toMatch(/^华.*….*营业部$/);
     expect(fit(await spec('many', 'bar', { style: { scroll: false } })).dataZoom).toEqual([]);
@@ -201,7 +205,7 @@ describe('柱图', () => {
   test('横向柱图：竖向滚动条，类别名最多占宽度的 30%', async () => {
     const x = fit(await spec('many', 'barh'));
     expect(x.dataZoom[0].yAxisIndex).toBe(0);
-    expect(x.yAxis.axisLabel.width).toBeLessThanOrEqual(560 * 0.3 + 8);
+    expect(textWidth(x.yAxis.axisLabel.formatter('华东大区·上海浦东新区第12营业部'))).toBeLessThanOrEqual(560 * 0.3);
   });
 
   test('类别少时不滚动、不倾斜', async () => {
@@ -215,11 +219,11 @@ describe('柱图', () => {
   test('负值：圆角朝下，数据标签在柱子下方', async () => {
     const data = (await spec('negative', 'bar')).option.series[0].data as any[];
     const neg = data.find(x => x.value < 0), pos = data.find(x => x.value > 0);
-    expect(neg.itemStyle.borderRadius).toEqual([0, 0, 4, 4]);
+    expect(neg.itemStyle.borderRadius).toEqual([0, 0, 2, 2]);
     expect(neg.label.position).toBe('bottom');
-    expect(pos.itemStyle.borderRadius).toEqual([4, 4, 0, 0]);
+    expect(pos.itemStyle.borderRadius).toEqual([2, 2, 0, 0]);
     const h = (await spec('negative', 'barh')).option.series[0].data as any[];
-    expect(h.find(x => x.value < 0).itemStyle.borderRadius).toEqual([4, 0, 0, 4]);
+    expect(h.find(x => x.value < 0).itemStyle.borderRadius).toEqual([2, 0, 0, 2]);
   });
 });
 
@@ -240,7 +244,7 @@ describe('环图', () => {
   test('有负数：只画正数，底部注明有几项没画出', async () => {
     const s = await spec('negative', 'pie');
     expect(s.option.series[0].data.every((x: any) => x.value > 0)).toBe(true);
-    expect(s.option.title[0].subtext).toBe('金额合计');
+    expect(s.option.title[0].subtext).toBe('金额正数合计');
     expect(s.option.title[1]).toMatchObject({ text: '另有 3 项为 0 或负数，没有画出', bottom: 0 });
   });
   test('全是 0：显示说明，建议换成柱图', async () => {
@@ -255,10 +259,10 @@ describe('环图', () => {
     expect(fit(n, 240, 170).series[0].label.show).toBe(false);
     expect(fit(n, 560, 300).series[0].label.show).toBe(true);
   });
-  test('类别多：前 3 项 + 其他', async () => {
+  test('类别多：前 5 项 + 其他', async () => {
     const data = (await spec('many', 'pie')).option.series[0].data as any[];
-    expect(data).toHaveLength(4);
-    expect(data.at(-1)).toMatchObject({ name: '其他', other: true });
+    expect(data).toHaveLength(6);
+    expect(data.at(-1)).toMatchObject({ name: '其他 35 项', itemStyle: { color: LIGHT.mute } });
   });
 });
 
@@ -280,9 +284,9 @@ describe('散点图', () => {
     expect(o.series[0].markLine.data.every((x: any) => !x.label)).toBe(true);
     // 说明太长时按宽度截断
     expect(fit(s, 300).title.textStyle.width).toBe(300 - o.grid.left - o.grid.right);
-    // 象限名称：放得下时显示；手机宽度放不下左右两个名称时隐藏，名称也不再需要避开它们
+    // 象限名称：放得下时显示；很窄时放不下左右两个名称，隐藏，名称也不再需要避开它们
     expect(fit(s, 560).graphic.map((x: any) => x.invisible)).toEqual([false, false, false, false]);
-    expect(fit(s, 340).graphic.map((x: any) => x.invisible)).toEqual([true, true, true, true]);
+    expect(fit(s, 260).graphic.map((x: any) => x.invisible)).toEqual([true, true, true, true]);
   });
   test('点的名称不超出绘图区、不压住四角的象限名称：依次换到下方、右侧、左侧', async () => {
     const s = await spec('sparse', 'scatter'), g = s.option.grid, lay = fit(s, 560, 300).series[0].labelLayout as (p: any) => any;
@@ -314,7 +318,6 @@ describe('标签宽度', () => {
   test('短名称不截断（估算留了余量）；长名称从中间省略', async () => {
     const x = fit(await spec('normal', 'barh')), h = fit(await spec('normal', 'heat'));
     for (const n of ['华东', '东北']) { expect(x.yAxis.axisLabel.formatter(n)).toBe(n); expect(h.yAxis.axisLabel.formatter(n)).toBe(n); }
-    expect(x.yAxis.axisLabel.width).toBeGreaterThan(24 + 4);
     expect(clip('华东大区·上海浦东新区第12营业部', 96)).toMatch(/^华东?…/);
     expect(clip('华东', 96)).toBe('华东');
   });
@@ -331,19 +334,19 @@ describe('标签宽度', () => {
 });
 
 describe('HTML 组件', () => {
-  test('指标卡没有数据：显示 --，检查看板提示没有数据', async () => {
+  test('指标卡没有数据：显示“—”，检查看板提示没有数据', async () => {
     const { d } = await load('empty', 'kpi');
     expect(hasData(d)).toBe(false);
-    expect(await html('empty', 'kpi')).toContain('--');
+    expect(await html('empty', 'kpi')).toContain('—');
   });
-  test('排行榜和交叉表：负数标红，数据条用另一种颜色', async () => {
-    expect(await html('negative', 'rank')).toMatch(/<em class="neg">-/);
-    expect(await html('negative', 'cross')).toMatch(/<u class="neg"/);
+  test('红绿只表示涨跌：负数本身不标红，交叉表的数据条换成灰色', async () => {
+    expect(await html('negative', 'rank')).toMatch(/<em>-/);
+    expect(await html('negative', 'cross')).toMatch(/class="[^"]*\bdb minus"/);
   });
   test('目标完成率没有去年同期：说明原因，不显示“目标 0”', async () => {
     const out = await html('noprev', 'goal');
     expect(out).toContain('没有去年同期数据');
-    expect(out).toContain('没有可用的目标');
+    expect(out).toContain('算不出目标');
     expect(out).not.toContain('目标 0');
   });
   test('目标完成率：去年同期为负数或 0 时不设目标，不会出现“负数达成”', async () => {
@@ -357,11 +360,11 @@ describe('HTML 组件', () => {
     expect(out.match(/class="track nogoal"/g)?.length).toBe(none);
     expect(out.match(/class="track"/g)?.length).toBe(d.rows.length - none);
   });
-  test('排行榜名称列按名称长度变宽，长名称从中间省略', async () => {
-    expect(await html('normal', 'rank')).toContain('--nw:48px');
-    const out = await html('many', 'rank');
-    expect(out).toContain('--nw:120px');
-    expect(out).toMatch(/>华[^<]*…[^<]*营业部</);
+  test('排行榜名称列按名称长度变宽，最多占三分之一；长名称不省略，折成两行', async () => {
+    const nw = async (id: string) => +(await html(id, 'rank')).match(/--nw:(\d+)px/)![1];
+    expect(await nw('many')).toBeGreaterThan(await nw('normal'));
+    expect(await nw('many')).toBeLessThanOrEqual(168);
+    expect(await html('many', 'rank')).toContain('>华东大区·上海浦东新区第1营业部<');
   });
 });
 

@@ -1,14 +1,27 @@
-/* 主题变量和通用部件 */
-.anbi{color-scheme:light;--bg:#f2f3f5;--card:#fff;--ink:#1f2329;--ink2:#5f6672;--line:#e4e6ea;--line2:#eef0f2;--hover:#f3f6fe;--pri:#2f64e8;--pri-bg:#e9effe;--on:#fff;
---s1:#3f74f2;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647;
---mute:#b3b9c4;--bar:#d5e1fd;--up:#d4302f;--down:#0a8043;--good:#08703a;--warn:#8f5200;--bad:#c0282a;--h0:#eaf1fe;--h1:#8fb0f8;--h2:#1f4fc4;--hn:#c8551f;--hz:#f1f2f4;--shade:0 6px 24px rgba(20,28,45,.16);
+/* 主题变量和通用部件。改主题只需覆盖这里的变量。
+   s1–s8 分类色（按公司色板，填色用）；t1–t8 同一组颜色的细线版：琥珀、天蓝在白底上偏淡，画线时加深；mute 其他项、去年同期
+   up / down 只表示涨跌（图形），up-ink / down-ink 是写字用的；good / warn / bad 是条件格式
+   h0–h4 顺序色，hn / hz 是双向色阶的负端和 0；radius 卡片圆角，radius-s 按钮和提示框圆角；shade 弹出层阴影，card-shadow 卡片阴影
+   分类色用色觉模拟校验过：浅色在白卡片上、深色在深卡片上，相邻颜色在红绿色盲下也分得开 */
+.anbi{color-scheme:light;--bg:#f3f6fa;--card:#fff;--ink:#1b2433;--ink2:#5b6678;--line:#e2e8f0;--line2:#edf1f6;--hover:#f1f5fc;--pri:#2563eb;--pri-bg:#e8f0fe;--on:#fff;
+--s1:#2563eb;--s2:#eea536;--s3:#14a3b8;--s4:#8b7cf6;--s5:#a35a2a;--s6:#6ebdf3;--s7:#0a8470;--s8:#872e78;
+--t1:#2563eb;--t2:#bc7a14;--t3:#14a3b8;--t4:#8b7cf6;--t5:#a35a2a;--t6:#3284d0;--t7:#0a8470;--t8:#872e78;
+--mute:#8794aa;--bar:#cfdefc;--up:#d9363e;--down:#16a34a;--up-ink:#d9363e;--down-ink:#15803d;--good:#08703a;--warn:#8f5200;--bad:#c0282a;
+--h0:#eff6ff;--h1:#bfdbfe;--h2:#60a5fa;--h3:#2563eb;--h4:#1e3a8a;--hn:#b45309;--hz:#f1f4f8;
+--shade:0 8px 28px rgba(15,23,42,.14);--card-shadow:0 1px 2px rgba(15,23,42,.05),0 4px 16px rgba(15,23,42,.06);--radius:10px;--radius-s:6px;
 --font:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
-@media(prefers-color-scheme:dark){.anbi:not([data-theme=light]){color-scheme:dark;--bg:#13151a;--card:#1d2027;--ink:#e8eaee;--ink2:#a0a7b4;--line:#343943;--line2:#2a2e37;--hover:#262b36;--pri:#7ba0fb;--pri-bg:#26345a;--on:#10131a;
---s1:#3f74f2;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263;
---mute:#656d7b;--bar:#2b3f70;--up:#ff7b76;--down:#4cc38a;--good:#4cc38a;--warn:#f0b13d;--bad:#ff7b76;--h0:#222a3d;--h1:#3a5fb8;--h2:#9dbbff;--hn:#f39a6b;--hz:#2c313b;--shade:0 6px 24px rgba(0,0,0,.5)}}
-.anbi[data-theme=dark]{color-scheme:dark;--bg:#13151a;--card:#1d2027;--ink:#e8eaee;--ink2:#a0a7b4;--line:#343943;--line2:#2a2e37;--hover:#262b36;--pri:#7ba0fb;--pri-bg:#26345a;--on:#10131a;
---s1:#3f74f2;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263;
---mute:#656d7b;--bar:#2b3f70;--up:#ff7b76;--down:#4cc38a;--good:#4cc38a;--warn:#f0b13d;--bad:#ff7b76;--h0:#222a3d;--h1:#3a5fb8;--h2:#9dbbff;--hn:#f39a6b;--hz:#2c313b;--shade:0 6px 24px rgba(0,0,0,.5)}
+@media(prefers-color-scheme:dark){.anbi:not([data-theme=light]){color-scheme:dark;--bg:#0f131a;--card:#181d26;--ink:#e7ecf4;--ink2:#9da8ba;--line:#303847;--line2:#252c38;--hover:#222a37;--pri:#6f9bff;--pri-bg:#1f2e52;--on:#0e131c;
+--s1:#3a72e8;--s2:#d58a17;--s3:#0e9db1;--s4:#8b7cf6;--s5:#b46b3f;--s6:#54a3e9;--s7:#008370;--s8:#cc70c0;
+--t1:#3a72e8;--t2:#d58a17;--t3:#0e9db1;--t4:#8b7cf6;--t5:#b46b3f;--t6:#54a3e9;--t7:#008370;--t8:#cc70c0;
+--mute:#6c7a91;--bar:#2c3f70;--up:#f0616a;--down:#35b86b;--up-ink:#ff7b80;--down-ink:#4cc38a;--good:#4cc38a;--warn:#f0b13d;--bad:#ff7b80;
+--h0:#1d2a44;--h1:#234079;--h2:#2a60c4;--h3:#5c94f2;--h4:#b9d3fd;--hn:#e08a4f;--hz:#262d39;
+--shade:0 8px 28px rgba(0,0,0,.5);--card-shadow:0 0 0 1px rgba(255,255,255,.04),0 4px 16px rgba(0,0,0,.24)}}
+.anbi[data-theme=dark]{color-scheme:dark;--bg:#0f131a;--card:#181d26;--ink:#e7ecf4;--ink2:#9da8ba;--line:#303847;--line2:#252c38;--hover:#222a37;--pri:#6f9bff;--pri-bg:#1f2e52;--on:#0e131c;
+--s1:#3a72e8;--s2:#d58a17;--s3:#0e9db1;--s4:#8b7cf6;--s5:#b46b3f;--s6:#54a3e9;--s7:#008370;--s8:#cc70c0;
+--t1:#3a72e8;--t2:#d58a17;--t3:#0e9db1;--t4:#8b7cf6;--t5:#b46b3f;--t6:#54a3e9;--t7:#008370;--t8:#cc70c0;
+--mute:#6c7a91;--bar:#2c3f70;--up:#f0616a;--down:#35b86b;--up-ink:#ff7b80;--down-ink:#4cc38a;--good:#4cc38a;--warn:#f0b13d;--bad:#ff7b80;
+--h0:#1d2a44;--h1:#234079;--h2:#2a60c4;--h3:#5c94f2;--h4:#b9d3fd;--hn:#e08a4f;--hz:#262d39;
+--shade:0 8px 28px rgba(0,0,0,.5);--card-shadow:0 0 0 1px rgba(255,255,255,.04),0 4px 16px rgba(0,0,0,.24)}
 
 .anbi{height:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.5 var(--font);overflow:hidden;position:relative}
 .anbi *{box-sizing:border-box;min-width:0}
@@ -31,6 +44,8 @@
 .anbi .btn.dirty{box-shadow:0 0 0 3px var(--pri-bg)}
 .anbi .sub{font-size:12px;color:var(--ink2)}
 .anbi .link{color:var(--pri);font-size:13px}
+/* 只给读屏软件的文字 */
+.anbi .unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .anbi .seg{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
 .anbi .seg button{padding:3px 10px;font-size:13px;color:var(--ink2)}
 .anbi .seg button+button{border-left:1px solid var(--line)}
