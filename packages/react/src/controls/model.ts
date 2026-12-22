@@ -14,7 +14,7 @@ export function fromState(e: Engine, c: PlacedControl): Value {
   if (c.kind === 'number') return { min: f.min, max: f.max };
   return { values: f.values, ...(f.op === 'not' && { not: true }) };
 }
-const nameOf = (c: PlacedControl) => c.field ?? c.levels![0];
+const nameOf = (c: PlacedControl) => c.field ?? c.levels?.[0] ?? c.id;
 /** 换成引擎的条件；没有内容时是一条空条件，表示清除 */
 export function toFilter(c: PlacedControl, v: Value): Filter {
   const f = { field: nameOf(c), values: [], control: c.id };
@@ -31,7 +31,6 @@ export function valueKey(c: PlacedControl, v: Value): string {
   const { control: _c, ...f } = toFilter(c, v);
   return JSON.stringify({ ...f, values: [...f.values].sort(), ...(f.paths && { paths: f.paths.map(p => p.join('/')).sort() }) });
 }
-export const count = (c: PlacedControl, v: Value) => (c.kind === 'date' || isEmpty(c, v) ? 0 : c.kind === 'tree' ? v.paths!.length : c.kind === 'select' ? v.values!.length : 1);
 
 const some = (xs: string[]) => (xs.length === 1 ? xs[0] : xs.length === 2 ? xs.join('、') : `${xs[0]} 等 ${xs.length} 项`);
 /** 按钮上显示的内容 */

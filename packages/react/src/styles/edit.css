@@ -24,10 +24,14 @@
 .anbi .ck input,.anbi .fld input[type=checkbox]{accent-color:var(--pri);width:15px;height:15px;margin:0}
 .anbi .cks{display:flex;flex-wrap:wrap;gap:8px 16px}
 .anbi .picker{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.anbi .pk{display:inline-flex;align-items:center;gap:2px;background:var(--pri-bg);color:var(--pri);border-radius:4px;padding:2px 4px 2px 8px;font-size:13px}
-.anbi .pk button{width:20px;height:20px;border-radius:3px;color:var(--pri);line-height:1}
-.anbi .pk button:hover{background:var(--card)}
-.anbi .pk button:first-child{margin-left:-6px}
+.anbi .pk{display:inline-flex;align-items:center;gap:2px;background:var(--pri-bg);color:var(--pri);border-radius:4px;padding:2px 4px 2px 0;font-size:13px}
+.anbi .pk>span{padding:0 4px 0 8px}
+.anbi .pkn{padding:0 2px 0 8px;cursor:grab;touch-action:none}
+.anbi .pkx{width:18px;height:20px;border-radius:3px;line-height:1}
+.anbi .pkx:hover{background:var(--card)}
+.anbi .pka{height:26px;padding:0 10px;border:1px dashed var(--line);border-radius:4px;color:var(--ink2);font-size:13px}
+.anbi .pka:hover{border-color:var(--pri);color:var(--pri)}
+.anbi .picker[data-over]{outline:2px dashed var(--pri);outline-offset:3px;border-radius:4px}
 .anbi .inp.add{width:auto;min-width:120px;color:var(--ink2)}
 .anbi .editor{display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr);gap:20px;height:100%;min-height:0}
 .anbi .editor .form{overflow:auto;padding-right:6px}
@@ -41,6 +45,87 @@
 .anbi .frow .picker{flex:1}
 .anbi .fmts{display:flex;flex-direction:column;gap:6px}
 .anbi .fmt{display:grid;grid-template-columns:5em 1fr 1fr;gap:6px;align-items:center;font-size:13px}
+
+/* 公共部件（edit/kit.tsx），类名都以 k- 开头 */
+.anbi .k-drawer{position:absolute;z-index:32;top:48px;right:0;bottom:0;width:min(372px,100%);background:var(--card);border-left:1px solid var(--line);box-shadow:var(--shade);display:flex;flex-direction:column;animation:k-in .18s ease-out}
+.anbi .k-drawer:focus{outline:0}
+.anbi .k-drawer .dh{padding:8px 8px 8px 16px}.anbi .k-drawer .dh h2{font-size:15px}
+.anbi .k-drawer .db-body{padding:12px 16px}
+.anbi .k-drawer .df{padding:10px 16px}
+@keyframes k-in{from{transform:translateX(24px);opacity:0}}
+.anbi .k-toast{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);background:var(--ink);color:var(--card);border-radius:4px;padding:8px 16px;box-shadow:var(--shade);max-width:80%}
+.anbi .k-sec{border-bottom:1px solid var(--line2);padding:10px 0}
+.anbi .k-sec:last-child{border-bottom:0}
+.anbi .k-sech{display:flex;align-items:center;gap:6px;width:100%;text-align:left;min-height:26px}
+.anbi .k-sech i{width:5px;height:5px;margin:0 4px 0 2px;border:solid var(--ink2);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}
+.anbi .k-sech[aria-expanded=true] i{transform:translateY(-1px) rotate(45deg)}
+.anbi .k-sech b{font-weight:600;font-size:13px;white-space:nowrap}
+.anbi .k-sech span{margin-left:auto;font-size:12px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .k-secb{display:flex;flex-direction:column;gap:10px;padding:8px 0 4px}
+.anbi .k-secb>.seg,.anbi .k-secb>.link{align-self:flex-start}
+.anbi .k-line{display:flex;align-items:center;gap:12px;min-height:32px}
+.anbi .k-lt{flex:none;width:84px;font-size:13px;color:var(--ink2);display:flex;align-items:center;gap:4px}
+.anbi .k-lc{flex:1;display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.anbi .k-lc>.inp,.anbi .k-lc>.picker,.anbi .k-lc>.k-num{flex:1}
+.anbi .k-line:has(.k-sw) .k-lt{width:auto;flex:1}
+.anbi .k-line:has(.k-sw) .k-lc{flex:none}
+.anbi .k-tip{width:15px;height:15px;border-radius:50%;border:1px solid var(--mute);color:var(--ink2);font-size:10px;line-height:13px;text-align:center;flex:none}
+.anbi .k-tip:hover{border-color:var(--pri);color:var(--pri)}
+.anbi .k-tipb{padding:6px 8px;max-width:280px;font-size:13px;line-height:1.6;color:var(--ink)}
+.anbi .k-note{display:flex;gap:8px;padding:8px 10px;border-radius:4px;background:var(--line2);font-size:13px;color:var(--ink2);line-height:1.55}
+.anbi .k-note>i{flex:none;width:16px;height:16px;margin-top:2px;border-radius:50%;background:var(--mute);color:var(--card);font:600 11px/16px var(--font);text-align:center}
+.anbi .k-note.warn>i{background:var(--warn)}.anbi .k-note.bad>i{background:var(--bad)}.anbi .k-note.good>i{background:var(--good)}
+.anbi .k-note.bad{color:var(--bad)}
+.anbi .k-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.anbi .k-tabs button{padding:7px 12px;font-size:14px;color:var(--ink2);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.anbi .k-tabs button:hover{color:var(--ink)}
+.anbi .k-tabs button[aria-selected=true]{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
+.anbi .k-sw{appearance:none;width:34px;height:20px;border-radius:10px;background:var(--mute);position:relative;margin:0;cursor:pointer;transition:background .15s;flex:none}
+.anbi .k-sw::after{content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.anbi .k-sw:checked{background:var(--pri)}.anbi .k-sw:checked::after{transform:translateX(14px)}
+.anbi .k-sw:disabled{opacity:.45;cursor:default}
+.anbi .k-num{position:relative;display:inline-flex;align-items:center}
+.anbi .k-num i{position:absolute;right:8px;font-style:normal;font-size:12px;color:var(--ink2);pointer-events:none}
+.anbi .k-num:has(i) .inp{padding-right:26px}
+.anbi .k-mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.anbi .k-combo{display:flex;align-items:center;gap:6px;text-align:left}
+.anbi .k-combo>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.anbi .k-combo::after{content:'';flex:none;width:6px;height:6px;border:solid var(--ink2);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-right:3px}
+.anbi .k-combo.bad{border-color:var(--bad);color:var(--bad)}
+.anbi .k-ph{color:var(--ink2)}
+.anbi .k-opts{display:flex;flex-direction:column;gap:4px;width:280px;max-width:100%}
+.anbi .k-optl{overflow:auto;max-height:300px;overscroll-behavior:contain}
+.anbi .k-optg{font-size:12px;color:var(--ink2);padding:8px 8px 3px}
+.anbi .k-opt{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;cursor:pointer;font-size:13px}
+.anbi .k-opt:hover,.anbi .k-opt.act{background:var(--hover)}
+.anbi .k-opt[aria-disabled=true]{opacity:.5;cursor:default}
+.anbi .k-opt[aria-selected=true]{color:var(--pri)}
+.anbi .k-opt span{flex:1}
+.anbi .k-opt small{display:block;font-size:12px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .k-opt em{font-style:normal;font-size:12px;color:var(--ink2);flex:none}
+.anbi .k-opt>i{font-style:normal;flex:none}
+.anbi .k-optn{margin:0;padding:10px 8px;color:var(--ink2);font-size:13px}
+/* 拖拽时跟着走的文字和插入位置 */
+.anbi .dragghost{position:fixed;z-index:90;pointer-events:none;background:var(--pri);color:var(--on);border-radius:4px;padding:4px 10px;font-size:13px;box-shadow:var(--shade);opacity:.94;white-space:nowrap}
+.anbi .dragmark{position:fixed;z-index:89;pointer-events:none;background:var(--pri);border-radius:1px}
+.anbi [data-dragging]{opacity:.5}
+
+/* 查询条件的添加和设置 */
+.anbi .ce-add{width:280px;padding:4px;display:flex;flex-direction:column;gap:6px}
+.anbi .ce-add .seg button{flex:1;padding:4px 0}
+.anbi .ce-add p{margin:0;font-size:12px;color:var(--ink2)}
+.anbi .ce-warn,.anbi .ce-add p.ce-warn{color:var(--warn)}
+.anbi .ce-n{margin:0;font-size:12px;color:var(--ink2);line-height:1.55}
+.anbi .ce-mm{display:flex;align-items:center;gap:6px;flex:1}.anbi .ce-mm .k-num{flex:1}
+.anbi .ce-ws{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.anbi .ce-ws b{font-weight:500}
+.anbi .ce-ws small{display:block;color:var(--ink2);font-size:12px}
+.anbi .ce-map{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--line);border-radius:5px}
+.anbi .ce-map>b{font-size:13px;font-weight:500}
+.anbi .ce-map small{font-size:12px;color:var(--ink2);display:flex;gap:10px;flex-wrap:wrap}
+.anbi .ce-map .ce-bad{color:var(--bad)}
+.anbi .ce-map .ce-bad .link{font-size:12px}
+.anbi .ce-map.bad{border-color:var(--bad)}
 
 /* 数据集 */
 .anbi .dsp{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;min-height:0}
@@ -91,6 +176,9 @@
 .anbi .conn .cbox .btn{flex:none;min-width:76px}
 @media(max-width:600px){.anbi .conn .cbox{flex-direction:column;align-items:stretch;gap:6px}.anbi .conn pre{font-size:12px;padding:8px 10px}.anbi .conn .cbox .btn{align-self:flex-end;height:30px;padding:0 12px}}
 
+@media(max-width:600px){
+.anbi .k-drawer{top:auto;height:72%;width:100%;border-left:0;border-top:1px solid var(--line);border-radius:10px 10px 0 0}
+}
 @media(max-width:900px){
 .anbi .editor,.anbi .dsp,.anbi .fgrid{grid-template-columns:1fr}
 .anbi .editor{height:auto}

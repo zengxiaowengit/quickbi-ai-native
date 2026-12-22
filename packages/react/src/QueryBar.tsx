@@ -5,7 +5,7 @@ import { MAX_CONTROLS, type Filter, type PlacedControl } from '@anbi/core';
 import { useEngine, useUI } from './context';
 import { AddControl, ControlSettings } from './edit/ControlSettings';
 import { startDrag } from './edit/drag';
-import { childrenOf, count, detail, fromState, isEmpty, reach, summary, toFilter, valueKey, type Value } from './controls/model';
+import { childrenOf, detail, fromState, isEmpty, reach, summary, toFilter, valueKey, type Value } from './controls/model';
 import { DatePanel } from './controls/DatePanel';
 import { ListPanel } from './controls/ListPanel';
 import { Sheet } from './controls/Sheet';
@@ -89,7 +89,7 @@ export function QueryBar({ at = 'all' }: { at?: 'all' | 'board' | 'tab' }) {
             <span id={id}>{label}</span><b id={`${id}-v`}>{summary(e, c, v)}{date?.preset && <small>{date.from} 至 {date.to.slice(0, 4) === date.from.slice(0, 4) ? date.to.slice(5) : date.to}</small>}</b>
           </button>
         )}
-        {!isEmpty(c, v) && !typing(c) && <button className="qx" aria-label={`清空${label}`} title="清空" onClick={() => void change(c, {})}><Icon.close /></button>}
+        {c.kind !== 'date' && !typing(c) && !isEmpty(c, v) && <button className="qx" aria-label={`清空${label}`} title="清空" onClick={() => void change(c, {})}><Icon.close /></button>}
         {r.miss.length > 0 && <button className="qmiss" aria-label={`${label}有 ${r.miss.length} 个图不受影响，点开看是哪些`} title={`有 ${r.miss.length} 个图不受它影响`} onClick={ev => { const el = ev.currentTarget; setPop(p => (p?.id === c.id && p.miss ? null : { id: c.id, el, miss: true })); }}><i /></button>}
         {edit && <button className="qset" aria-label={`设置「${label}」`} title="设置" aria-pressed={setting === c.id} onClick={() => { setPop(null); setSetting(x => (x === c.id ? null : c.id)); }}><Gear /></button>}
       </div>
@@ -188,4 +188,3 @@ function useFit(bar: React.RefObject<HTMLElement | null>, key: string, all: bool
   }, [key, all, measure, bar]);
   return all ? 99 : n;
 }
-export { count };

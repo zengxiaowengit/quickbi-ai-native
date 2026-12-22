@@ -1,5 +1,5 @@
 // 日历面板的计算：按日、周、月、季、年选时间，都换算成起止日期。界面只管画，这里可以单独测试。
-import { addDays, addMonths, GRAIN_NAME, monthEnd, parseDay, periodOf, periodRange, PRESETS, spanDays, weekStart, type DateInfo, type PresetKey, type Range } from '@anbi/core';
+import { addDays, addMonths, GRAIN_NAME, parseDay, periodOf, periodRange, PRESETS, spanDays, weekStart, type DateInfo, type PresetKey, type Range } from '@anbi/core';
 
 export type PickGrain = 'day' | 'week' | 'month' | 'quarter' | 'year';
 export const PICK_GRAINS: PickGrain[] = ['day', 'week', 'month', 'quarter', 'year'];
@@ -74,7 +74,7 @@ export function presetGroups(g: PickGrain, realtime = false): { title: string; k
     : g === 'quarter' ? [['本期', ['quarter', 'year']], ['上期', ['lastQuarter', 'lastYear']], ['全部', ['all']]] : [['本期', ['year']], ['上期', ['lastYear']], ['全部', ['all']]];
   return (realtime ? all.map(([t, ks]): [string, PresetKey[]] => [t, ks.filter(k => k !== 'all')]) : all).filter(([, ks]) => ks.length).map(([title, keys]) => ({ title, keys }));
 }
-export const presetName = (k: PresetKey, realtime = false) => (realtime && k === 'last1' ? '今天' : PRESETS[k]);
+export const presetName = (k: PresetKey, realtime = false) => (k === 'last1' ? (realtime ? '今天' : '最近一天') : PRESETS[k]);
 
 /** 手写的日期：2026-6-1、2026/06/01、20260601 都认，写错返回 null */
 export function parseTyped(s: string): string | null {
@@ -87,4 +87,3 @@ export const shiftMonth = (ym: string, n: number) => addMonths(`${ym}-01`, n).sl
 /** 打开面板时左边显示哪个月：让结束日期落在右边那个月，两个月都看得到 */
 export const firstMonth = (r: { from: string; to: string }, two: boolean) => { const a = r.from.slice(0, 7), b = r.to.slice(0, 7); return !two || a === b ? (two ? shiftMonth(b, -1) : b) : shiftMonth(b, -1); };
 export const GRAIN_TABS = PICK_GRAINS.map(g => [g, `按${GRAIN_NAME[g]}`] as const);
-export { monthEnd };

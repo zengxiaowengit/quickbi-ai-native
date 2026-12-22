@@ -60,7 +60,7 @@ export function DatePanel({ value, info, grain, narrow, realtime, preset, onChan
             <div key={i} className="qmonth">
               <div className="qmh">{i === 0 && nav(-1, '上个月', m <= lo)}<span aria-live="polite">{m.slice(0, 4)}年{+m.slice(5)}月</span>{i === months.length - 1 && nav(1, '下个月', m >= hi)}</div>
               <div role="grid" aria-label={`${m.slice(0, 4)}年${+m.slice(5)}月`} aria-multiselectable="true">
-                <div className="qw head" aria-hidden="true">{WEEKDAYS.map(d => <span key={d}>{d}</span>)}</div>
+                <div className="qw qwh" aria-hidden="true">{WEEKDAYS.map(d => <span key={d}>{d}</span>)}</div>
                 {monthGrid(m, info).map((w, j) => <div key={j} className={`qw${g === 'week' ? ' whole' : ''}`} role="row">{w.map(c => cell(c))}</div>)}
               </div>
             </div>
