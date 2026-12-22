@@ -5,8 +5,6 @@ import { AI_GUIDE, AI_PROMPTS, builtinCommands, builtinWidgets, createEngine, RU
 import { seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 
-/** 数据对接分支里的命令，合并后这里要清空 */
-const PENDING = ['draft_dataset', 'list_lineage', 'request_access'];
 /** 不是 ANBI 命令、但说明里要用的名字：CuteJ 的看图工具和它的配置、MCP 的合并工具、命令返回里的字段 */
 const OUTSIDE = ['vision_recognize', 'our', 'flash', 'vl', 'deepseek', 'v4_1', 'profile', 'run_command', 'help', 'args', 'command', 'anbi', 'report', 'data', 'access', 'url', 'board', 'notes', 'how', 'text', 'rule', 'fix', 'error', 'warn', 'tip', 'selected', 'usedBy', 'dateRange', 'null', 'true', 'yoy', 'pop', 'from', 'to', 'references', 'md', 'SKILL', 'key'];
 
@@ -15,7 +13,7 @@ const docs = files.map(f => ({ name: f, text: readFileSync(new URL(f, dir), 'utf
 
 /** 命令参数里出现的全部字段名、可选值；数据集和样式的字段写在参数说明里，也算 */
 function vocabulary() {
-  const out = new Set([...Object.keys(builtinCommands), ...PENDING, ...OUTSIDE, ...Object.keys(builtinWidgets), ...STYLE_KEYS, ...WIDGET_KEYS, ...Object.keys(RULES), ...Object.keys(TEMPLATES)]);
+  const out = new Set([...Object.keys(builtinCommands), ...OUTSIDE, ...Object.keys(builtinWidgets), ...STYLE_KEYS, ...WIDGET_KEYS, ...Object.keys(RULES), ...Object.keys(TEMPLATES)]);
   const walk = (s: Schema) => {
     for (const [k, v] of Object.entries(s.properties ?? {})) { out.add(k); walk(v); }
     if (s.items) walk(s.items);
@@ -45,9 +43,8 @@ test('选图说明覆盖全部组件类型，且都写成代码', () => {
   expect(Object.keys(builtinWidgets).filter(t => !design.includes(`\`${t}\``))).toEqual([]);
 });
 
-test('文件之间的链接都能打开；待合并的命令一旦有了就从名单去掉', () => {
+test('文件之间的链接都能打开', () => {
   for (const { name, text } of docs) for (const [, to] of text.matchAll(/\]\(([^)]+)\)/g)) expect(files, `${name} → ${to}`).toContain(name.startsWith('references/') ? `references/${to}` : to);
-  expect(PENDING.filter(c => Object.hasOwn(builtinCommands, c)), '已经合并，从 PENDING 去掉').toEqual([]);
 });
 
 describe('技能里的例子能直接执行', () => {

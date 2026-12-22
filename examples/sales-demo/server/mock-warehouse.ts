@@ -4,13 +4,16 @@
 //   demo.ads_wecom_private_d     企微私域运营日汇总：和订单表同一批行，成交金额与订单表的 amount 一致
 //   demo.ads_customer_segment_d  客群日汇总：同一批行，另按年龄段、性别、客户分层划分
 //   demo.ads_branch_fund_d       营业部资金日汇总：日 × 营业部 × 客户类型。权益、保证金是时点值；活跃客户数是算好的去重数；营业部和客户类型存的是编码
+//   demo.dwd_client_trade_d      客户成交明细（底表）：日 × 客户 × 品种板块，成交额和手续费加起来等于营业部资金表的。去重人数、比率从这张表算
+//   demo.ads_client_month_m      营业部客户月汇总：一月一行。活跃率、费率、活跃客户数是算好的，另带去重用的 BITMAP 列
+//   demo.dim_client_contact      客户联系方式：敏感表，默认没有权限，用来演示申请
 //   demo.rt_trade_1m             实时成交（分钟）：最近两天，当天的数据到当前这一分钟
-//   demo.dim_branch              营业部维表；demo.ads_ready 数据就绪表
+//   demo.dim_branch              营业部维表
 import { DatabaseSync } from 'node:sqlite';
 import { fail, iso, type Column, type DataSource, type Dataset, type Row, type User } from '@anbi/core';
-import { createDataService, type DataServiceOptions, type DictSource, type QueryCtx } from '@anbi/server';
+import { createDataService, QueryError, type DataServiceOptions, type DictSource, type QueryCtx } from '@anbi/server';
 
-export const TABLE = 'demo.ads_sales_order_d', WECOM_TABLE = 'demo.ads_wecom_private_d', CUSTOMER_TABLE = 'demo.ads_customer_segment_d', FUND_TABLE = 'demo.ads_branch_fund_d', TRADE_TABLE = 'demo.rt_trade_1m';
+export const TABLE = 'demo.ads_sales_order_d', WECOM_TABLE = 'demo.ads_wecom_private_d', CUSTOMER_TABLE = 'demo.ads_customer_segment_d', FUND_TABLE = 'demo.ads_branch_fund_d', TRADE_TABLE = 'demo.rt_trade_1m', CLIENT_TABLE = 'demo.dwd_client_trade_d', MONTH_TABLE = 'demo.ads_client_month_m', CONTACT_TABLE = 'demo.dim_client_contact';
 const GEO: Record<string, Record<string, string[]>> = {
   华东: { 浙江: ['杭州', '宁波'], 江苏: ['南京', '苏州'], 山东: ['济南', '青岛'] },
   华南: { 广东: ['广州', '深圳'], 广西: ['南宁', '柳州'], 福建: ['福州', '厦门'] },
@@ -25,7 +28,7 @@ const PROD: Record<string, string[]> = { 技术产品: ['手机通信', '办公�
 const LEVELS = ['高级', '中级', '低级', '其它'], CHANNELS = ['线上商城', '直营门店', '经销商', '企业直购'];
 const AGES = ['18-24岁', '25-34岁', '35-44岁', '45-54岁', '55岁以上'], GENDERS = ['女', '男'], SEGMENTS = ['高价值', '潜力', '一般', '待唤醒'];
 /** 营业部：分公司编码、分公司、营业部编码、营业部 */
-export const BRANCHES: [string, string, string, string][] = [
+const BRANCHES: [string, string, string, string][] = [
   ['31', '上海分公司', '3101', '上海浦东营业部'], ['31', '上海分公司', '3102', '上海静安营业部'], ['31', '上海分公司', '3103', '上海徐汇营业部'],
   ['32', '江苏分公司', '3201', '南京营业部'], ['32', '江苏分公司', '3202', '苏州营业部'], ['32', '江苏分公司', '3203', '无锡营业部'],
   ['33', '浙江分公司', '3301', '杭州营业部'], ['33', '浙江分公司', '3302', '宁波营业部'],
@@ -34,7 +37,7 @@ export const BRANCHES: [string, string, string, string][] = [
   ['21', '辽宁分公司', '2101', '大连营业部'], ['37', '山东分公司', '3701', '青岛营业部'], ['37', '山东分公司', '3702', '济南营业部']
 ];
 /** 平台字典：码表在标签指标平台维护，这里是它的副本。3701 已停用：下拉里不出现，历史数据仍显示名称 */
-export const DICTS: Record<string, Awaited<ReturnType<DictSource>>> = {
+const DICTS: Record<string, Awaited<ReturnType<DictSource>>> = {
   branch: BRANCHES.map(([p, , code, name]) => ({ code, name, parent: p, ...(code === '3701' && { disabled: true }) })),
   company: [...new Map(BRANCHES.map(([c, n]) => [c, n]))].map(([code, name]) => ({ code, name })),
   client_type: [{ code: 'P', name: '自然人' }, { code: 'G', name: '法人' }, { code: 'S', name: '特殊法人' }]
@@ -43,11 +46,12 @@ export const mockDict: DictSource = async code => DICTS[code] ?? fail(`平台上
 
 const C = (name: string, type: string, comment: string, x: Partial<Column> = {}): Column => ({ name, type, comment, label: comment.split(/[（：]/)[0], ...x });
 const DAY = C('stat_date', 'DATE', '统计日期'), TEXT = 'VARCHAR(16)', MONEY = 'DECIMAL(18,2)', SHARED = [DAY, C('area', TEXT, '大区'), C('province', TEXT, '省份'), C('city', TEXT, '城市'), C('level', TEXT, '客户等级'), C('channel', TEXT, '销售渠道')];
+const CLIENT_TYPE = C('client_type', 'VARCHAR(2)', '客户类型：P 自然人 G 法人 S 特殊法人', { label: '客户类型', values: DICTS.client_type.map(x => ({ value: x.code, label: x.name })) });
 /** 每张表的字段 */
 export const TABLES: Record<string, Column[]> = {
   [TABLE]: [DAY, C('order_id', 'VARCHAR(32)', '订单编号'), ...SHARED.slice(1), C('type', TEXT, '产品类型'), C('sub', TEXT, '产品小类'), C('amount', MONEY, '订单金额（含税）', { unit: '元' }), C('profit', MONEY, '利润金额', { unit: '元' }), C('qty', 'BIGINT', '件数', { unit: '件' }), C('ship_cost', MONEY, '运输成本', { unit: '元' })],
   [WECOM_TABLE]: [
-    ...SHARED, C('members', 'BIGINT', '会员数（当日存量）', { nature: 'stock' }), C('wecom_friends', 'BIGINT', '已加企微好友的会员数（当日存量）', { nature: 'stock' }), C('group_members', 'BIGINT', '已入企微群的好友数（当日存量）', { nature: 'stock' }),
+    ...SHARED, C('members', 'BIGINT', '会员数（当日存量）'), C('wecom_friends', 'BIGINT', '已加企微好友的会员数（当日存量）'), C('group_members', 'BIGINT', '已入企微群的好友数（当日存量）'),
     C('new_friends', 'BIGINT', '当日新增企微好友数'), C('lost_friends', 'BIGINT', '当日流失企微好友数（删除或被删）'), C('reached', 'BIGINT', '群发 / 朋友圈触达人数（当日去重）'), C('engaged', 'BIGINT', '互动人数：回复、点击、领券（当日去重）'),
     C('buyers', 'BIGINT', '成交客户数（当日去重）'), C('wecom_buyers', 'BIGINT', '成交客户中的企微好友数（当日去重）'), C('gmv', MONEY, '成交金额（含税，与订单表 amount 一致）', { unit: '元' }), C('wecom_gmv', MONEY, '企微好友的成交金额', { unit: '元' })
   ],
@@ -56,13 +60,18 @@ export const TABLES: Record<string, Column[]> = {
     C('new_customers', 'BIGINT', '新客数：首次成交的客户'), C('orders', 'BIGINT', '订单数'), C('gmv', MONEY, '成交金额（含税，与订单表 amount 一致）', { unit: '元' })
   ],
   [FUND_TABLE]: [
-    DAY, C('company_id', 'VARCHAR(8)', '分公司编码', { dict: 'company' }), C('branch_id', 'VARCHAR(8)', '营业部编码', { dict: 'branch' }), C('client_type', 'VARCHAR(2)', '客户类型：P 自然人 G 法人 S 特殊法人', { dict: 'client_type', values: DICTS.client_type.map(x => ({ value: x.code, label: x.name })) }),
-    C('equity', MONEY, '客户权益（日终）', { unit: '元', nature: 'stock' }), C('margin', MONEY, '保证金占用（日终）', { unit: '元', nature: 'stock' }), C('turnover', MONEY, '成交额', { unit: '元' }), C('fee', MONEY, '手续费收入', { unit: '元' }),
-    C('fee_target', MONEY, '手续费目标（按交易日平摊）', { unit: '元' }), C('net_deposit', MONEY, '净入金（可能为负）', { unit: '元' }), C('new_clients', 'BIGINT', '新开户数', { unit: '户' }), C('active_clients', 'BIGINT', '活跃客户数（当日去重，已算好）', { unit: '户', additive: false })
+    DAY, C('company_id', 'VARCHAR(8)', '分公司编码'), C('branch_id', 'VARCHAR(8)', '营业部编码'), CLIENT_TYPE,
+    C('equity', MONEY, '客户权益（日终）', { unit: '元' }), C('margin', MONEY, '保证金占用（日终）', { unit: '元' }), C('turnover', MONEY, '成交额', { unit: '元' }), C('fee', MONEY, '手续费收入', { unit: '元' }),
+    C('fee_target', MONEY, '手续费目标（按交易日平摊）', { unit: '元' }), C('net_deposit', MONEY, '净入金（可能为负）', { unit: '元' }), C('new_clients', 'BIGINT', '新开户数', { unit: '户' }), C('active_clients', 'BIGINT', '活跃客户数（当日去重，已算好）', { unit: '户' })
   ],
   [TRADE_TABLE]: [C('stat_date', 'DATE', '交易日'), C('trade_time', 'DATETIME', '成交时间（到分钟）'), C('sector', TEXT, '品种板块'), C('exchange', TEXT, '交易所'), C('lots', 'BIGINT', '成交手数', { unit: '手' }), C('turnover', MONEY, '成交额', { unit: '元' }), C('fee', MONEY, '手续费', { unit: '元' })],
-  'demo.dim_branch': [C('branch_id', 'VARCHAR(8)', '营业部编码'), C('branch_name', 'VARCHAR(40)', '营业部名称'), C('company_id', 'VARCHAR(8)', '分公司编码'), C('company_name', 'VARCHAR(40)', '分公司名称')],
-  'demo.ads_ready': [C('table_name', 'VARCHAR(64)', '表名'), C('ready_date', 'DATE', '已跑完的最近一天'), C('ready_time', 'DATETIME', '跑完的时间')]
+  [CLIENT_TABLE]: [DAY, C('client_id', 'VARCHAR(16)', '客户号'), C('company_id', 'VARCHAR(8)', '分公司编码'), C('branch_id', 'VARCHAR(8)', '营业部编码'), CLIENT_TYPE, C('sector', TEXT, '品种板块'), C('turnover', MONEY, '成交额', { unit: '元' }), C('fee', MONEY, '手续费收入', { unit: '元' })],
+  [MONTH_TABLE]: [
+    C('stat_month', 'DATE', '统计月份（当月 1 日）'), C('company_id', 'VARCHAR(8)', '分公司编码'), C('branch_id', 'VARCHAR(8)', '营业部编码'), CLIENT_TYPE, C('total_clients', 'BIGINT', '客户总数（月末）', { unit: '户' }), C('active_clients', 'BIGINT', '活跃客户数（当月去重，已算好）', { unit: '户' }),
+    C('active_rate', 'DECIMAL(10,4)', '活跃率（活跃客户数 / 客户总数）'), C('active_bm', 'BITMAP', '活跃客户（去重用）'), C('turnover', MONEY, '成交额', { unit: '元' }), C('fee', MONEY, '手续费收入', { unit: '元' }), C('fee_rate', 'DECIMAL(12,8)', '费率（手续费收入 / 成交额）')
+  ],
+  [CONTACT_TABLE]: [C('client_id', 'VARCHAR(16)', '客户号'), C('client_name', 'VARCHAR(40)', '客户名称', { masked: true }), C('phone', 'VARCHAR(20)', '手机号', { masked: true }), C('branch_id', 'VARCHAR(8)', '营业部编码')],
+  'demo.dim_branch': [C('branch_id', 'VARCHAR(8)', '营业部编码'), C('branch_name', 'VARCHAR(40)', '营业部名称'), C('company_id', 'VARCHAR(8)', '分公司编码'), C('company_name', 'VARCHAR(40)', '分公司名称')]
 };
 
 export interface MockOptions {
@@ -74,14 +83,38 @@ export interface MockOptions {
   latency?: number;
 }
 
+/** 这条 SQL 用谁的账号在跑：SQLite 没有用户，身份函数从这里取 */
+let session = { user: 'anbi_public', roles: ['scope_all'] };
+
+/** 一个空的内存库（库名 demo），补上 SQLite 没有的几个 StarRocks 函数。BITMAP、HLL 列存成 JSON 数组 */
+export function openDb(): DatabaseSync {
+  const db = new DatabaseSync(':memory:');
+  db.exec("ATTACH ':memory:' AS demo; ATTACH ':memory:' AS authz_scope; ATTACH ':memory:' AS authz_rule; PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;");
+  const fn = (name: string, f: (...a: any[]) => any) => db.function(name, { deterministic: true, varargs: true }, f), agg = (name: string, x: { start(): any; step(...a: any[]): any; result(s: any): any }) => db.aggregate(name, x as never);
+  fn('concat', (...a) => (a.some(x => x == null) ? null : a.join('')));
+  fn('year', d => (d == null ? null : +String(d).slice(0, 4)));
+  fn('month', d => (d == null ? null : +String(d).slice(5, 7)));
+  fn('quarter', d => (d == null ? null : Math.ceil(+String(d).slice(5, 7) / 3)));
+  fn('if', (c, a, b) => (c ? a : b));
+  fn('date_trunc', (g: string, d: string) => { if (d == null) return null; const s = String(d).slice(0, 10); if (g === 'month') return `${s.slice(0, 7)}-01`; if (g === 'year') return `${s.slice(0, 4)}-01-01`; if (g !== 'week') return s; const x = new Date(`${s}T00:00:00`); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return iso(x); });
+  // 取时间最晚、最早那一行的值
+  for (const [name, d] of [['max_by', 1], ['min_by', -1]] as const) agg(name, { start: () => '', step: (s: string, v, t) => { const o = s ? JSON.parse(s) : null; return t != null && v != null && (!o || (String(t) > o.t ? 1 : -1) === d) ? JSON.stringify({ v, t: String(t) }) : s; }, result: (s: string) => (s ? JSON.parse(s).v : null) });
+  for (const name of ['bitmap_union_count', 'hll_union_agg']) agg(name, { start: () => '[]', step: (s: string, v) => (v == null ? s : JSON.stringify([...new Set([...JSON.parse(s), ...JSON.parse(v)])])), result: (s: string) => JSON.parse(s).length });
+  for (const name of ['bitmap_count', 'hll_cardinality']) fn(name, v => (v == null ? 0 : JSON.parse(v).length));
+  fn('now', () => `${iso(new Date())} 00:00:00`);
+  fn('regexp_extract', (s: string, re: string, i: number) => new RegExp(re).exec(s)?.[i] ?? '');
+  db.function('current_user', { varargs: true }, () => `'${session.user}'@'%'`);
+  db.function('is_role_in_session', { varargs: true }, r => +session.roles.includes(String(r)));
+  return db;
+}
+
 /** 生成数据。同样的起止日期只生成一次，同一个进程里共用（只读） */
 const built = new Map<string, DatabaseSync>();
 function warehouse(o: MockOptions): DatabaseSync {
   const now = new Date(), start = o.start ?? new Date(2023, 11, 1), end = o.end ?? new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1), key = `${iso(start)}~${iso(end)}`, hit = built.get(key);
   if (hit) return hit;
-  const db = new DatabaseSync(':memory:');
+  const db = openDb();
   built.set(key, db);
-  db.exec("ATTACH ':memory:' AS demo; PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;");
   const NUM = /^(DECIMAL|BIGINT)/;
   for (const [t, cols] of Object.entries(TABLES)) db.exec(`CREATE TABLE ${t} (${cols.map(c => `"${c.name}" ${NUM.test(c.type) ? 'NUMERIC' : 'TEXT'}`).join(', ')})`);
   const put = (t: string) => { const s = db.prepare(`INSERT INTO ${t} VALUES (${TABLES[t].map(() => '?').join(', ')})`); return (...v: (string | number | null)[]) => { s.run(...v); }; };
@@ -117,21 +150,38 @@ function warehouse(o: MockOptions): DatabaseSync {
   });
 
   // ———— 营业部资金：只有交易日（周一到周五）有数据；权益逐日滚动，等于昨天的加上净入金和盈亏 ————
-  const r4 = rng(20250808), fund = put(FUND_TABLE), branch = put('demo.dim_branch');
+  const r4 = rng(20250808), r6 = rng(20260303), fund = put(FUND_TABLE), branch = put('demo.dim_branch'), client = put(CLIENT_TABLE), months = new Map<string, { seen: Set<number>; turn: number; fee: number }>(), SECTOR = ['黑色', '能源化工', '农产品', '有色贵金属', '金融期货', '新能源'];
   BRANCHES.forEach(([ci, cn, bi, bn]) => branch(bi, bn, ci, cn));
-  const book = BRANCHES.flatMap(([ci, , bi], i) => ['P', 'G', 'S'].map((ty, k) => ({ ci, bi, ty, k, eq: (3.2 - i * 0.13) * [1.6e8, 2.6e8, 1.9e8][k] * between(r4, 0.7, 1.25), n: Math.round([2600, 180, 24][k] * between(r4, 0.6, 1.4)) })));
+  const book = BRANCHES.flatMap(([ci, , bi], i) => ['P', 'G', 'S'].map((ty, k) => ({ ci, bi, ty, k, eq: (3.2 - i * 0.13) * [1.6e8, 2.6e8, 1.9e8][k] * between(r4, 0.7, 1.25), no: +bi * 1000 + k * 100, n: Math.round([20, 8, 3][k] * between(r4, 0.6, 1.4)) })));
   days.forEach((dt, d) => {
     if (dt.getDay() % 6 === 0) return;
-    const day = iso(dt), mood = 1 + 0.18 * Math.sin(d / 23) + 0.1 * Math.sin(d / 7);
+    const day = iso(dt), mi = dt.getFullYear() * 12 + dt.getMonth(), mood = 1 + 0.18 * Math.sin(d / 23) + 0.1 * Math.sin(d / 7);
     for (const b of book) {
       // 3701 从 2025 年 7 月起停业
       if (b.bi === '3701' && day >= '2025-07-01') continue;
       const dep = b.eq * (between(r4, -0.006, 0.0068) + (b.k === 2 ? 0.0002 : 0)), pl = b.eq * between(r4, -0.0075, 0.0078);
       b.eq = Math.max(2e6, b.eq + dep + pl);
-      const turn = b.eq * between(r4, 0.35, 0.8) * mood * [1.9, 1.1, 0.7][b.k], fee = turn * [6.4e-5, 3.1e-5, 1.5e-5][b.k] * between(r4, 0.92, 1.08);
-      fund(day, b.ci, b.bi, b.ty, cent(b.eq), cent(b.eq * between(r4, 0.28, 0.46)), cent(turn), cent(fee), cent(b.eq * [7.3e-5, 2e-5, 6e-6][b.k]), cent(dep), Math.round([1.6, 0.25, 0.04][b.k] * between(r4, 0, 2.2)), Math.max(1, Math.round(b.n * between(r4, 0.32, 0.55) * mood)));
+      const turn = b.eq * between(r4, 0.35, 0.8) * mood * [1.9, 1.1, 0.7][b.k], fee = turn * [6.4e-5, 3.1e-5, 1.5e-5][b.k] * between(r4, 0.92, 1.08), used = cent(b.eq * between(r4, 0.28, 0.46)), opened = Math.round([1.6, 0.25, 0.04][b.k] * between(r4, 0, 2.2)), on = Math.min(b.n, Math.max(1, Math.round(b.n * between(r4, 0.32, 0.55) * mood)));
+      fund(day, b.ci, b.bi, b.ty, cent(b.eq), used, cent(turn), cent(fee), cent(b.eq * [7.3e-5, 2e-5, 6e-6][b.k]), cent(dep), opened, on);
+      // 拆到当天成交的客户头上，加起来和上面这一行一致。有一部分客户整年都不做交易
+      const ws = Array.from({ length: on }, () => between(r6, 0.2, 1.8)), sum = ws.reduce((x, y) => x + y, 0), pool = Math.min(b.n, Math.max(on, Math.ceil(b.n * (0.55 + 0.15 * Math.sin(mi * 0.9 + b.no))))), from = Math.floor(r6() * pool), k = `${day.slice(0, 7)}-01|${b.ci}|${b.bi}|${b.ty}|${b.n}`, m = months.get(k) ?? { seen: new Set<number>(), turn: 0, fee: 0 };
+      let t0 = cent(turn), f0 = cent(fee);
+      ws.forEach((w, i) => {
+        const id = b.no + ((Math.floor(mi / 5) + ((from + i) % pool)) % b.n), last = i === on - 1, t = last ? t0 : cent((turn * w) / sum), f = last ? f0 : cent((fee * w) / sum);
+        t0 = cent(t0 - t); f0 = cent(f0 - f); m.seen.add(id);
+        client(day, `C${id}`, b.ci, b.bi, b.ty, SECTOR[Math.floor(r6() * 6)], t, f);
+      });
+      m.turn += cent(turn); m.fee += cent(fee); months.set(k, m);
     }
   });
+  const month = put(MONTH_TABLE);
+  for (const [k, m] of months) { const [mon, ci, bi, ty, n] = k.split('|'); month(mon, ci, bi, ty, +n, m.seen.size, +(m.seen.size / +n).toFixed(4), JSON.stringify([...m.seen]), cent(m.turn), cent(m.fee), +(m.fee / m.turn).toFixed(8)); }
+
+  // ———— 行权限：规则、维度、权限值，表结构和问数的一样 ————
+  db.exec(`CREATE TABLE authz_scope.v_row_policy (table_name TEXT, col_name TEXT, dim TEXT); CREATE TABLE authz_rule.v_row_rule (table_name TEXT, col_name TEXT, dim TEXT); CREATE TABLE authz_rule.v_row_dim (code TEXT, label TEXT, dim_values TEXT); CREATE TABLE authz_scope.user_data_scope (user_key TEXT, dim TEXT, dim_value TEXT, expire_at TEXT)`);
+  for (const [t, c, dim] of ROW_RULES) for (const x of ['authz_scope.v_row_policy', 'authz_rule.v_row_rule']) db.prepare(`INSERT INTO ${x} VALUES (?, ?, ?)`).run(`default_catalog.${t}`, c, dim);
+  for (const [code, label, vs] of [['region', '大区', AREAS.map(v => ({ value: v, label: v }))], ['org', '分公司', DICTS.company.map(x => ({ value: x.code, label: x.name }))]] as const) db.prepare('INSERT INTO authz_rule.v_row_dim VALUES (?, ?, ?)').run(code, label, JSON.stringify(vs));
+  for (const [u, dims] of Object.entries(USER_SCOPE)) for (const [d, vs] of Object.entries(dims)) for (const v of vs) db.prepare('INSERT INTO authz_scope.user_data_scope VALUES (?, ?, ?, NULL)').run(u, d, v);
 
   // ———— 实时成交：今天和昨天，日盘 9:00–15:00、夜盘 21:00–23:00，一分钟一批 ————
   const r5 = rng(20260101), trade = put(TRADE_TABLE), SECTORS: [string, string, number][] = [['黑色', '上期所', 1.4], ['能源化工', '郑商所', 1.2], ['农产品', '大商所', 1], ['有色贵金属', '上期所', 1.5], ['金融期货', '中金所', 1.8], ['新能源', '广期所', 0.8]];
@@ -145,17 +195,8 @@ function warehouse(o: MockOptions): DatabaseSync {
       for (const [sector, ex, w] of SECTORS) { const lots = Math.round(420 * w * hot * between(r5, 0.6, 1.5)), amt = lots * between(r5, 42000, 78000) * (0.8 + w * 0.3); trade(day, `${day} ${pad(Math.floor(h))}:${pad(m % 60)}:00`, sector, ex, lots, cent(amt), cent(amt * 4.2e-5)); }
     }
   }
-  const ready = put('demo.ads_ready'), last = iso(end);
-  for (const t of [TABLE, WECOM_TABLE, CUSTOMER_TABLE, FUND_TABLE]) { const max = (db.prepare(`SELECT MAX(stat_date) AS d FROM ${t}`).get() as { d: string }).d; ready(t, max ?? last, `${last} 06:30:00`); }
   db.exec('COMMIT');
-  for (const [t, c] of [[TABLE, 'stat_date'], [WECOM_TABLE, 'stat_date'], [CUSTOMER_TABLE, 'stat_date'], [FUND_TABLE, 'stat_date'], [TRADE_TABLE, 'trade_time']]) db.exec(`CREATE INDEX demo.${t.slice(5)}_i ON ${t.slice(5)} (${c})`);
-  const fn = (name: string, f: (...a: any[]) => any) => db.function(name, { deterministic: true, varargs: true }, f);
-  fn('concat', (...a) => (a.some(x => x == null) ? null : a.join('')));
-  fn('year', d => (d == null ? null : +String(d).slice(0, 4)));
-  fn('month', d => (d == null ? null : +String(d).slice(5, 7)));
-  fn('quarter', d => (d == null ? null : Math.ceil(+String(d).slice(5, 7) / 3)));
-  fn('if', (c, a, b) => (c ? a : b));
-  fn('date_trunc', (g: string, d: string) => { if (d == null) return null; const s = String(d).slice(0, 10); if (g === 'month') return `${s.slice(0, 7)}-01`; if (g === 'year') return `${s.slice(0, 4)}-01-01`; if (g !== 'week') return s; const x = new Date(`${s}T00:00:00`); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return iso(x); });
+  for (const [t, c] of [[TABLE, 'stat_date'], [WECOM_TABLE, 'stat_date'], [CUSTOMER_TABLE, 'stat_date'], [FUND_TABLE, 'stat_date'], [CLIENT_TABLE, 'stat_date'], [TRADE_TABLE, 'trade_time']]) db.exec(`CREATE INDEX demo.${t.slice(5)}_i ON ${t.slice(5)} (${c})`);
   return db;
 }
 /** StarRocks 的写法换成 SQLite 的：日期存成文字，取前几位就是格式化 */
@@ -164,42 +205,39 @@ const translate = (sql: string) => sql
   .replace(/DATE_FORMAT\(DATE_TRUNC\('week', ([\w.`]+)\), '%Y-%m-%d'\)/gi, "date($1, 'weekday 0', '-6 days')")
   .replace(/DATE_FORMAT\(((?:MIN|MAX)\([\w.`]+\)|[\w.`]+), '([^']+)'\)/gi, (all, x: string, f: string) => (f === '%Y-%m-%d %H:00' ? `(substr(${x}, 1, 13) || ':00')` : f === '%H:%i' ? `substr(${x}, 12, 5)` : LEN[f] ? `substr(${x}, 1, ${LEN[f]})` : all));
 
-/** 演示行权限：这些用户只能看自己范围里的行，效果和 StarRocks 的行策略一样 */
-export const ROW_SCOPE: Record<string, { label: string; tables: string[]; column: string; values: string[]; names: string[] }[]> = {
-  east: [
-    { label: '大区', tables: [TABLE, WECOM_TABLE, CUSTOMER_TABLE], column: 'area', values: ['华东'], names: ['华东'] },
-    { label: '分公司', tables: [FUND_TABLE], column: 'company_id', values: ['31', '32', '33'], names: ['上海分公司', '江苏分公司', '浙江分公司'] }
-  ]
-};
+/** 执行一条 StarRocks 写法的查询 */
+export const runOn = (db: DatabaseSync, sql: string): Row[] => db.prepare(translate(sql)).all().map(r => ({ ...r }));
 
-/** 在模拟数仓上执行 SQL */
+/** 行权限规则：哪张表按哪一列、哪个维度过滤 */
+const ROW_RULES: [string, string, string][] = [[TABLE, 'area', 'region'], [WECOM_TABLE, 'area', 'region'], [CUSTOMER_TABLE, 'area', 'region'], [FUND_TABLE, 'company_id', 'org'], [CLIENT_TABLE, 'company_id', 'org'], [MONTH_TABLE, 'company_id', 'org']];
+/** 只能看一部分行的演示用户；其他人能看全部（有 scope_all 角色） */
+const USER_SCOPE: Record<string, Record<string, string[]>> = { east: { region: ['华东'], org: ['31', '32', '33'] }, newcomer: {} };
+
+/** 在模拟数仓上执行 SQL。出错的种类和真的 StarRocks 一样，页面上看到的说明也一样 */
 export function createMockExecute(o: MockOptions = {}) {
   let db: DatabaseSync | undefined;
   return async (sql: string, ctx?: Pick<QueryCtx, 'user' | 'as'>): Promise<Row[]> => {
     db ??= warehouse(o);
     if (o.latency) await new Promise(r => setTimeout(r, o.latency! * (0.6 + Math.random() * 0.8)));
-    const show = /^\s*SHOW FULL COLUMNS FROM ([\w.`]+)/i.exec(sql);
-    if (show) { const t = show[1].replace(/`/g, ''), cols = TABLES[t] ?? fail(`示例数仓里没有表 ${t}。可用：${Object.keys(TABLES).join('、')}`); return cols.map(c => ({ Field: c.name, Type: c.type, Comment: c.comment })); }
-    // 按打开人的行权限改写表名；平台账号不受限
-    let q = translate(sql);
-    if (ctx?.as !== 'platform') for (const r of ROW_SCOPE[ctx?.user.id ?? ''] ?? []) for (const t of r.tables) q = q.replaceAll(t, `(SELECT * FROM ${t} WHERE ${r.column} IN (${r.values.map(v => `'${v}'`).join(', ')}))`);
-    try { return db.prepare(q).all().map(r => ({ ...r })); }
+    const none = (t: string) => new QueryError('no_table', `示例数仓里没有表 ${t}`, { table: t }), show = /^\s*SHOW FULL COLUMNS FROM ([\w.`]+)/i.exec(sql)?.[1].replace(/`/g, '');
+    if (show) { if (!TABLES[show]) throw none(show); return TABLES[show].map(c => ({ Field: c.name, Type: c.type, Comment: c.comment })); }
+    if (sql.includes(CONTACT_TABLE)) throw new QueryError('no_access', `你还没有权限查 ${CONTACT_TABLE}，可以先申请`, { table: CONTACT_TABLE });
+    // 三段表名去掉 catalog。行策略：打开人只能看一部分时，改写表名；公共账号不受限
+    const scope = ctx?.as === 'platform' ? undefined : USER_SCOPE[ctx?.user.id ?? ''];
+    let q = sql.replace(/(?<!')\bdefault_catalog\./g, '');
+    if (scope) for (const [t, c, dim] of ROW_RULES) q = q.replace(new RegExp(`(?<!')\\b${t}\\b`, 'g'), `(SELECT * FROM ${t} WHERE ${c} IN (${(scope[dim] ?? []).map(v => `'${v}'`).join(', ')}))`);
+    session = ctx?.as === 'platform' ? { user: 'anbi_public', roles: ['scope_all'] } : { user: ctx?.user.id ?? '', roles: scope ? [] : ['scope_all'] };
+    try { return runOn(db, q); }
     catch (e) {
-      const m = (e as Error).message;
-      return fail(/no such table/.test(m) ? `示例数仓里没有${m.replace(/.*no such table:?/, '表')}。可用：${Object.keys(TABLES).join('、')}` : /no such column/.test(m) ? `表里没有列${m.replace(/.*no such column:?/, '')}` : `查询失败：${m}（示例数仓用 SQLite 模拟，只支持常见写法）`);
+      const m = (e as Error).message, t = /no such table: ?(\S+)/.exec(m)?.[1], c = /no such column: ?(\S+)/.exec(m)?.[1].split('.').at(-1);
+      throw t ? none(t) : c ? new QueryError('no_column', `表里没有列 ${c}`, { column: c }) : new QueryError('other', `查询失败：${m}（示例数仓用 SQLite 模拟，只支持常见写法）`);
     }
   };
 }
-/** 就绪表：几张表都跑完的最近一天 */
-export const mockReady = (exec: ReturnType<typeof createMockExecute>) => async (tables: string[]) => {
-  const rows = await exec(`SELECT table_name, ready_date FROM demo.ads_ready WHERE table_name IN (${tables.map(t => `'${t}'`).join(', ')})`);
-  return rows.length < tables.length ? null : (rows.map(r => r.ready_date as string).sort()[0] ?? null);
-};
-
 type Lookup = (id: string) => Dataset | undefined;
 /** 直接给引擎用的取数层（测试、图表画廊）：和服务端同一套代码，只是不经过 HTTP */
 export function createMockSource(datasets: Dataset | Record<string, Dataset> | Lookup, o: MockOptions & Partial<DataServiceOptions> & { user?: User } = {}): Required<DataSource> {
   const map = typeof datasets === 'function' ? new Proxy({}, { get: (_t, k) => datasets(String(k)), getOwnPropertyDescriptor: (_t, k) => { const v = datasets(String(k)); return v && { value: v, enumerable: true, configurable: true }; } }) : 'id' in datasets && typeof datasets.id === 'string' ? { [datasets.id]: datasets as Dataset } : (datasets as Record<string, Dataset>);
   const config = { menu: [], dashboards: {}, published: {}, datasets: map as Record<string, Dataset> }, execute = createMockExecute(o);
-  return createDataService({ load: async () => ({ config, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, ready: mockReady(execute), cacheTtl: 0, ...o }).forUser(o.user ?? { id: 'demo', name: '示例用户' });
+  return createDataService({ load: async () => ({ config, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, cacheTtl: 0, ...o }).forUser(o.user ?? { id: 'demo', name: '示例用户' });
 }
