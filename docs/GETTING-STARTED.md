@@ -26,6 +26,7 @@ pnpm dev          # http://localhost:5181
 
 - 自带模拟数仓和几个示例看板，不需要连 StarRocks。
 - 地址加 `?user=viewer` 是只读用户，加 `?user=analyst` 是另一个能编辑的用户，可以开两个窗口看实时同步。
+- `?user=east` 只能看华东大区和三个分公司，`?user=newcomer` 还没有分配数据范围：两个人打开“营业部经营”看到的不一样，打开“公司日报”（用公共账号查）看到的一样。
 - 根目录的 `.mcp.json` 已经配好了本地服务（`anbi`）：用支持项目级 MCP 配置的客户端（如 Claude Code）打开这个仓库，确认启用后就能直接查数、改本地看板（要先 `pnpm dev`）。
 
 ## 2. 接自己的环境
@@ -33,16 +34,23 @@ pnpm dev          # http://localhost:5181
 接入方做一次。示例服务端在 `examples/sales-demo/server/app.ts`，要换的只有三处：
 
 ```ts
-import { createApi, createDataService, createRepo, mysqlDb, openSqlite, starrocks } from '@anbi/server';
+import { createApi, createDataService, createGatewayMeta, createHttpDict, createRepo, createScopeSource, createStarRocks, fileCopy, mysqlDb, openSqlite } from '@anbi/server';
 import mysql from 'mysql2/promise';
 
 // ① 配置库：单实例用 SQLite 文件；多实例用 MySQL
 const repo = await createRepo(openSqlite('/data/anbi.db'));   // 或 createRepo(mysqlDb(pool))
 
-// ② 取数：以当前用户的身份查 StarRocks，行列权限由 SR 生效
-const data = createDataService(repo, {
-  execute: starrocks({ connect: user => mysql.createConnection({ host, port: 9030, user: user.id, password: tokenOf(user) }) })
+// ② 取数：以打开人自己的 StarRocks 账号查，行列权限由 StarRocks 生效。密码、令牌都从环境变量来
+const sr = createStarRocks({
+  fe: ['fe1:9030', 'fe2:9030'], connect: mysql.createConnection,
+  service: { user, password },                        // 只用来登录和切换身份（要有 IMPERSONATE 权限）
+  platform: { user: 'anbi_public' },                  // 公共账号：“只按菜单”的看板用它查
+  account: u => u.id                                  // 登录人对应的 StarRocks 账号，默认同名
 });
+// 下面三个可以先不接：没有网关时填表名读表结构，没有字典时用数据集里写的枚举
+const meta = createGatewayMeta({ url: gatewayUrl, token: u => tokenOf(u), copy: fileCopy('/data/gateway') });
+const dict = createHttpDict({ url: dictUrl, appCode, secret, copy: fileCopy('/data/dict') });
+const data = createDataService(repo, { execute: sr.execute, meta, dict, scope: createScopeSource({ execute: sr.execute, meta }) });
 
 // ③ 当前用户：沿用你们现有的登录态，从请求里拿到用户即可
 const api = createApi({
@@ -52,7 +60,7 @@ const api = createApi({
 });
 ```
 
-- `starrocks()` 只用文本协议、每次查询用新连接，避开了会让行列权限失效的几种用法。用服务账号连接再切换身份时，传 `runAs: user => SR 用户名`（需要 IMPERSONATE 权限）。细节见 [StarRocks 注意事项](ARCHITECTURE.md#starrocks-注意事项)。
+- 查数只有两种账号：打开人自己的账号，或者给 ANBI 的公共账号。切换身份失败就不查，不会用服务账号代查。细节见 [对接数据平台](ARCHITECTURE.md#对接数据平台) 和 [StarRocks 注意事项](ARCHITECTURE.md#starrocks-注意事项)。
 - 前端不发 SQL，只发结构化请求；服务端按数据集白名单生成 SQL。
 - 数据权限不在本系统判断，`authorize` 只管能不能改配置、能不能用 AI 接口。
 
@@ -60,8 +68,8 @@ const api = createApi({
 
 两种方式结果一样，选顺手的：
 
-- **在界面上**：顶栏“编辑” → 左下角“配置 · 数据集” → 选 SR 表 → 读字段 → 标出维度、指标、日期列 → 保存；然后“+ 看板”，在看板上“添加组件”。
-- **让 AI 建**：在页面助手或 Claude Code 里说“用 dw.ads_sales_d 建一个数据集，再建一个经营看板，放指标卡、趋势和区域排行”。AI 会依次调用 `describe_table` → `save_dataset` → `create_dashboard` → `add_widget` → `check_dashboard`，你在页面上实时看到。
+- **在界面上**：顶栏“编辑” → 左下角“配置 · 数据集” → 选表或写 SQL → 自动带出字段、中文名、单位和口径 → 核对 → 保存；然后“+ 看板”，在看板上“添加组件”。
+- **让 AI 建**：在页面助手或 Claude Code 里说“用 dw.ads_sales_d 建一个数据集，再建一个经营看板，放指标卡、趋势和区域排行”。AI 会依次调用 `describe_table` → `draft_dataset` → `save_dataset` → `create_dashboard` → `add_widget` → `check_dashboard`，你在页面上实时看到。
 
 改坏了：左下角“配置 · 版本与发布”里恢复某个版本；大改之前打一个发布标签，可以整体回退。
 
@@ -237,5 +245,8 @@ PORT=8080 ANBI_DB=/data/anbi.db node examples/sales-demo/dist-server/main.js
 | 分享链接的地址不对（内网地址、少了路径） | 同上，设置 `ANBI_PUBLIC_URL`；页面不在接口的上一级时，自己写服务端用 `createApi({ pageUrl })` |
 | 分享链接打开提示“链接已过期” | 分享时设了有效期，请分享人重新分享 |
 | 嵌入的 iframe 显示空白或拒绝连接 | 嵌入方的站点没有加进 `ANBI_FRAME` |
+| 图上显示“在……上还没有任何取值，所以查出来是 0 行” | 数据权限里没有给这个人分配范围，不是表里没数据。去申请数据权限 |
+| 指标显示“—” | 这个指标是表里算好的比率或去重数，不能把多行合成一行。按说明换维度，或者改成公式、在底表上去重 |
+| 提示“StarRocks 账号”“公共账号”相关的错误 | 登录人没有对应的 StarRocks 账号，或者没有配公共账号。检查 `createStarRocks` 的 `account`、`platform` |
 | MCP 里没有 `ask` 工具 | 服务端没有配置模型（`ANBI_LLM_URL`） |
 | 启动时打印 SQLite ExperimentalWarning | Node 24 的 `node:sqlite` 的提示，不影响使用 |

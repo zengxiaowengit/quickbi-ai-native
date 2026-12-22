@@ -30,6 +30,7 @@ function scan(sql: string): Tok[] {
   return out;
 }
 const BANNED = new Set(['insert', 'update', 'delete', 'drop', 'alter', 'create', 'truncate', 'grant', 'revoke', 'set', 'execute', 'call', 'load', 'outfile', 'kill', 'admin', 'submit', 'export', 'refresh', 'cancel', 'install', 'use', 'files', 'sleep']);
+const JOINING = new Set(['join', 'left', 'right', 'inner', 'cross', 'full', 'semi', 'anti', 'lateral', 'on', 'using']);
 const CLAUSE = new Set(['where', 'group', 'having', 'order', 'limit', 'union', 'intersect', 'except', 'minus', 'qualify', 'window', 'on', 'using']);
 
 export interface SqlInfo {
@@ -38,6 +39,8 @@ export interface SqlInfo {
   /** 最外层 SELECT 输出的列名；有 * 或没有别名的表达式时不全，star 为 true */
   columns: string[];
   star: boolean;
+  /** 能确定来自哪张表哪一列的输出列：直接取的列，或套了一层函数的列（SUM(a.x) AS x）。确定不了的不在里面 */
+  from: Record<string, { table: string; column: string; /** 外面套的函数，如 sum、count distinct */ fn?: string }>;
 }
 
 /** 检查一条 SQL，返回它用到的表和输出的列。不合规时说明哪里不行、怎么改 */
@@ -57,7 +60,9 @@ export function checkSql(sql: string): SqlInfo {
     if (k === 'information_schema' || k === 'sys' || k === '_statistics_') if (ts[i + 1]?.v === '.') fail(`不能查系统库 ${t.v}`);
   });
   const ctes = new Set<string>(), tables = new Set<string>();
-  let columns: string[] = [], star = false, outer = true;
+  let columns: string[] = [], star = false, outer = true, union = false;
+  /** 最外层 SELECT 的输出列（名称、开始、结束）和 FROM 里的别名；子查询、WITH 的别名记成 null */
+  const items: [string, number, number][] = [], alias = new Map<string, string | null>();
 
   /** 从 i 处的 SELECT 开始读一个查询块，返回结束位置（遇到同层右括号或结尾） */
   function select(i: number, top: boolean): number {
@@ -86,7 +91,7 @@ export function checkSql(sql: string): SqlInfo {
       if (!top || !outer) return;
       const last = ts[b - 1];
       if (last?.v === '*') { star = true; return; }
-      if (last?.t === 'word' && (b - a === 1 || ts[b - 2]?.v === '.' || kw(b - 2) === 'as' || ts[b - 2]?.v === ')' || ts[b - 2]?.t !== 'p')) columns.push(last.v);
+      if (last?.t === 'word' && (b - a === 1 || ts[b - 2]?.v === '.' || kw(b - 2) === 'as' || ts[b - 2]?.v === ')' || ts[b - 2]?.t !== 'p')) { columns.push(last.v); items.push([last.v, a, b]); }
       else star = true;
     };
     for (; i < ts.length; i++) {
@@ -97,25 +102,27 @@ export function checkSql(sql: string): SqlInfo {
       else if (!depth && (kw(i) === 'from' || kw(i) === 'union' || kw(i) === 'limit')) break;
     }
     item(start, i);
-    if (kw(i) === 'from') i = from(i + 1);
+    if (kw(i) === 'from') i = from(i + 1, top && outer);
     return after(i, top);
   }
   /** FROM 后面：表、子查询、JOIN */
-  function from(i: number): number {
+  function from(i: number, note = false): number {
     for (;;) {
+      let table: string | null = null;
       if (kw(i) === 'lateral') i++;
       if (ts[i]?.v === '(') {
         if (kw(i + 1) === 'select' || kw(i + 1) === 'with') { i = select(i + 1, false); if (ts[i]?.v !== ')') fail('括号没有配对'); i++; }
-        else { i = from(i + 1); if (ts[i]?.v !== ')') fail('括号没有配对'); i++; }
+        else { i = from(i + 1, note); if (ts[i]?.v !== ')') fail('括号没有配对'); i++; }
       } else if (ts[i]?.t === 'word') {
         let name = ts[i].v; i++;
         while (ts[i]?.v === '.' && ts[i + 1]?.t === 'word') { name += '.' + ts[i + 1].v; i += 2; }
         if (ts[i]?.v === '(') { if (!/^(unnest|generate_series|table)$/i.test(name)) fail(`FROM 里不能用表函数 ${name}`); i = skip(i); }
         else if (!ctes.has(name.toLowerCase())) {
           if (!name.includes('.')) fail(`表 ${name} 要写全：库名.表名`);
-          tables.add(name);
+          tables.add(name); table = name;
         }
       } else fail(`FROM 后面应该是表名：${ts[i]?.v ?? '（结尾）'}`);
+      if (note) { const j = kw(i) === 'as' ? i + 1 : i, k = kw(j), own = ts[j]?.t === 'word' && !CLAUSE.has(k) && !JOINING.has(k); if (own || table) alias.set((own ? ts[j].v : table!.split('.').at(-1)!).toLowerCase(), table); }
       // 走到下一个表或下一个子句
       let join = false;
       for (; i < ts.length; i++) {
@@ -136,6 +143,7 @@ export function checkSql(sql: string): SqlInfo {
       if (ts[i].v === '(') { i = parens(i) - 1; continue; }
       if (kw(i) === 'union' || kw(i) === 'intersect' || kw(i) === 'except' || kw(i) === 'minus') {
         i++;
+        if (top) union = true;
         if (kw(i) === 'all' || kw(i) === 'distinct') i++;
         const keep = outer; outer = false;
         i = select(i, top) - 1;
@@ -157,7 +165,14 @@ export function checkSql(sql: string): SqlInfo {
   if (!tables.size) fail('SQL 里没有用到任何表');
   const dup = columns.filter((c, i) => columns.indexOf(c) !== i);
   if (dup.length) fail(`输出的列名重复：${[...new Set(dup)].join('、')}，请用 AS 改名`);
-  return { tables: [...tables], columns, star };
+  /** 输出列的来源：[别名.]列，或 函数([DISTINCT] [别名.]列)。没写别名时，只有一张表才能确定 */
+  const only = alias.size === 1 ? [...alias.values()][0] : null, source: SqlInfo['from'] = {};
+  if (!union) for (const [name, a, b] of items) {
+    const w = ts.slice(a, b), end = kw(b - 2) === 'as' ? w.length - 2 : w.length > 1 && w.at(-2)!.v !== '.' && w.at(-1)!.t === 'word' ? w.length - 1 : w.length, x = w.slice(0, end), call = x[0]?.t === 'word' && x[1]?.v === '(' && x.at(-1)?.v === ')', c = call ? x.slice(/^distinct$/i.test(x[2]?.v ?? '') ? 3 : 2, -1) : x;
+    const table = c.length === 1 && c[0].t === 'word' ? only : c.length === 3 && c[1].v === '.' ? alias.get(c[0].v.toLowerCase()) : null;
+    if (table && c.at(-1)!.t === 'word') source[name] = { table, column: c.at(-1)!.v, ...(call && { fn: `${x[0].v}${c.length < x.length - 3 ? ' distinct' : ''}`.toLowerCase() }) };
+  }
+  return { tables: [...tables], columns, star, from: source };
 }
 /** 数据集用到的物理表 */
 export const tablesOf = (ds: { table?: string; sql?: string }): string[] => { if (ds.table) return [ds.table]; try { return checkSql(ds.sql ?? '').tables; } catch { return []; } };

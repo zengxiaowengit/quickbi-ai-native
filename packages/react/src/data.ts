@@ -7,13 +7,13 @@ const EMPTY: WidgetData = { cols: [], rows: [], sql: '' };
 const KEEP = 5 * 60_000, MAX_KEPT = 200;
 
 /** 取数失败怎么说：title 是发生了什么，hint 是可以怎么办 */
-export interface Fail { title: string; hint: string; retry: boolean }
+export interface Fail { title: string; hint: string; retry: boolean; /** 没有权限，可以去申请 */ deny?: boolean }
 export function explain(err: unknown): Fail {
   const x = err as Partial<BIError> & { message?: string }, status = x?.status ?? 0, msg = String(x?.message ?? err ?? '').trim();
   if (status === 503 || /failed to fetch|连不上|networkerror/i.test(msg)) return { title: '连不上数据服务', hint: '检查一下网络，或者稍后重试。', retry: true };
   if (status === 504 || /超时|timed? ?out/i.test(msg)) return { title: '查询超时了', hint: '数据量比较大，可以缩短时间范围或加上筛选条件再试。', retry: true };
   if (status === 401) return { title: '登录已过期', hint: '刷新页面重新登录后再看。', retry: false };
-  if (status === 403 || /没有权限|无权|access denied/i.test(msg)) return { title: '你没有这份数据的权限', hint: /[一-龥]/.test(msg) ? msg : '需要的话请申请数据权限。', retry: true };
+  if (status === 403 || /没有权限|无权|access denied/i.test(msg)) return { title: '你没有这份数据的权限', hint: /[一-龥]/.test(msg) ? msg : '需要的话请申请数据权限。', retry: true, deny: true };
   if (status >= 500) return { title: '查询没有成功', hint: msg || '数据服务返回了错误，稍后重试。', retry: true };
   return { title: '这个组件显示不出来', hint: msg || '原因不明，可以重试一次。', retry: true };
 }
@@ -60,11 +60,11 @@ export function useWidgetData(e: Engine, w: WidgetDef, on = true): Loaded {
   useEffect(() => {
     if (!on) return;
     let live = true;
-    const hit = box.get(slot);
+    const ctrl = new AbortController(), hit = box.get(slot);
     if (hit?.key === key && Date.now() - hit.at < KEEP && !n) { setS({ got: hit, err: null, late: null, busy: false }); return; }
     setS(x => ({ ...x, busy: true }));
     const def = e.eff(w);
-    e.widgetData(w).then(d => {
+    e.widgetData(w, ctrl.signal).then(d => {
       const got = { key, d, def, at: Date.now() };
       // 编辑器里预览的草稿不留：它和看板上的组件是同一个 id
       if (e.hasBoard() && e.board().widgets.includes(w)) { box.delete(slot); box.set(slot, got); if (box.size > MAX_KEPT) box.delete(box.keys().next().value!); }
@@ -74,7 +74,8 @@ export function useWidgetData(e: Engine, w: WidgetDef, on = true): Loaded {
       const err = explain(x);
       setS(p => (p.got && !p.err && sameAsk(p.got.key, key) ? { ...p, late: err, busy: false } : { got: { key, d: { ...EMPTY, error: err.title }, def, at: 0 }, err, late: null, busy: false }));
     });
-    return () => { live = false; };
+    // 条件变了或者离开这个看板：旧查询不用再跑
+    return () => { live = false; ctrl.abort(); };
   }, [key, on, n]); // eslint-disable-line react-hooks/exhaustive-deps
   const retry = useCallback(() => setN(x => x + 1), []), g = s.got, fresh = g?.key === key;
   return { d: g?.d ?? EMPTY, def: g && !fresh ? g.def : e.eff(w), loaded: !!g, busy: s.busy || !fresh, old: !!g && !fresh && !sameAsk(g.key, key), err: s.err, late: s.late, retry };

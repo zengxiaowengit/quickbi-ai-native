@@ -55,15 +55,12 @@ export function widgetConditions(e: Engine, w: WidgetDef): string {
   return [rangeText(c.range), ...[...c.filters, ...(c.having?.filters ?? [])].map(f => `${e.label(f.op === 'tree' ? f.levels?.[0] ?? f.field : f.field, ds)}：${filterText(f)}`)].join('；');
 }
 /** 数据截至哪天 */
-export function asOf(e: Engine, dsId: string): string {
-  const d = e.dataRange(dsId);
-  return `${d.time ?? d.to}${d.ready === 'unknown' ? '（按表里最大的日期）' : d.ready === 'stale' ? '（就绪状态暂时读不到，是上一次的结果）' : ''}`;
-}
+export const asOf = (e: Engine, dsId: string): string => { const d = e.dataRange(dsId); return d.time ?? d.to; };
 /** 看板用到的数据集，默认的在前 */
 export const setsOf = (e: Engine) => { const d = e.board(); return [...new Set([d.dataset, ...d.widgets.filter(w => !e.types[w.type]?.still).map(w => w.dataset ?? d.dataset)])]; };
 /** 数据范围：用谁的账号查、按什么过滤，让拿到文件的人知道这些数为什么是这些数 */
 export async function scopeText(e: Engine, ids: string[], j?: Job): Promise<string> {
-  const menu = e.board().access === 'menu', by = menu ? '用平台账号查，能打开这个看板的人看到的数都一样' : `按 ${e.user.name} 自己的数据权限查`;
+  const menu = e.board().access === 'menu', by = menu ? '用公共账号查，能打开这个看板的人看到的数都一样' : `按 ${e.user.name} 自己的数据权限查`;
   if (!e.source.scope) return by;
   const wait = new Promise<null>(r => setTimeout(r, 5000, null));
   const all = await orCancel(Promise.all(ids.map(id => Promise.race([e.source.scope!(id, e.state.dash), wait]).catch(() => null))), j), rules = new Map<string, string>();

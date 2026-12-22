@@ -59,8 +59,12 @@
 .anbi .pub-l .error svg,.anbi .pub-bad{color:var(--bad)}
 .anbi .pub-ok{display:flex;gap:6px;color:var(--good)}
 .anbi .pub-ok svg{color:inherit}
-.anbi .pub-note{display:grid;gap:4px;margin-top:14px;font-size:13px;color:var(--ink2)}
-.anbi .pub-note input{height:32px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);padding:0 8px}
+.anbi .pub-note,.anbi .ask label{display:grid;gap:4px;font-size:13px;color:var(--ink2)}
+.anbi .pub-note{margin-top:14px}
+.anbi .pub-note input,.anbi .ask :is(input,select,textarea){height:32px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);padding:0 8px;font:inherit;font-size:14px}
+.anbi .ask{display:grid;gap:14px}
+.anbi .ask p{margin:0}
+.anbi .ask textarea{height:auto;padding:6px 8px;resize:vertical}
 .anbi .pub-err{color:var(--bad);font-size:13px}
 .anbi .cfg{width:100%;min-height:360px;border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:12px;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
 .anbi .note{margin:0 0 10px;color:var(--ink2);font-size:13px}

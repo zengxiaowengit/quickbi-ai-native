@@ -14,6 +14,7 @@ import { createHost, type Download } from './exporter';
 import { EditBar, Head } from './Head';
 import { Menu } from './Popover';
 import { PublishDialog } from './Publish';
+import { AccessDialog } from './scope';
 import { QueryBar } from './QueryBar';
 import { Sidebar } from './Sidebar';
 import { Chips, Empty, Missing, Notice, TopBar } from './parts';
@@ -191,6 +192,7 @@ function Shell(p: AnbiProps) {
         {has && <WidgetDialog />}
         <Panels panel={panel} />
         {panel?.kind === 'publish' && has && <PublishDialog onClose={() => setPanel(null)} />}
+        {panel?.kind === 'access' && <AccessDialog dataset={panel.dataset} onClose={() => setPanel(null)} />}
         {ask && <Confirm o={ask.o} done={ask.done} />}
         {menu && <Menu anchor={menu.anchor} items={menu.items} onClose={() => setMenu(null)} />}
         <div role="status" aria-live="polite">

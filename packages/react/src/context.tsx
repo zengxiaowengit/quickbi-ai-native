@@ -33,6 +33,7 @@ export type Panel =
   | { kind: 'history'; tab?: 'versions' | 'deleted' | 'releases' }
   | { kind: 'check' }
   | { kind: 'publish' }
+  | { kind: 'access'; dataset: string }
   | { kind: 'connect' }
   | { kind: 'share'; widget?: string };
 

@@ -120,7 +120,7 @@ export class Engine {
   private unsub: (() => void) | null = null;
   private syncing: Promise<void> | null = null;
   private syncAgain = false;
-  /** 正在看的“只按菜单”的看板：日期范围和下拉取值要说明是哪个看板，服务端据此改用平台账号。其他看板为空 */
+  /** 正在看的“只按菜单”的看板：日期范围和下拉取值要说明是哪个看板，服务端据此改用公共账号。其他看板为空 */
   private via: string | undefined;
   /** 最近一次刷新：at 之前的缓存结果不能再用；floor 是自动刷新时允许的缓存时间，很多人开着同一个看板时不会各查各的 */
   private fresh: { at: number; floor: number } | null = null;
@@ -248,7 +248,7 @@ export class Engine {
     if (!p) {
       p = this.source.dateRange(dsId, this.via).then(
         r => { this.dates[dsId] = r; },
-        e => { throw new BIError(`数据集 ${this.dataset(dsId).title} 取不到日期范围：${(e as Error).message}`, (e as BIError).status); }
+        e => { const m = (e as Error).message, t = this.dataset(dsId).title; throw new BIError(m.includes(t) ? m : `数据集「${t}」取不到日期范围：${m}`, (e as BIError).status); }
       ).finally(() => this.dateReq.delete(dsId));
       this.dateReq.set(dsId, p);
     }
@@ -258,7 +258,7 @@ export class Engine {
   async ready(d: Dashboard = this.board()) {
     await Promise.all([...new Set([d.dataset, ...d.widgets.map(w => w.dataset ?? d.dataset)])].map(id => this.prepare(id).catch(e => {
       const t = addDays(iso(new Date()), -1);
-      this.dates[id] = { from: addYears(t, -1), to: t, ready: 'unknown', error: (e as Error).message };
+      this.dates[id] = { from: addYears(t, -1), to: t, error: (e as Error).message };
     })));
   }
   /** 数据集改过后，丢掉它的日期范围和取值缓存 */
@@ -353,18 +353,18 @@ export class Engine {
   expand(measures: string[], ds = this.dataset()) { return expandMeasures(ds, measures); }
   sumRows(rows: Row[], ds = this.dataset()): Row { return sumRows(ds, rows); }
 
-  /** 取组件数据。def 可以是还没保存的草稿（编辑器预览用） */
-  async widgetData(def: WidgetDef) {
+  /** 取组件数据。def 可以是还没保存的草稿（编辑器预览用）；signal 取消时停掉还在跑的查询 */
+  async widgetData(def: WidgetDef, signal?: AbortSignal) {
     const w = this.eff(def), t = this.types[w.type] ?? fail(`未注册的组件类型 ${w.type}`), ds = this.dsOf(w), { range, filters, having } = this.conditions(w), names = w.style?.names ?? {};
     if (!t.still && this.dates[ds.id]?.error) fail(this.dates[ds.id].error!);
     const label = (k: string) => names[k] ?? this.label(k, ds);
     const ctx: DataCtx = {
-      engine: this, w, st: this.vs(w.id), ds, range, filters, having, m: w.measures ?? [], last: this.dates[ds.id]?.to ?? range.to, until: ds.realtime && range.from === range.to && this.dates[ds.id]?.time?.slice(0, 10) === range.to ? this.dates[ds.id].time!.slice(11) : undefined,
+      engine: this, w, st: this.vs(w.id), ds, signal, range, filters, having, m: w.measures ?? [], last: this.dates[ds.id]?.to ?? range.to, until: ds.realtime && range.from === range.to && this.dates[ds.id]?.time?.slice(0, 10) === range.to ? this.dates[ds.id].time!.slice(11) : undefined,
       q: async s => {
         const ask = s.measures ?? [...(w.measures ?? []), ...(w.tips ?? [])], h = s.having === undefined ? having : s.having;
         // 公式指标由查回来的基础指标算，不在 SQL 里重复算；只有按它排序取前 N 时才放进 SQL
         const all = expandMeasures(ds, ask), sent = all.filter(k => !derived(ds.measures[k]) || s.sort?.key === k);
-        const r = await this.source.query({ dataset: ds.id, dims: s.dims ?? [], measures: sent, range: s.range ?? range, filters: s.filters ?? filters, ...(h && { having: h }), ...(s.until && { until: s.until }), ...(w.time && { time: w.time }), sort: s.sort, limit: s.limit, board: this.state.dash, widget: w.id, ...this.maxAge() });
+        const r = await this.source.query({ dataset: ds.id, dims: s.dims ?? [], measures: sent, range: s.range ?? range, filters: s.filters ?? filters, ...(h && { having: h }), ...(s.until && { until: s.until }), ...(w.time && { time: w.time }), sort: s.sort, limit: s.limit, board: this.state.dash, widget: w.id, ...this.maxAge() }, signal);
         if (sent.length < all.length) r.rows.forEach(x => fillDerived(ds, x));
         return r;
       },

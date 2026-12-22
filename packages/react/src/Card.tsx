@@ -7,7 +7,7 @@ import { isBlank, useWidgetData, type Loaded } from './data';
 import { Icon } from './icons';
 import { showDetail, usePick, type Cell } from './pick';
 import { Popover } from './Popover';
-import { scopeBrief, useScope } from './scope';
+import { Apply, denied, scopeBrief, useScope } from './scope';
 import { renderers } from './widgets/registry';
 
 export { useWidgetData } from './data';
@@ -116,17 +116,28 @@ function Skeleton({ kind }: { kind?: string }) {
   return <div className={`sk ${kind ?? 'chart'}`} role="status" aria-label="加载中">{Array.from({ length: n }, (_, i) => <i key={i} style={{ '--i': i } as CSSProperties} />)}</div>;
 }
 
+/** 这份数据一点都看不到时，不管是报错还是 0 行都这样说；去哪申请在标题下面已经写了 */
+const Locked = ({ why }: { why: string }) => <div className="cd-state"><Icon.lock /><b>没有数据权限</b><p>{why}</p></div>;
+
+/** 取数失败 */
+function Failed({ w, data: { err, busy, retry } }: { w: WidgetDef; data: Loaded }) {
+  const e = useEngine(), id = e.dsOf(w).id, no = denied(useScope()).filter(s => s.dataset === id);
+  if (no.length) return <Locked why={scopeBrief(no).text} />;
+  return <div className="cd-state" role="alert"><Icon.warn /><b>{err!.title}</b><p>{err!.hint}</p><span className="cd-acts">{err!.retry && <button className="btn" disabled={busy} onClick={retry}>{busy ? '正在重试…' : '重试'}</button>}{err!.deny && <Apply dataset={id} />}</span></div>;
+}
+
 /** 没有数据：说清楚是条件的问题，还是数据范围的问题，给下一步 */
 function NoData({ w }: { w: WidgetDef }) {
-  const e = useEngine(), ui = useUI(), c = e.conditions(w), scope = useScope(), ds = e.dsOf(w), mine = scope?.filter(s => s.dataset === ds.id && !s.error) ?? [], b = mine.length ? scopeBrief(mine) : null, apply = mine[0]?.applyUrl;
-  const picked = c.filters.length ? filterText(e, c.filters, ds) : '', changed = !!e.state.link || e.state.filters.some(f => f.values.length || f.paths?.length || f.min != null || f.max != null);
+  const e = useEngine(), ui = useUI(), c = e.conditions(w), ds = e.dsOf(w), mine = (useScope() ?? []).filter(s => s.dataset === ds.id && !s.error), b = scopeBrief(mine);
+  if (b.level === 'none') return <Locked why={b.text} />;
+  const picked = c.filters.length ? filterText(e, c.filters, ds) : '', changed = !!e.state.link || e.state.filters.some(f => f.values.length || f.paths?.length || f.min != null || f.max != null), part = b.level === 'part' && mine[0].by === 'self';
   return (
     <div className="cd-state">
-      <b>{b?.level === 'none' ? '你还看不到这份数据' : '当前条件下没有数据'}</b>
-      {b?.level === 'none' ? <p>{b.text}，申请通过后就能看到。</p> : <p>{c.range.from} 至 {c.range.to}{picked && `，${picked}`}{b?.level === 'part' && <><br />你能看的范围是{b.text}，选的条件可能不在里面。</>}</p>}
+      <b>当前条件下没有数据</b>
+      <p>{c.range.from} 至 {c.range.to}{picked && `，${picked}`}{part && <><br />你能看的范围是{b.text}，选的条件可能不在里面。</>}</p>
       <span className="cd-acts">
-        {changed && b?.level !== 'none' && <button className="btn" onClick={() => void ui.act('reset_query')}>恢复默认条件</button>}
-        {apply && b?.level !== 'all' && /^(https?:\/\/|\/(?!\/)|\.\/)/i.test(apply) && <a className="link" href={apply} target="_blank" rel="noopener noreferrer">申请数据权限</a>}
+        {changed && <button className="btn" onClick={() => void ui.act('reset_query')}>恢复默认条件</button>}
+        {part && <Apply dataset={ds.id} />}
       </span>
     </div>
   );
@@ -138,7 +149,7 @@ function Body({ w, data, inDialog, away }: { w: WidgetDef; data: Loaded; inDialo
   let inner;
   if (!r) inner = <div className="cd-state"><b>还不能显示这种组件</b><p>没有注册 {def.type} 的画法。</p></div>;
   else if (!loaded) inner = <Skeleton kind={r.kind} />;
-  else if (err) inner = <div className="cd-state" role="alert"><Icon.warn /><b>{err.title}</b><p>{err.hint}</p>{err.retry && <button className="btn" disabled={busy} onClick={data.retry}>{busy ? '正在重试…' : '重试'}</button>}</div>;
+  else if (err) inner = <Failed w={w} data={data} />;
   // 滚出去很久的图表先收起，滚回来再画
   else if (away && r.kind === 'chart') inner = null;
   else if (isBlank(e, def, d)) inner = <NoData w={w} />;

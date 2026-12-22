@@ -156,7 +156,7 @@ pnpm check        # typecheck + test
 
 还没做：
 
-- 接真实环境：用 `mysqlDb` 接配置库，`createDataService({ execute: starrocks({ connect }) })` 以当前用户身份查 StarRocks（`starrocks()` 只用假连接测过，还没连过真实 SR，需要另装 `mysql2`），`auth` 接登录态。注意 [StarRocks 注意事项](docs/ARCHITECTURE.md#starrocks-注意事项)。
+- 接真实环境：`createStarRocks`、`createGatewayMeta`、`createHttpDict`、`createScopeSource` 已经写好，但只用假连接和模拟网关测过，还没连过真实的 StarRocks、数据网关和平台字典（需要另装 `mysql2`）；`auth` 接登录态。见 [对接数据平台](docs/ARCHITECTURE.md#对接数据平台)。
 - 多实例部署时的变更广播（消息队列或轮询修订号）。
 - 审批流：目前编辑权限内的修改立即生效，靠版本历史和发布标签兜底。
 - 用真实模型做评测：用典型问题和建看板任务检查回答和工具调用。

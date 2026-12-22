@@ -7,7 +7,7 @@ import { useEditing, useEngine, useSide, useUI, type MenuEntry } from './context
 import { when } from './edit/kit';
 import { Icon } from './icons';
 import { Popover } from './Popover';
-import { ScopeChip } from './scope';
+import { NoAccess, ScopeChip } from './scope';
 import { ShareNote } from './Share';
 
 /** 实时表显示到几点几分，其他显示表里最大的日期 */
@@ -41,6 +41,7 @@ export function Head() {
       </div>
       {d.desc && <p className="bdesc">{d.desc}</p>}
       <ShareNote />
+      <NoAccess />
     </>
   );
 }
@@ -58,9 +59,10 @@ function DraftTag() {
 function DataDate() {
   const e = useEngine(), d = e.board(), [el, setEl] = useState<HTMLElement | null>(null);
   const info = (id: string) => { try { return e.dataRange(id) as DateInfo & { error?: string }; } catch { return null; } };
-  const ids = [...new Set([d.dataset, ...d.widgets.filter(w => !e.types[w.type]?.still).map(w => w.dataset ?? d.dataset)])], sets = ids.map(id => ({ id, i: info(id) })), main = sets[0].i;
-  if (!main || main.error) return null;
-  const mix = sets.some(s => s.i && !s.i.error && asOf(s.i) !== asOf(main)), text = `数据${main.time ? '到' : '截至'} ${asOf(main)}`;
+  const ids = [...new Set([d.dataset, ...d.widgets.filter(w => !e.types[w.type]?.still).map(w => w.dataset ?? d.dataset)])], sets = ids.map(id => ({ id, i: info(id) })), good = sets.flatMap(s => (s.i && !s.i.error ? [s.i] : [])), main = good[0];
+  // 没有权限、读不到日期的数据不在这里说，标题下面有说明
+  if (!main) return null;
+  const mix = good.some(i => asOf(i) !== asOf(main)), text = `数据${main.time ? '到' : '截至'} ${asOf(main)}`;
   return mix ? <>
     <button className="hd-chip" aria-haspopup="true" aria-expanded={!!el} title="这个看板用了几份数据，日期不一样" onClick={ev => { const t = ev.currentTarget; setEl(x => (x ? null : t)); }}><Icon.clock /><span>{text} 等</span></button>
     {el && <Popover anchor={el} label="数据截至" onClose={r => { if (r) el.focus(); setEl(null); }}><dl className="hd-dates">{sets.map(({ id, i }) => <div key={id}><dt>{e.dataset(id).title}</dt><dd>{!i || i.error ? '读不到' : asOf(i)}</dd></div>)}</dl></Popover>}
