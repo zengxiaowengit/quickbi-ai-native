@@ -163,7 +163,6 @@ function warehouse(o: MockOptions): DatabaseSync {
   }
   db.exec('COMMIT');
   for (const [t, c] of [[TABLE, 'stat_date'], [WECOM_TABLE, 'stat_date'], [CUSTOMER_TABLE, 'stat_date'], [FUND_TABLE, 'stat_date'], [TRADE_TABLE, 'trade_time']]) db.exec(`CREATE INDEX demo.${t.slice(5)}_i ON ${t.slice(5)} (${c})`);
-  const fn = (name: string, f: (...a: any[]) => any) => db.function(name, { deterministic: true, varargs: true }, f);
   return db;
 }
 /** StarRocks 的写法换成 SQLite 的：日期存成文字，取前几位就是格式化 */

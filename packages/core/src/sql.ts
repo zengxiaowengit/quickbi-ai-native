@@ -115,7 +115,7 @@ function layerOf(ds: Dataset, k: string, c: Ctx): 'day' | 'moment' | null {
   if (byMoment(ds, k)) return 'moment';
   if (oneDay(ds, c) || t === 'end' || t === 'begin' || solid(m)) return null;
   if (a === 'sum' || a === 'count') return t === 'avg' ? null : 'day';
-  return a === t ? null : 'day';
+  return a === t && t !== 'avg' ? null : 'day';
 }
 /** 表里算好的比率、去重数：每组每天只有一行，对天取平均、最大、最小就是对行取 */
 const solid = (m: MeasureDef) => m.nature === 'rate' || m.additive === false;
@@ -146,7 +146,7 @@ function layerExpr(ds: Dataset, k: string, c: Ctx, layer: 'day' | 'moment'): { i
   if (t === 'max' || t === 'min') return { inner, outer: `${t.toUpperCase()}(${x})` };
   if (t === 'avg') return { inner, outer: layer === 'moment' || solid(m) || a === 'avg' || a === 'max' || a === 'min' ? `AVG(${x})` : oneDay(ds, c) ? `SUM(${x})` : perDay(ds, c, `SUM(${x})`, c.grain ? ident(c.grain) : undefined) };
   if (layer === 'moment') return { inner, outer: `${t === 'end' ? 'MAX_BY' : 'MIN_BY'}(${x}, t_)` };
-  return { inner, outer: oneDay(ds, c) ? `SUM(${x})` : `SUM(CASE WHEN t_ IN (${daysOf(c, t).map(quote).join(', ')}) THEN ${x} END)` };
+  return { inner, outer: oneDay(ds, c) ? `SUM(${x})` : `SUM(CASE WHEN t_ IN (${daysOf(c, t).map(quote).join(', ')}) THEN ${x}${a === 'count' || a === 'distinct' ? ' ELSE 0' : ''} END)` };
 }
 function measureSql(ds: Dataset, k: string, base: (k: string) => string): string {
   const e = derived(ds.measures[k]);
@@ -184,6 +184,7 @@ export function filterSql(ds: Dataset, f: Filter): string {
     const ls = f.levels ?? [], cols = ls.map(l => dimCol(ds, l)), one = (p: string[]) => p.map((v, i) => inList(cols[i], [v], isText(ds, ls[i]))).join(' AND ');
     // 只选了同一层的节点时写成 IN，SQL 更短
     if (f.paths!.every(p => p.length === 1)) return inList(cols[0], f.paths!.map(p => p[0]), isText(ds, ls[0]));
+    if (f.paths!.length === 1) return one(f.paths![0]);
     return `(${f.paths!.map(p => (p.length > 1 ? `(${one(p)})` : one(p))).join(' OR ')})`;
   }
   const col = ds.measures[f.field] ? colOf(ds, f.field) : dimCol(ds, f.field), text = isText(ds, f.field);
@@ -208,7 +209,7 @@ export function whereSql(ds: Dataset, req: Pick<QueryRequest, 'range' | 'filters
   if (h && fs.length && !sameDims(h.by, req.dims ?? [])) {
     // 名称为空的那一组也要能对上，所以先把 NULL 换成空字符串再比
     const key = (x: string, k: string) => (isTime(k) ? x : isText(ds, k) ? `IFNULL(${x}, '')` : `IFNULL(CAST(${x} AS VARCHAR), '')`), g = grouping(ds, { dims: h.by, measures: [], range: req.range, filters: req.filters, until: req.until, time: req.time, having: h }, dates);
-    const outer = h.by.map(k => key(dimExpr(ds, k), k)), inner = g.by.map((x, i) => key(x, h.by[i]));
+    const outer = h.by.map(k => key(dimCol(ds, k), k)), inner = g.by.map((x, i) => key(x, h.by[i]));
     parts.push(`${outer.length > 1 ? `(${outer.join(', ')})` : outer[0]} IN (\n    SELECT ${inner.join(', ')}\n    ${`${g.from}\nGROUP BY ${g.by.join(', ')}\nHAVING ${g.having}`.replace(/\n/g, '\n    ')}\n  )`);
   }
   return parts.join('\n  AND ');
@@ -227,10 +228,12 @@ function grouping(ds: Dataset, req: Pick<QueryRequest, 'dims' | 'measures' | 'ra
   if (host) for (const k of rest) layer.set(k, host);
   const flat = host ? [] : rest;
 
+  // 按“笔数 ≥ 0”这样筛选时，期末那天没有数据的组也算 0，不能不扫
+  const zero = expandMeasures(ds, own.map(f => f.field)).some(k => ['count', 'distinct'].includes(ds.measures[k].agg ?? ''));
   const where = (ks: string[], split: boolean) => {
     // 全部指标都只要期末、期初那几天时，只扫这几天的分区
     const live = ks.filter(k => !blocked(ds, k, c)), ts = new Set(live.map(k => timeAggOf(ds.measures[k], c.time[k])));
-    const point = !split && !oneDay(ds, c) && live.length > 0 && [...ts].every(t => t === 'end' || t === 'begin') && dates;
+    const point = !split && !zero && !oneDay(ds, c) && live.length > 0 && [...ts].every(t => t === 'end' || t === 'begin') && dates;
     return whereSql(ds, req, dates, point ? [...new Set([...ts].flatMap(t => daysOf(c, t)))].sort() : undefined);
   };
   const names = dims.map(ident), pad = (x: string) => x.replace(/\n/g, '\n  ');
@@ -251,7 +254,7 @@ function grouping(ds: Dataset, req: Pick<QueryRequest, 'dims' | 'measures' | 'ra
   }
   const expr = (k: string) => measureSql(ds, k, base);
   const having = own.map(f => [f.min != null && `${expr(f.field)} >= ${Number(f.min)}`, f.max != null && `${expr(f.field)} <= ${Number(f.max)}`].filter(Boolean).join(' AND ')).join('\n   AND ');
-  return { from, by, expr, having };
+  return { from, by, expr, having, /** 全部指标都不出数：没有汇总函数，不分组时会一行变多行 */ empty: all.every(k => blocked(ds, k, c)) };
 }
 
 /** dates：区间里有数据的日期，needsDates 为 true 时必须传 */
@@ -261,7 +264,7 @@ export function toSql(ds: Dataset, req: QueryRequest, dates?: string[]): string 
   const order = req.sort ? [`${ident(req.sort.key)} ${req.sort.desc ? 'DESC' : 'ASC'}`, ...names.filter((_, i) => dims[i] !== req.sort!.key)] : g.by;
   return `SELECT\n  ${[...dims.map((k, i) => as(g.by[i], k)), ...req.measures.map(k => as(g.expr(k), k))].join(',\n  ')}\n${g.from}`
     + (dims.length ? `\nGROUP BY ${g.by.join(', ')}` : '') + (g.having ? `\nHAVING ${g.having}` : '')
-    + (order.length ? `\nORDER BY ${order.join(', ')}` : '') + (req.limit ? `\nLIMIT ${Math.floor(req.limit)}` : '') + ';';
+    + (order.length ? `\nORDER BY ${order.join(', ')}` : '') + (!dims.length && g.empty ? '\nLIMIT 1' : req.limit ? `\nLIMIT ${Math.floor(req.limit)}` : '') + ';';
 }
 
 // ———————————————————— 明细 ————————————————————
