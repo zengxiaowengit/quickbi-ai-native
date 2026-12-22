@@ -1,8 +1,8 @@
 // 查看类命令：改变当前页面显示什么（看板、页签、条件、联动、下钻……），不改配置，不影响别人。
 import type { Engine } from '../engine';
 import { A, B, I, O, S } from '../schema';
-import { THEME_MODES, type DialogMode, type Filter, type Grain, type Layout, type Range, type SortSpec, type ThemeMode, type WidgetDef } from '../types';
-import { fail, periodRange } from '../util';
+import { THEME_MODES, type DialogMode, type Filter, type Grain, type Layout, type Range, type RowsQuery, type SortSpec, type ThemeMode, type WidgetDef } from '../types';
+import { BIError, fail, periodRange } from '../util';
 import { hostAllowed } from '../url';
 import { isTime } from '../validate';
 import { DID, FILTERS, ftxt, RANGE, rtxt, THEME_NAMES, title, WID, WIDS, type CommandDef } from './shared';
@@ -16,6 +16,7 @@ export function linkUrl(e: Engine, w: WidgetDef, values: Record<string, string>)
   if (!hostAllowed(url, e.settings.embedHosts)) fail(`不能打开 ${url.slice(0, 80)}：只允许打开管理员允许的网站（settings.embedHosts）`);
   return url;
 }
+const NO_EXPORT = '你没有导出权限，需要的话请联系看板负责人';
 const resetPages = (e: Engine) => Object.values(e.state.widgets).forEach(w => { delete w.page; });
 const TIME_VALUE: [RegExp, Grain][] = [[/^\d{4}$/, 'year'], [/^\d{4}-Q[1-4]$/, 'quarter'], [/^\d{4}-\d\d$/, 'month'], [/^\d{4}-\d\d-\d\d$/, 'day'], [/^\d{4}-\d\d-\d\d \d\d:\d\d$/, 'minute']];
 
@@ -165,18 +166,6 @@ export const viewCommands: Record<string, CommandDef> = {
       return 'dialog';
     }
   },
-  export_detail: {
-    kind: 'view', ui: true, title: '导出明细', desc: '把某个数字背后的明细行导出成文件，条件和 show_detail 一样。fields 是要导出的字段，不填用数据集的默认明细字段。', params: O({ widget: WID, filters: FILTERS, range: O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), fields: A(S('字段')), sort: S('按哪个字段排序'), desc: B('是否降序，默认是'), format: S('格式', { enum: ['xlsx', 'csv'] }) }, ['widget', 'format']),
-    say: (a, e) => `${e.widget(a.widget).title} ${String(a.format).toUpperCase()}`,
-    async run(a: { widget: string; filters?: Filter[]; range?: Range; fields?: string[]; sort?: string; desc?: boolean; format: 'xlsx' | 'csv' }, e) {
-      if (!e.canExport) fail('当前用户没有导出权限');
-      const w = e.widget(a.widget), filters = a.filters && await e.checkFilters(a.filters, e.dsOf(w).id);
-      const { def } = e.detailDef({ widget: w.id, filters, range: a.range, fields: a.fields, sort: a.sort ? { key: a.sort, desc: a.desc ?? true } : undefined });
-      await e.host.save(def, a.format);
-      e.track({ type: 'export', board: e.state.dash, widget: w.id, format: a.format });
-      return {};
-    }
-  },
   open_link: {
     kind: 'view', ui: true, title: '打开外部页面', desc: '组件设置了外部链接（href）时，取得点中某个取值后要打开的地址。网页会在新窗口打开，浏览器可能拦住 AI 打开的窗口，这时把返回的 url 给用户点。', params: O({ widget: WID, values: { type: 'object', description: '点中的取值：{ 字段: 取值 }，如 { "cust_id": "10023" }' } }, ['widget']),
     say: (a, e) => e.widget(a.widget).title,
@@ -191,23 +180,34 @@ export const viewCommands: Record<string, CommandDef> = {
     run(a: { widgets: string[] }, e) { a.widgets.forEach(id => e.widget(id)); e.state.selected = [...new Set(a.widgets)]; return 'chrome'; }
   },
   export_widget: {
-    kind: 'view', ui: true, title: '导出组件', desc: '把组件导出为 Excel（xlsx）、CSV 数据或 PNG 图片，浏览器可能要求用户确认。明细表导出当前条件下的全部行（有上限）。', params: O({ widget: WID, format: S('格式', { enum: ['xlsx', 'csv', 'png'] }) }, ['widget', 'format']),
-    say: (a, e) => `${e.widget(a.widget).title} ${String(a.format).toUpperCase()}`,
-    async run(a: { widget: string; format: 'xlsx' | 'csv' | 'png' }, e) {
-      if (!e.canExport) fail('当前用户没有导出权限');
-      await e.host.save(e.widget(a.widget), a.format);
-      e.track({ type: 'export', board: e.state.dash, widget: a.widget, format: a.format });
-      return {};
+    kind: 'view', ui: true, title: '导出组件',
+    desc: '把组件导出成文件：xlsx（带格式的 Excel）、csv、png 图片，由浏览器下载。明细表导出当前条件下的全部行，行数有上限，没导全时返回里会说明。只有 xlsx、csv 能写 rows：导出某个数字背后的明细行，写法同 show_detail。',
+    params: O({
+      widget: WID, format: S('格式', { enum: ['xlsx', 'csv', 'png'] }),
+      rows: O({ filters: FILTERS, range: O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), fields: A(S('维度或指标'), '要导出的字段，不写用数据集的默认明细字段'), sort: O({ key: S('字段'), desc: B('是否降序') }, ['key', 'desc']) }, [], '导出背后的明细行；{} 表示组件当前条件下的全部明细')
+    }, ['widget', 'format']),
+    say: (a, e) => `${e.widget(a.widget).title}${a.rows ? ' 的明细' : ''} ${String(a.format).toUpperCase()}`,
+    async run(a: { widget: string; format: 'xlsx' | 'csv' | 'png'; rows?: RowsQuery }, e) {
+      if (!e.canExport) throw new BIError(NO_EXPORT, 403);
+      const w = e.widget(a.widget);
+      if (e.types[w.type]?.still && a.format !== 'png') fail(`「${w.title}」没有数据，只能导出图片`);
+      if (a.rows && a.format === 'png') fail('明细行只能导出 xlsx 或 csv');
+      const rows = a.rows && { ...a.rows, ...(a.rows.filters && { filters: await e.checkFilters(a.rows.filters, e.dsOf(w).id) }) }, r = await e.host.save(w, a.format, rows);
+      e.track({ type: 'export', board: e.state.dash, widget: a.widget, format: a.format, ...(r?.rows != null && { rows: r.rows }) });
+      return { ...r };
     }
   },
   export_dashboard: {
-    kind: 'view', ui: true, title: '导出看板', desc: '导出整个看板：xlsx 每个组件一个工作表；pdf 打开打印页，由浏览器存成 PDF。', params: O({ format: S('格式', { enum: ['xlsx', 'pdf'] }) }, ['format']),
+    kind: 'view', ui: true, title: '导出看板',
+    desc: '导出整个看板，包括全部页签。xlsx：第一页写明看板名、查询条件、数据截至和导出人，后面每个组件一个工作表。pdf：按 A4 排好版后打开浏览器的打印窗口，选“另存为 PDF”或直接打印。',
+    params: O({ format: S('格式', { enum: ['xlsx', 'pdf'] }), portrait: B('pdf：纸张竖放，默认横放') }, ['format']),
     say: (a, e) => `${title(e, e.state.dash)} ${String(a.format).toUpperCase()}`,
-    async run(a: { format: 'xlsx' | 'pdf' }, e) {
-      if (!e.canExport) fail('当前用户没有导出权限');
-      await e.host.saveBoard(a.format);
-      e.track({ type: 'export', board: e.state.dash, format: a.format });
-      return {};
+    async run(a: { format: 'xlsx' | 'pdf'; portrait?: boolean }, e) {
+      if (!e.canExport) throw new BIError(NO_EXPORT, 403);
+      if (!e.board().widgets.length) fail('这个看板还没有组件');
+      const r = await e.host.saveBoard(a.format, a.portrait ? { portrait: true } : undefined);
+      e.track({ type: 'export', board: e.state.dash, format: a.format, ...(r?.rows != null && { rows: r.rows }) });
+      return { ...r };
     }
   },
   refresh: {

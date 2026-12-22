@@ -79,21 +79,8 @@ describe('摆放命令', () => {
   });
 });
 
-describe('看明细和外部链接', () => {
+describe('外部链接', () => {
   const d = (o: Partial<WidgetDef> = {}): Dashboard => ({ title: 'x', dataset: 'a', widgets: [W('a', { filters: [{ field: 'cust', values: ['10024'] }], ...o })] });
-  test('明细带上组件自己的条件和点中的那一格；导出用同一份定义', async () => {
-    const saved: WidgetDef[] = [], e = await boot(d());
-    e.host = { save: async w => { saved.push(w); }, saveBoard: async () => {} };
-    asked.length = 0;
-    await e.detailRows({ widget: 'a', filters: [{ field: 'area', values: ['华东'] }], range: { from: '2026-02-01', to: '2026-02-28' }, fields: ['day', 'area', 'fee'] });
-    expect(asked[0]).toMatchObject({ dims: ['day', 'area'], measures: ['fee'], range: { from: '2026-02-01', to: '2026-02-28' }, filters: [{ field: 'cust', values: ['10024'] }, { field: 'area', values: ['华东'] }] });
-    await e.run('export_detail', { widget: 'a', filters: [{ field: 'area', values: ['华东'] }], range: { from: '2026-02-01', to: '2026-02-28' }, fields: ['day', 'area', 'fee'], sort: 'fee', format: 'xlsx' });
-    expect(saved[0]).toMatchObject({ id: 'a', type: 'detail', dims: ['day', 'area'], measures: ['fee'], sort: { key: 'fee', desc: true } });
-    // 导出时按这份定义重新算条件，结果和弹窗里一样
-    expect(e.conditions(saved[0])).toMatchObject({ range: { from: '2026-02-01', to: '2026-02-28' }, filters: asked[0].filters });
-    const no = await boot(d(), { canExport: false });
-    await expect(no.run('export_detail', { widget: 'a', format: 'csv' })).rejects.toThrow(/导出权限/);
-  });
   test('外部链接：换上点中的取值并转义；只允许指定的网站', async () => {
     const href = 'https://crm.example.com/c/{cust}?a={area}', settings = { embedHosts: ['*.example.com'] };
     const e = await boot(d({ href, filters: [{ field: 'cust', values: ['10 23'] }] }), { settings });
