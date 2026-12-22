@@ -9,7 +9,7 @@ import { fieldRows, patchDim, patchMeasure, renameKey, setRole, usesOf, type Boa
 
 const ROLES = [['dim', '维度'], ['measure', '指标'], ['', '不用']] as const;
 const NATURE_DESC: Record<Nature, string> = { flow: '每天新发生的数，如成交额、开户数。看一段时间时加起来。', stock: '某一天的状态，如权益、保证金。看一段时间时默认取最后一天，不能把每天的加起来。', rate: '比率或价格，如风险度、均价。不能相加。' };
-export interface FieldsProps { ds: Dataset; cols: Column[]; boards: BoardUse[]; saved: boolean; set(ds: Dataset): void; onRatio(key: string): void }
+interface FieldsProps { ds: Dataset; cols: Column[]; boards: BoardUse[]; saved: boolean; set(ds: Dataset): void; onRatio(key: string): void }
 
 export function FieldTable({ ds, cols, boards, saved, set, onRatio }: FieldsProps) {
   const [q, setQ] = useState(''), [only, setOnly] = useState<Role | 'all'>('all'), [open, setOpen] = useState<string | null>(null), [picked, setPicked] = useState<string[]>([]), ui = useUI();

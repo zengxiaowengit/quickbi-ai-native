@@ -3,7 +3,7 @@
 // 拖拽只是快捷方式：每个能拖的地方都另有点选或“前移 / 后移”按钮，键盘也能完成。
 import type { PointerEvent } from 'react';
 
-export interface DragOptions {
+interface DragOptions {
   /** 拖着走的文字 */
   label: string;
   /** 种类，和放置区的 data-accept 对 */

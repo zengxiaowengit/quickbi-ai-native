@@ -2,7 +2,7 @@
 import { renameWidget, type Dashboard, type Dataset, type WidgetDef } from '@anbi/core';
 
 export type How = 'same' | 'label' | 'column' | 'like' | 'pick' | 'none';
-export interface Match { to: string | null; how: How }
+interface Match { to: string | null; how: How }
 export const HOW_NAME: Record<How, string> = { same: '同名', label: '名称相同', column: '同一列', like: '名称相近，请确认', pick: '手动选的', none: '对不上' };
 
 /** 去掉括号、单位、空格和常见的词尾，比较的是说的是不是一回事 */

@@ -63,9 +63,8 @@ export function Drawer({ title, onClose, children, foot, sub }: { title: ReactNo
     </section>, root);
 }
 
-export type ConfirmOptions = ConfirmRequest;
 /** 确认框：返回 Promise<boolean> */
-export function Confirm({ o, done }: { o: ConfirmOptions; done(ok: boolean): void }) {
+export function Confirm({ o, done }: { o: ConfirmRequest; done(ok: boolean): void }) {
   return (
     <Modal title={o.title} size="sm" onClose={() => done(false)} foot={<>
       <span className="gap" />
@@ -105,11 +104,8 @@ export function useRead<T>(name: string, args: Record<string, unknown>, deps: un
 
 // ———————————————————— 排版 ————————————————————
 
-export function Field({ label, hint, children, wide }: { label: string; hint?: ReactNode; children: ReactNode; wide?: boolean }) {
-  return <label className={`fld${wide ? ' wide' : ''}`}><span className="fl">{label}</span>{children}{hint && <small>{hint}</small>}</label>;
-}
-export function Group({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return <fieldset className="fld wide"><legend className="fl">{label}</legend>{children}{hint && <small>{hint}</small>}</fieldset>;
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return <label className="fld"><span className="fl">{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 /** 可以收起的一节。brief：收起时在标题右边说明现在的设置 */
 export function Section({ title, brief, open: init = true, children }: { title: string; brief?: ReactNode; open?: boolean; children: ReactNode }) {
@@ -126,7 +122,7 @@ export function Line({ label, hint, children }: { label: ReactNode; hint?: React
   return <div className="k-line"><span className="k-lt">{label}{hint && <Tip>{hint}</Tip>}</span><div className="k-lc">{children}</div></div>;
 }
 /** 名词解释：点一下看说明，不占地方 */
-export function Tip({ children }: { children: ReactNode }) {
+function Tip({ children }: { children: ReactNode }) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   return <><button type="button" className="k-tip" aria-label="说明" aria-expanded={!!el} onClick={ev => { ev.preventDefault(); const t = ev.currentTarget; setEl(x => (x ? null : t)); }}>?</button>{el && <Popover anchor={el} onClose={() => setEl(null)} label="说明"><div className="k-tipb">{children}</div></Popover>}</>;
 }

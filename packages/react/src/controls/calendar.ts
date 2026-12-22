@@ -2,7 +2,7 @@
 import { addDays, addMonths, GRAIN_NAME, parseDay, periodOf, periodRange, PRESETS, spanDays, weekStart, type DateInfo, type PresetKey, type Range } from '@anbi/core';
 
 export type PickGrain = 'day' | 'week' | 'month' | 'quarter' | 'year';
-export const PICK_GRAINS: PickGrain[] = ['day', 'week', 'month', 'quarter', 'year'];
+const PICK_GRAINS: PickGrain[] = ['day', 'week', 'month', 'quarter', 'year'];
 /** 日历里的一格。off：数据里没有这段时间，不能选 */
 export interface Cell { key: string; label: string; from: string; to: string; off: boolean; /** 不属于这个月，占位用 */ out?: boolean }
 
