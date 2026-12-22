@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { baseOption, charts, deepMerge, sizedText, type Box, type ChartSpec } from './charts';
 import { EChart } from './EChart';
 import { Cross, Detail, Goal, Kpi, Rank } from './html';
+import { Text } from './text';
+import { Web } from './web';
 import type { Colors } from '../theme';
 import type { RenderProps, RendererDef } from './types';
 
@@ -33,7 +35,7 @@ export function chartRenderer(build: (x: Parameters<(typeof charts)['bar']>[0]) 
     if (spec.empty) return <div className="none">{spec.empty}</div>;
     return <EChart option={option} fit={spec.fit} onClick={onClick} label={`${p.w.title}。可在“更多”菜单里查看数据`} regId={p.inDialog ? 'dlg' : p.w.id} />;
   }
-  return { component: Chart, kind: 'chart' };
+  return { component: Chart, kind: 'chart', build };
 }
 
 export const renderers: Record<string, RendererDef> = {
@@ -42,7 +44,9 @@ export const renderers: Record<string, RendererDef> = {
   rank: { component: Rank, kind: 'list' },
   goal: { component: Goal, kind: 'list' },
   cross: { component: Cross, kind: 'table' },
-  detail: { component: Detail, kind: 'table' }
+  detail: { component: Detail, kind: 'table' },
+  text: { component: Text, kind: 'tiles' },
+  web: { component: Web, kind: 'list' }
 };
 
 export function registerRenderer(type: string, def: RendererDef) { renderers[type] = def; }

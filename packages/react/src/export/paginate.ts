@@ -62,43 +62,36 @@ export function paginate(blocks: Block[], room: (p: number) => number, gap: numb
   return pages.filter((p, i) => p.length || !i);
 }
 
-export interface Item { id: string; x: number; y: number; w: number; h: number; /** 能压矮（图表） */ soft?: boolean; long?: Long }
-/** 一排：里面的组件保持看板上的相对位置，y 从 0 开始 */
-export interface Band { items: Item[]; h: number }
+/** 看板上的一个组件：x、w 是栅格；y、was 是看板上的位置和高度，h 是全部展开后的高度（都含下方的空隙） */
+export interface Item { id: string; x: number; y: number; w: number; was: number; h: number; long?: boolean }
+/** 一排：里面的组件保持看板上的左右关系，y 从 0 开始。solo 是单独拿出来占满整行、可以拆页的长内容 */
+export interface Band { items: { id: string; y: number; h: number }[]; h: number; solo?: boolean }
 /**
- * 把一个区域的组件分成一排一排。items 的高度已经换成实际高度。
- * free（自由摆放）保持原来的上下位置；否则有人变高时下面的顺着往下让。
- * 能拆的长表格单独成块：和别的组件并排放不下时，排到那一排的后面、占满整行。
+ * 把一个区域的组件分成一排一排：看板上高度有重叠的算同一排，打印时还在一起。
+ * 排内有人展开后变高，它下面的往下让；free（自由摆放、可以叠放）保持原来的上下位置。
+ * 长表格比旁边的高出很多时，拿到这一排后面单独占满整行，不让旁边空出一大截。
  */
-export function bands(items: Item[], page: number, gap: number, free = false): Band[] {
+export function bands(items: Item[], page: number, free = false): Band[] {
   const hit = (a: Item, b: Item) => a.x < b.x + b.w && b.x < a.x + a.w, out: Band[] = [];
-  let rows: Item[] = [];
-  const close = () => {
-    if (!rows.length) return;
-    // 长表格比同排的都高，或者独占一行：拿出来单独拆页
-    const solo = rows.length === 1, tallest = Math.max(0, ...rows.filter(r => !r.long).map(r => r.y + r.h));
-    const away = rows.filter(r => r.long && (solo || r.y + r.h > Math.max(tallest, page * 0.5))), stay = rows.filter(r => !away.includes(r));
-    if (stay.length) {
-      const top = Math.min(...stay.map(r => r.y)), h = Math.max(...stay.map(r => r.y + r.h)) - top;
-      // 一整排比一页还高：拆成一个一个放
-      if (h - gap > page && stay.length > 1) for (const r of stay) out.push({ items: [{ ...r, y: 0 }], h: r.h });
-      else out.push({ items: stay.map(r => ({ ...r, y: r.y - top, long: undefined })), h });
-    }
-    for (const r of away) out.push({ items: [{ ...r, y: 0 }], h: r.h });
-    rows = [];
+  const close = (row: Item[]) => {
+    const short = row.filter(r => !r.long), tall = Math.max(0, ...short.map(r => Math.max(r.h, r.was)));
+    const away = row.filter(r => r.long && (row.length === 1 || r.h > Math.max(tall * 1.4, page * 0.45))), stay = row.filter(r => !away.includes(r)), done: Item[] = [];
+    const top = Math.min(...stay.map(r => r.y));
+    for (const r of stay) done.push({ ...r, y: free ? r.y - top : Math.max(0, ...done.filter(d => hit(d, r)).map(d => d.y + d.h)) });
+    const h = Math.max(0, ...done.map(r => r.y + r.h));
+    // 一整排比一页还高：拆成一个一个放
+    if (h > page && done.length > 1) for (const r of done) out.push({ items: [{ id: r.id, y: 0, h: r.h }], h: r.h, ...(r.long && { solo: true }) });
+    // 下面没有别的组件时，拉到和这一排一样高，底边对齐
+    else if (done.length) out.push({ items: done.map(r => ({ id: r.id, y: r.y, h: free || done.some(d => d.y > r.y && hit(d, r)) ? r.h : h - r.y })), h });
+    for (const r of away) out.push({ items: [{ id: r.id, y: 0, h: r.h }], h: r.h, solo: true });
   };
-  const placed: Item[] = [];
+  let row: Item[] = [], bottom = 0;
   for (const it of [...items].sort((a, b) => a.y - b.y || a.x - b.x)) {
-    const y = free ? it.y : Math.max(0, ...placed.filter(p => hit(p, it)).map(p => p.y + p.h));
-    placed.push({ ...it, y });
+    if (row.length && it.y >= bottom) { close(row); row = []; bottom = 0; }
+    row.push(it);
+    bottom = Math.max(bottom, it.y + it.was);
   }
-  let bottom = -1;
-  for (const it of placed.sort((a, b) => a.y - b.y || a.x - b.x)) {
-    if (it.y >= bottom) close();
-    rows.push(it);
-    bottom = Math.max(rows.length === 1 ? 0 : bottom, it.y + it.h);
-  }
-  close();
+  if (row.length) close(row);
   return out;
 }
 

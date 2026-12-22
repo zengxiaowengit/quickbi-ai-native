@@ -1,0 +1,63 @@
+/* 导出进度条、打印的纸面、导出图片的容器。
+   .prt 是页面外的容器，固定浅色；只有打印时才显示 */
+.anbi .job,body>.job{position:absolute;right:16px;bottom:16px;z-index:60;width:300px;max-width:calc(100% - 32px);display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center;padding:12px 14px;background:var(--card,#fff);color:var(--ink,#1f2329);border:1px solid var(--line,#e4e6ea);border-radius:6px;box-shadow:var(--shade,0 6px 24px rgba(20,28,45,.16));font-size:13px}
+.anbi .job-t{margin:0;grid-column:1/-1;overflow-wrap:anywhere}
+.anbi .job-b{height:6px;border-radius:3px;background:var(--line2);overflow:hidden}
+.anbi .job-b i{display:block;height:100%;width:0;background:var(--pri);border-radius:3px;transition:width .15s}
+.anbi .job .btn{height:28px;padding:0 12px;font-size:13px}
+
+.anbi.prt{position:fixed;left:-20000px;top:0;display:block;height:auto;width:max-content;overflow:visible;background:#fff;pointer-events:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.anbi.prt .prt-page{position:relative;overflow:hidden;background:#fff;break-after:page;break-inside:avoid}
+.anbi.prt .prt-page:last-child{break-after:auto}
+.anbi.prt .prt-in{position:absolute;transform-origin:0 0}
+.anbi.prt .prt-at{position:absolute;left:0;right:0}
+.anbi.prt .prt-top{padding-bottom:12px}
+.anbi.prt .prt-top h1{margin:0;font-size:26px;line-height:36px;font-weight:600}
+.anbi.prt .prt-desc{margin:2px 0 0;color:var(--ink2)}
+.anbi.prt .prt-conds{margin:6px 0 0;display:flex;flex-wrap:wrap;gap:2px 20px;font-size:13px;color:var(--ink)}
+.anbi.prt .prt-conds b{font-weight:400;color:var(--ink2);margin-right:6px}
+.anbi.prt .prt-tab{padding:2px 0 4px}
+.anbi.prt .prt-tab h2{margin:0;font-size:19px;line-height:28px;font-weight:600;padding-left:10px;border-left:4px solid var(--pri)}
+.anbi.prt .prt-run{height:26px;display:flex;gap:12px;align-items:center;font-size:12px;color:var(--ink2);border-bottom:1px solid var(--line)}
+.anbi.prt .prt-run b{color:var(--ink);font-weight:600}
+.anbi.prt .prt-foot{position:absolute;left:0;right:0;bottom:0;height:20px;display:flex;justify-content:space-between;align-items:flex-end;font-size:12px;color:var(--ink2)}
+.anbi.prt .prt-mark{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.anbi.prt .prt-mark text{font-size:17px;fill:#1f2329;fill-opacity:.06}
+
+.anbi.prt .prt-card{border:1px solid var(--line);border-radius:4px;padding:11px 15px 11px;background:#fff;overflow:hidden}
+.anbi.prt .prt-card.bare{border:0;padding:0}
+.anbi.prt .prt-card>header{height:36px;display:flex;align-items:baseline;justify-content:space-between;gap:16px;overflow:hidden}
+.anbi.prt .prt-card h3{white-space:nowrap}
+.anbi.prt .prt-card h3 small{margin-left:8px;font-weight:400;color:var(--ink2);font-size:12px}
+.anbi.prt .prt-note{margin:-8px 0 0;height:28px;font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.anbi.prt .prt-body{container-type:inline-size}
+.anbi.prt .prt-try{display:block;width:max-content}
+.anbi.prt .prt-web{margin:0;color:var(--ink2);overflow-wrap:anywhere}
+/* 列表全部展开，不在纸面上留滚动条 */
+.anbi.prt .rank{height:auto;overflow:visible}
+
+.anbi.prt .prt-table th{position:static}
+.anbi.prt .prt-table th,.anbi.prt .prt-table td{padding:5px 10px}
+.anbi.prt .prt-table td:not(.n){white-space:normal;overflow-wrap:anywhere;min-width:64px;max-width:300px}
+.anbi.prt .prt-table td[rowspan]{background:none}
+.anbi.prt .prt-table tfoot td{position:static;background:#f2f3f5}
+.anbi.prt .prt-table .subt td{background:#f7f8fa;font-weight:600}
+.anbi.prt .prt-table .subt td[rowspan]{background:none}
+
+.anbi.prt .prt-shot{padding:16px 20px;background:#fff}
+.anbi.prt .prt-shot.bare{padding:0}
+.anbi.prt .prt-shot header{margin-bottom:12px}
+.anbi.prt .prt-shot h3{font-size:16px;line-height:24px}
+.anbi.prt .prt-shot header .sub{margin:2px 0 0;max-width:900px}
+.anbi.prt .prt-shot footer{margin-top:12px;padding-top:8px;border-top:1px solid var(--line2);display:flex;justify-content:space-between;gap:16px;font-size:12px;color:var(--ink2)}
+.anbi.prt .prt-more{margin:8px 0 0}
+
+@media print{
+.anbi.prt{position:static}
+/* 直接按浏览器的打印快捷键：去掉外框，内容全部展开，卡片不被切断。排好版的打印用“打印 / 存成 PDF” */
+.anbi:not(.prt){height:auto;overflow:visible;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.anbi:not(.prt) .shell,.anbi:not(.prt) main{display:block;height:auto;overflow:visible}
+.anbi:not(.prt) .shell>:not(main),.anbi:not(.prt) .top,.anbi:not(.prt) .ch .tools,.anbi:not(.prt) .pager,.anbi:not(.prt) .job{display:none}
+.anbi:not(.prt) .card{break-inside:avoid}
+.anbi:not(.prt) .scroll{max-height:none;overflow:visible}
+}

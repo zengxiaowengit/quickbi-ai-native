@@ -37,7 +37,7 @@ export function createHost(e: Engine, o: HostOptions): Host {
       return (await import('./export/files')).saveWidget(e, w, format, { dl, job: j }, rows);
     }),
     saveBoard: (format, p) => once(format === 'pdf' ? '正在准备打印' : `正在导出「${e.board().title}」`, async j => {
-      if (format === 'pdf') return (await import('./export/print')).printBoard(e, { portrait: p?.portrait, job: j });
+      if (format === 'pdf') return (await import('./export/pages')).printBoard(e, { portrait: p?.portrait, job: j });
       return (await import('./export/files')).saveBook(e, { dl, job: j });
     })
   };

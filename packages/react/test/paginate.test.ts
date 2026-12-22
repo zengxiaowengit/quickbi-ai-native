@@ -39,26 +39,26 @@ test('一行比一页还高也能翻完', () => {
   expect(ps.length).toBeLessThan(5);
 });
 
-const it = (id: string, x: number, y: number, w: number, h: number, o: Partial<Item> = {}): Item => ({ id, x, y, w, h, ...o });
+const it = (id: string, x: number, y: number, w: number, was: number, o: Partial<Item> = {}): Item => ({ id, x, y, w, was, h: was, ...o });
+const ids = (bs: ReturnType<typeof bands>) => bs.map(b => b.items.map(i => i.id));
 test('分排：左边一张大图、右边叠两张小图是一排，保持相对位置', () => {
-  const bs = bands([it('kpi', 0, 0, 12, 120), it('big', 0, 120, 8, 400), it('a', 8, 120, 4, 200), it('b', 8, 320, 4, 200), it('t', 0, 520, 6, 300), it('u', 6, 520, 6, 300)], 700, 12);
-  expect(bs.map(b => b.items.map(i => i.id))).toEqual([['kpi'], ['big', 'a', 'b'], ['t', 'u']]);
+  const bs = bands([it('kpi', 0, 0, 12, 120), it('big', 0, 120, 8, 400), it('a', 8, 120, 4, 200), it('b', 8, 320, 4, 200), it('t', 0, 520, 6, 300), it('u', 6, 520, 6, 300)], 700);
+  expect(ids(bs)).toEqual([['kpi'], ['big', 'a', 'b'], ['t', 'u']]);
   expect(bs[1].items.map(i => i.y)).toEqual([0, 0, 200]);
   expect(bs[1].h).toBe(400);
 });
-test('组件变高后下面的往下让；自由摆放时保持原位', () => {
-  const xs = [it('a', 0, 0, 12, 200), it('b', 0, 100, 12, 100)];
-  expect(bands(xs, 700, 12).map(b => b.items[0].id)).toEqual(['a', 'b']);
-  expect(bands(xs, 700, 12, true)[0].items.map(i => i.y)).toEqual([0, 100]);
+test('展开后变高：同一排的底边对齐，下面的往下让，不会和下一排混在一起；自由摆放时保持原位', () => {
+  const bs = bands([it('chart', 0, 0, 6, 300), it('list', 6, 0, 6, 300, { h: 420 }), it('c', 0, 300, 6, 300), it('d', 6, 300, 6, 300)], 700);
+  expect(ids(bs)).toEqual([['chart', 'list'], ['c', 'd']]);
+  expect(bs[0].items.map(i => i.h)).toEqual([420, 420]);
+  const stack = bands([it('big', 0, 0, 8, 400), it('a', 8, 0, 4, 200, { h: 260 }), it('b', 8, 200, 4, 200)], 700);
+  expect(stack[0].items.map(i => [i.y, i.h])).toEqual([[0, 460], [0, 260], [260, 200]]);
+  expect(bands([it('a', 0, 0, 12, 200), it('b', 0, 100, 12, 100)], 700, true)[0].items.map(i => i.y)).toEqual([0, 100]);
 });
-test('长表格单独成块，同排的图留在原位；一整排太高时逐个放', () => {
-  const lg = { top: 1, head: 1, rows: Array(50).fill(30), foot: 0 };
-  const bs = bands([it('chart', 0, 0, 8, 344), it('table', 8, 0, 4, 1600, { long: lg }), it('next', 0, 1600, 12, 100)], 700, 12);
-  expect(bs.map(b => b.items.map(i => i.id))).toEqual([['chart'], ['table'], ['next']]);
-  expect(bs[1].items[0].long).toBeDefined();
-  // 比旁边的图矮的小表格留在原位
-  expect(bands([it('chart', 0, 0, 8, 344), it('table', 8, 0, 4, 200, { long: lg })], 700, 12)).toHaveLength(1);
-  expect(bands([it('a', 0, 0, 6, 600), it('b', 6, 0, 6, 300), it('c', 6, 300, 6, 500)], 700, 12).map(b => b.items.length)).toEqual([1, 1, 1]);
+test('长表格单独占满整行，同排的图留在原位；比旁边高不了多少的留在一排；一整排太高时逐个放', () => {
+  expect(bands([it('chart', 0, 0, 8, 344), it('table', 8, 0, 4, 344, { h: 1600, long: true }), it('next', 0, 344, 12, 100)], 700).map(b => [b.items[0].id, !!b.solo])).toEqual([['chart', false], ['table', true], ['next', false]]);
+  expect(ids(bands([it('chart', 0, 0, 8, 344), it('table', 8, 0, 4, 344, { h: 420, long: true })], 700))).toEqual([['chart', 'table']]);
+  expect(ids(bands([it('a', 0, 0, 6, 600), it('b', 6, 0, 6, 300), it('c', 6, 300, 6, 500)], 700))).toEqual([['a'], ['b'], ['c']]);
 });
 test('列太多时分组，每组重复行头', () => {
   expect(splitCols([100, 100, 100, 100, 100, 100], 1, 300)).toEqual([[0, 1, 2], [0, 3, 4], [0, 5]]);
