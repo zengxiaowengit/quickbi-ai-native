@@ -31,7 +31,7 @@ export function watermarkText(e: Engine, t: Date): string {
 export const rangeText = (r: Range) => { const d = r.from === r.to ? r.from : `${r.from} 至 ${r.to}`; return r.preset ? `${PRESETS[r.preset]}（${d}）` : d; };
 const some = (xs: string[], n = 20) => (xs.length > n ? `${xs.slice(0, n).join('、')} 等 ${xs.length} 项` : xs.join('、'));
 /** 条件的取值部分：华东、华南；不是华东；100 至 200 */
-export function filterText(f: Filter): string {
+function filterText(f: Filter): string {
   if (!isActive(f)) return '全部';
   if (f.op === 'tree') return some((f.paths ?? []).map(p => p.join(' / ')));
   if (f.op === 'range') return f.min != null && f.max != null ? `${f.min} 至 ${f.max}` : f.min != null ? `不小于 ${f.min}` : `不大于 ${f.max}`;

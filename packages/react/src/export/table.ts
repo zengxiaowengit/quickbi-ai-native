@@ -17,7 +17,7 @@ function isOpen(w: WidgetDef, open: Record<string, boolean> | undefined, path: s
   return open?.[path] ?? open?.['*'] ?? !(w.collapse && level >= w.collapse);
 }
 /** 交叉表里现在看得到的行：上级收起时，下面的都不显示 */
-export function openRows(w: WidgetDef, rows: Row[], open?: Record<string, boolean>): Row[] {
+function openRows(w: WidgetDef, rows: Row[], open?: Record<string, boolean>): Row[] {
   if (!rows.some(r => r._sub)) return rows;
   const shut: string[] = [];
   return rows.filter(r => {
@@ -47,7 +47,7 @@ export const isNum = (c: Col) => !!(c.m || c.diff || c.pct || c.self || c.rank);
  * 行头单元格：n 是向下合并几行（0 表示被上面的合并掉了），text 是文字，sub 表示“小计”两个字。
  * 小计行排在这一组最前面，所以上级名称从小计行开始往下合并。
  */
-export interface DimCell { n: number; text: string; sub?: boolean }
+interface DimCell { n: number; text: string; sub?: boolean }
 export function dimCells(t: Table, from = 0, to = t.rows.length): DimCell[][] {
   const rows = t.rows.slice(from, to), keys = t.cols.slice(0, t.dims).map(c => c.key);
   const out: DimCell[][] = rows.map(r => keys.map((k, j) => (r._sub && j >= r._sub ? { n: 1, text: j === r._sub ? '小计' : '', sub: true } : { n: 1, text: r[k] == null ? '' : String(r[k]) })));

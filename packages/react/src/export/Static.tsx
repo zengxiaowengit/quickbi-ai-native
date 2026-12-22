@@ -44,7 +44,7 @@ function StaticChart({ e, g, C, width, height }: { e: Engine; g: Got; C: Colors;
 const GLYPH = { good: '✓', warn: '!', bad: '✕' } as const;
 /** 表格的一段：第 from 到 to 行、cols 这几列。widths 是量好的列宽，拆成几页后每页的列才对得齐；zoom 是缩小的比例 */
 export interface TablePart { from: number; to: number; cols?: number[]; widths?: number[]; zoom?: number; foot: boolean }
-export function StaticTable({ e, g, t, p }: { e: Engine; g: Got; t: Table; p: TablePart }) {
+function StaticTable({ e, g, t, p }: { e: Engine; g: Got; t: Table; p: TablePart }) {
   const w = g.x, f = e.formatter(w), ds = e.dsOf(w), cn = e.settings.trendColor !== 'intl', cols = p.cols ?? t.cols.map((_, i) => i), rows = t.rows.slice(p.from, p.to), heads = dimCells(t, p.from, p.to), exact = w.type === 'detail';
   // 数据条的长度按整张表算，拆页后每页的比例一致
   const bars = new Map<number, number>();

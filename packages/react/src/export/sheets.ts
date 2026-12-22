@@ -36,7 +36,7 @@ function headText(e: Engine, w: WidgetDef, t: Table, c: Col): string {
 const wide = (s: string) => { let n = 0; for (const ch of s) n += ch.charCodeAt(0) > 0x2e7f ? 2 : 1; return n; };
 
 /** 组件 → 工作表。每行用到时才生成，几万行不会先占一遍内存 */
-export function sheetOf(e: Engine, g: Got, name: string, styles: Styles): XSheet {
+function sheetOf(e: Engine, g: Got, name: string, styles: Styles): XSheet {
   const { x: w } = g, ds = e.dsOf(w), t = tableOf(e, g, { all: true }), two = !!t.groups?.length, hr = two ? 2 : 1;
   // 指标卡、漏斗图一行一个指标，单位各不相同，单独放一列
   const unitAt = t.cols.some(c => c.self) ? 1 : -1, units = (r: Row) => { const m = ds.measures[r.m]; return m?.format === 'percent' ? '%' : m?.unit ?? ''; };
