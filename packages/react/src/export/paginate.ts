@@ -7,12 +7,10 @@
 export interface Long { top: number; head: number; rows: number[]; foot: number }
 export interface Block {
   h: number;
-  /** 放不下时可以压矮到多少（图表稍微矮一点比留半页空白好） */
+  /** 放不下时可以压矮到多少：同一页的几排图表一起矮一点，比整排换页、留半页空白好 */
   min?: number;
   /** 标题：不能留在页尾，要跟着下面的内容 */
   keep?: boolean;
-  /** 从新的一页开始 */
-  fresh?: boolean;
   long?: Long;
 }
 /** 一页里的一块：第几个 block、从上往下的位置、高度；拆开的带上第 from 到 to 行，last 是最后一段 */
@@ -31,12 +29,18 @@ export function paginate(blocks: Block[], room: (p: number) => number, gap: numb
   const turn = () => { pages.push([]); y = 0; };
   const put = (p: Omit<Piece, 'y'>) => { pages.at(-1)!.push({ ...p, y }); y += p.h + gap; };
   blocks.forEach((b, i) => {
-    if (b.fresh && pages.at(-1)!.length) turn();
     if (!b.long) {
       // 接连几个标题：看到第一个不是标题的为止
       let ask = b.min ?? b.h;
       for (let k = i; blocks[k]?.keep; k++) ask += gap + Math.min(need(blocks[k + 1]), room(pages.length) * 0.6);
-      if (y > 0 && ask > left()) turn();
+      const page = pages.at(-1)!, slack = (p: Piece) => p.h - (blocks[p.block].min ?? p.h), spare = page.reduce((n, p) => n + slack(p), 0);
+      if (y > 0 && ask > left() + spare) turn();
+      else if (y > 0 && b.h > left()) {
+        // 差的高度由这一页能压矮的图表平摊
+        const k = Math.min(1, (b.h - left()) / (spare + b.h - (b.min ?? b.h) || 1));
+        y = 0;
+        for (const p of page) { p.y = y; p.h -= slack(p) * k; y += p.h + gap; }
+      }
       // 比一整页还高的只能缩小（由画的一方按高度缩放）
       return put({ block: i, h: Math.min(b.h, left()) });
     }

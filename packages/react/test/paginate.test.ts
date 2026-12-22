@@ -11,14 +11,19 @@ test('整块不跨页：放不下就换页；图表可以压矮一点留在这�
   const soft = paginate([{ h: 400 }, { h: 320, min: 260 }], room, 12);
   expect(soft).toHaveLength(1);
   expect(soft[0][1]).toMatchObject({ y: 412, h: 288 });
+  // 几排图表平摊，不是只压最后一排
+  const both = paginate([{ h: 100 }, { h: 340, min: 240 }, { h: 340, min: 240 }], room, 12);
+  expect(both).toHaveLength(1);
+  expect(both[0].map(p => p.h)).toEqual([100, 288, 288]);
+  expect(both[0][2].y + both[0][2].h).toBe(700);
+  expect(paginate([{ h: 300 }, { h: 340, min: 240 }, { h: 340, min: 240 }], room, 12)).toHaveLength(2);
   // 比一页还高：独占一页，按一页的高度缩放
   expect(paginate([{ h: 100 }, { h: 2000 }, { h: 50 }], room, 12).map(p => p.map(x => x.h))).toEqual([[100], [700], [50]]);
 });
-test('标题跟着下面的内容；页签从新的一页开始', () => {
+test('标题跟着下面的内容，不会孤零零留在页尾', () => {
   expect(paginate([{ h: 500 }, { h: 40, keep: true }, { h: 300 }], room, 12).map(p => p.map(x => x.block))).toEqual([[0], [1, 2]]);
   expect(paginate([{ h: 500 }, { h: 40, keep: true }, long(50)], room, 12)[0].map(x => x.block)).toEqual([0]);
-  expect(paginate([{ h: 100 }, { h: 40, keep: true, fresh: true }, { h: 100 }], room, 12).map(p => p.map(x => x.block))).toEqual([[0], [1, 2]]);
-  expect(paginate([{ h: 40, keep: true, fresh: true }, { h: 100 }], room, 12)).toHaveLength(1);
+  expect(paginate([{ h: 100 }, { h: 40, keep: true }, { h: 100 }], room, 12)).toHaveLength(1);
 });
 test('长表格按行拆：每一段都有表头的位置，行不重复不遗漏，合计只在最后', () => {
   for (const n of [0, 1, 2, 3, 19, 20, 21, 22, 40, 100, 333]) {

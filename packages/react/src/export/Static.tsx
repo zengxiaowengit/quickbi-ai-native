@@ -80,7 +80,7 @@ export function StaticTable({ e, g, t, p }: { e: Engine; g: Got; t: Table; p: Ta
             {cols.map(i => {
               const c = t.cols[i];
               if (i < t.dims) { const x = heads[k][i]; return x.n ? <td key={i} rowSpan={x.n > 1 ? x.n : undefined}>{x.text}</td> : null; }
-              return isNum(c) ? num(c, i, r) : <td key={i}>{r[c.key] == null ? '' : String(r[c.key])}</td>;
+              return isNum(c) ? num(c, i, r, !!r._sub) : <td key={i}>{r[c.key] == null ? '' : String(r[c.key])}</td>;
             })}
           </tr>
         ))}

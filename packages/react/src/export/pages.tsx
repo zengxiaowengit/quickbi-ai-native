@@ -4,7 +4,7 @@
 import { memo, useMemo, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { BIError, COLS, GAP, type Engine, type ExportResult, type Rect } from '@anbi/core';
+import { BIError, COLS, GAP, type Engine, type ExportResult, type Rect, type WidgetDef } from '@anbi/core';
 import { readColors, type Colors } from '../theme';
 import { Blocks, MarkdownOptions } from '../text/Markdown';
 import { parse, type Block as TextBlock } from '../text/parse';
@@ -17,8 +17,8 @@ import { notesOf } from './sheets';
 import { chartHeight, isBare, isChart, isTable, StaticBody, StaticContext, type TablePart } from './Static';
 import { tableOf, type Table } from './table';
 
-/** 一张表最多打印多少行：再多就没人看了，完整数据用 Excel */
-const ROWS = 1000;
+/** 一张表最多打印多少行：明细一百行已经是三四页，再多没人在纸上看，完整数据用 Excel */
+const ROWS = { detail: 100, other: 300 };
 /** 纸张（毫米）和排版宽度（像素）：先按看板的习惯宽度排好，再整体缩小到纸上，看到的比例和屏幕一致 */
 const PAPER = { landscape: { w: 297, h: 210, design: 1240 }, portrait: { w: 210, h: 297, design: 960 } };
 const MARGIN = 10, PX = 96 / 25.4, HEAD = 34, FOOT = 26;
@@ -47,10 +47,10 @@ function Card({ e, u, C, width, height, scale, piece, blank }: { e: Engine; u: U
   );
 }
 
-interface Info { title: string; desc?: string; conds: [string, string][]; asOf: string; by: string; mark: string }
+interface Info { title: string; desc?: string; /** 看板第一个组件就是通栏标题，不再写一遍看板名 */ banner: boolean; conds: [string, string][]; asOf: string; by: string; mark: string }
 function Conds({ xs }: { xs: [string, string][] }) { return <p className="prt-conds">{xs.map(([k, v]) => <span key={k}><b>{k}</b>{v}</span>)}</p>; }
 function TopBlock({ i }: { i: Info }) {
-  return <div className="prt-top"><h1>{i.title}</h1>{i.desc && <p className="prt-desc">{i.desc}</p>}<Conds xs={[...i.conds, ['数据截至', i.asOf]]} /></div>;
+  return <div className="prt-top">{!i.banner && <><h1>{i.title}</h1>{i.desc && <p className="prt-desc">{i.desc}</p>}</>}<Conds xs={[...i.conds, ['数据截至', i.asOf]]} /></div>;
 }
 function TabBlock({ r }: { r: Row & { kind: 'tab' } }) { return <div className="prt-tab"><h2>{r.title}</h2>{r.conds.length > 0 && <Conds xs={r.conds} />}</div>; }
 
@@ -91,6 +91,8 @@ const Page = memo(function Page({ e, C, n, total, pieces, rows, info, size, topH
 });
 /** 这一页属于哪个页签：往前找最近的页签标题 */
 function tabAt(rows: Row[], from: number) { for (let i = from; i >= 0; i--) { const r = rows[i]; if (r?.kind === 'tab') return r.title; } return ''; }
+
+const names = (e: Engine, gs: Got[]) => `「${gs.slice(0, 3).map(g => titleOf(e, g.w)).join('」「')}」${gs.length > 3 ? `等 ${gs.length} 个组件` : ''}`;
 
 let clean: (() => void) | undefined;
 /** 打印用的容器。固定浅色，不管现在是什么主题：深色底打出来费墨也看不清 */
@@ -143,13 +145,13 @@ async function measure(e: Engine, C: Colors, st: ReturnType<typeof stage>, xs: {
 /** 排版：看板的每一段 → 一行一行的内容和它们的高度 */
 async function compose(e: Engine, C: Colors, st: ReturnType<typeof stage>, got: Map<string, Got>, design: number, page: number, job: Job) {
   const rows: Row[] = [], blocks: Block[] = [], col = (design + GAP) / COLS, wide = (r: Rect) => Math.round(r.w * col - GAP);
-  const unit = (g: Got): Unit => ({ g, title: titleOf(e, g.w), note: isBare(g.x) ? '' : notesOf(e, g).replace(/^没有导出：.*/, ''), bare: isBare(g.x), ...(isTable(g) && { t: tableOf(e, g) }) });
+  const unit = (g: Got): Unit => ({ g, title: titleOf(e, g.w), note: isBare(g.x) || g.error ? '' : notesOf(e, g, n => `只打印前 ${n} 行，全部请导出 Excel`), bare: isBare(g.x), ...(isTable(g) && { t: tableOf(e, g) }) });
   for (const s of sections(e)) {
     if (s.tab != null) {
       const r: Row = { kind: 'tab', title: s.title, conds: boardConditions(e, s.tab) };
       draw(st.root, <StaticContext e={e} colors={C}><TabBlock r={r} /></StaticContext>);
       rows.push(r);
-      blocks.push({ h: (st.el.firstElementChild as HTMLElement).offsetHeight, keep: true, fresh: true });
+      blocks.push({ h: (st.el.firstElementChild as HTMLElement).offsetHeight, keep: true });
     }
     const xs = s.widgets.map(({ w, r }) => { const g = got.get(w.id)!, soft = isChart(g), h = r.h - GAP; return { u: unit(g), r, width: wide(r), soft, blank: soft ? chartHeight(g, h, page * 0.9) - (isBare(g.x) ? 0 : 60) : undefined }; });
     // 图表的高度由看板决定，其余看展开后有多高
@@ -166,7 +168,7 @@ async function compose(e: Engine, C: Colors, st: ReturnType<typeof stage>, got: 
         else {
           const hs = b.items.map(i => ({ u: by.get(i.id)!.u, x: Math.round(by.get(i.id)!.r.x * col), y: i.y, w: by.get(i.id)!.width, h: i.h - GAP }));
           rows.push({ kind: 'band', items: hs, h: b.h - GAP });
-          blocks.push({ h: b.h - GAP, ...(b.items.every(i => by.get(i.id)!.soft) && { min: (b.h - GAP) * 0.78 }) });
+          blocks.push({ h: b.h - GAP, ...(b.items.every(i => by.get(i.id)!.soft) && { min: (b.h - GAP) * 0.72 }) });
           continue;
         }
       }
@@ -188,11 +190,11 @@ async function compose(e: Engine, C: Colors, st: ReturnType<typeof stage>, got: 
 }
 
 export async function printBoard(e: Engine, o: { portrait?: boolean; job: Job }): Promise<ExportResult> {
-  const now = new Date(), board = e.board(), ws = sections(e).flatMap(s => s.widgets.map(x => x.w)), max = Math.min(ROWS, limitOf(e)), paper = PAPER[o.portrait ? 'portrait' : 'landscape'], { job } = o;
-  const got = await loadAll(e, ws, () => max, job), ids = setsOf(e), file = fileName(board.title, 'pdf', now);
+  const now = new Date(), board = e.board(), ws = sections(e).flatMap(s => s.widgets.map(x => x.w)), max = (w: WidgetDef) => Math.min(ROWS[w.type === 'detail' ? 'detail' : 'other'], limitOf(e)), paper = PAPER[o.portrait ? 'portrait' : 'landscape'], { job } = o;
+  const got = await loadAll(e, ws, max, job), ids = setsOf(e), file = fileName(board.title, 'pdf', now);
   const scale = ((paper.w - MARGIN * 2) * PX) / paper.design, size: Size = { ...paper, scale, inner: Math.floor(((paper.h - MARGIN * 2) * PX) / scale) };
   const by = `${e.user.name} 导出于 ${stamp(now)}`;
-  const info: Info = { title: board.title, desc: board.desc, conds: boardConditions(e, null), asOf: ids.length > 1 ? ids.map(id => `${e.dataset(id).title} ${asOf(e, id)}`).join('，') : asOf(e, ids[0] ?? board.dataset), by, mark: watermarkText(e, now) };
+  const info: Info = { title: board.title, desc: board.desc, banner: ws[0]?.style?.look === 'banner', conds: boardConditions(e, null), asOf: ids.length > 1 ? ids.map(id => `${e.dataset(id).title} ${asOf(e, id)}`).join('，') : asOf(e, ids[0] ?? board.dataset), by, mark: watermarkText(e, now) };
   // 页边距自己留，@page 设为 0：浏览器就不会再加上网址和日期的页眉
   const st = stage(`@page{size:A4 ${o.portrait ? 'portrait' : 'landscape'};margin:0}@media print{html,body{height:auto!important;overflow:visible!important;margin:0!important;padding:0!important;background:#fff!important}body>:not(.prt){display:none!important}}`);
   try {
@@ -223,7 +225,8 @@ export async function printBoard(e: Engine, o: { portrait?: boolean; job: Job })
     for (let i = 0; !started && i < 30; i++) await new Promise(r => setTimeout(r, 100));
     removeEventListener('beforeprint', start);
     if (!started) throw new BIError('浏览器没有打开打印窗口。看板嵌在别的系统里时，要在外层允许弹窗（iframe 的 sandbox 加 allow-modals）');
-    const cut = got.filter(g => g.total || g.error);
-    return { file, ...(cut.length && { note: cut.some(g => g.total) ? `明细太长，每张表只打印前 ${count(max)} 行，完整数据请导出 Excel` : `「${titleOf(e, cut[0].w)}」没有取到数据，纸面上写明了原因` }) };
+    const cut = got.filter(g => g.total), bad = got.filter(g => g.error);
+    const note = [cut.length && `${names(e, cut)}行数太多，只打印了前面一部分，全部请导出 Excel`, bad.length && `${names(e, bad)}没有取到数据，纸面上写明了原因`].filter(Boolean).join('；');
+    return { file, ...(note && { note }) };
   } catch (err) { st.close(); throw err; }
 }

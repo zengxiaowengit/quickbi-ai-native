@@ -7,7 +7,8 @@
 .anbi .job .btn{height:28px;padding:0 12px;font-size:13px}
 
 .anbi.prt{position:fixed;left:-20000px;top:0;display:block;height:auto;width:max-content;overflow:visible;background:#fff;pointer-events:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.anbi.prt .prt-page{position:relative;overflow:hidden;background:#fff;break-after:page;break-inside:avoid}
+/* contain：浏览器按缩放前的高度分页，不说明这一页是个整体的话，会从中间切开、把页脚丢掉 */
+.anbi.prt .prt-page{position:relative;contain:strict;background:#fff;break-after:page}
 .anbi.prt .prt-page:last-child{break-after:auto}
 .anbi.prt .prt-in{position:absolute;transform-origin:0 0}
 .anbi.prt .prt-at{position:absolute;left:0;right:0}
@@ -37,7 +38,7 @@
 .anbi.prt .rank{height:auto;overflow:visible}
 
 .anbi.prt .prt-table th{position:static}
-.anbi.prt .prt-table th,.anbi.prt .prt-table td{padding:5px 10px}
+.anbi.prt .prt-table th,.anbi.prt .prt-table td{padding:3px 10px}
 .anbi.prt .prt-table td:not(.n){white-space:normal;overflow-wrap:anywhere;min-width:64px;max-width:300px}
 .anbi.prt .prt-table td[rowspan]{background:none}
 .anbi.prt .prt-table tfoot td{position:static;background:#f2f3f5}

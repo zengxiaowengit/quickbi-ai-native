@@ -107,11 +107,11 @@ export function sheetOf(e: Engine, g: Got, name: string, styles: Styles): XSheet
 }
 
 /** 每个工作表的说明：没导全、口径提示、哪些条件不起作用 */
-export function notesOf(e: Engine, g: Got): string {
+export function notesOf(e: Engine, g: Got, cut = (n: string) => `只导出了前 ${n} 行`): string {
   if (g.error) return `没有导出：${g.error}`;
   const t = e.types[g.w.type], c = t?.still ? null : e.conditions(g.x);
   return joinNotes([
-    g.total && `共 ${count(g.total)} 行，只导出了前 ${count(g.d.rows.length)} 行`, t?.still && g.x.type === 'web' && g.x.url, ...(g.d.notes ?? []),
+    g.total && `共 ${count(g.total)} 行，${cut(count(g.d.rows.length))}`, t?.still && g.x.type === 'web' && g.x.url, ...(g.d.notes ?? []),
     c?.skipped.length && `不受「${c.skipped.join('、')}」影响`, g.d.partial && `${g.d.partial} 还没过完`, g.w.style?.note
   ]);
 }
