@@ -194,7 +194,7 @@ function Shell(p: AnbiProps) {
         {ask && <Confirm o={ask.o} done={ask.done} />}
         {menu && <Menu anchor={menu.anchor} items={menu.items} onClose={() => setMenu(null)} />}
         <div role="status" aria-live="polite">
-          {toast && <div className={`toast${l.edit && !look && s.selected.length ? ' up' : ''}`} key={toast.n}><span>{toast.msg}</span>{toast.action && <button onClick={() => { setToast(null); toast.action!.run(); }}>{toast.action.label}</button>}</div>}
+          {toast && <div className={`toast${l.edit && !look && s.selected.length ? ' lift' : ''}`} key={toast.n}><span>{toast.msg}</span>{toast.action && <button onClick={() => { setToast(null); toast.action!.run(); }}>{toast.action.label}</button>}</div>}
         </div>
       </SideContext.Provider></StageContext.Provider></UIContext.Provider>
     </div>

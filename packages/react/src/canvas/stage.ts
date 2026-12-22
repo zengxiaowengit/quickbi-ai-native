@@ -5,7 +5,7 @@ import { areaWidgets, defaultHeight, layoutHeight, layoutRects, moveRects, type 
 import { copyText } from '../clipboard';
 import type { UI } from '../context';
 import { chartInstances } from '../widgets/EChart';
-import { autoScroll, boxOf, colWidth, grow, guides, inBox, keyCommand, nudge, resizeRect, shiftRects, type Arrow, type Box, type Dir } from './geometry';
+import { autoScroll, boxOf, colWidth, grow, guides, inBox, keyCommand, nudge, resizeRect, shiftRects, slide, type Arrow, type Box, type Dir } from './geometry';
 
 interface Area { el: HTMLElement; /** 占位框、对齐线、框选框画在这一层 */ over: HTMLElement }
 interface Session { move(x: number, y: number): void; end(ok: boolean): void; paint(): void; still?: boolean }
@@ -201,7 +201,7 @@ export class Stage {
         else {
           const a = this.areas.get(u.tab!)?.el.getBoundingClientRect();
           if (!a) return;
-          at = { tab: u.tab, to: shiftRects(from, (x - grab.x - a.left) / this.cw(u.tab!) - base.x, y - grab.y - a.top - base.y) };
+          at = { tab: u.tab, to: slide(this.rects(u.tab!), shiftRects(from, (x - grab.x - a.left) / this.cw(u.tab!) - base.x, y - grab.y - a.top - base.y), this.canvas()) };
         }
         const k = `${at.button}|${at.tab}|${at.to && [...at.to.values()].map(r => `${r.x},${r.y}`).join()}`;
         if (k !== key) { key = k; paint(); }

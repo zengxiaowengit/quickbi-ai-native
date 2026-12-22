@@ -136,7 +136,7 @@
 .anbi .blank .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 
 .anbi .toast{position:absolute;left:50%;bottom:32px;transform:translateX(-50%);display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--card);border-radius:var(--radius-s,4px);padding:8px 16px;z-index:60;width:max-content;max-width:calc(100% - 32px);box-shadow:var(--shade)}
-.anbi .toast.up{bottom:84px}
+.anbi .toast.lift{bottom:84px}
 .anbi .toast button{color:var(--h1);font-weight:600;flex:none;white-space:nowrap}
 
 .anbi.focus .top,.anbi.focus .side,.anbi.focus .aside,.anbi.focus .eb{display:none}

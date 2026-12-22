@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { builtinWidgets, checkWidget, moveRects, type BIConfig, type Rect, type Rects } from '@anbi/core';
 import { seedConfig } from '../../../examples/sales-demo/server/seed';
-import { align, autoScroll, boxOf, colWidth, dropIndex, grow, guides, inBox, keyCommand, modeOf, movedIndex, nudge, resizeRect, shiftRects } from '../src/canvas/geometry';
+import { align, autoScroll, boxOf, colWidth, dropIndex, grow, guides, inBox, keyCommand, modeOf, movedIndex, nudge, resizeRect, shiftRects, slide } from '../src/canvas/geometry';
 import { starter } from '../src/canvas/starter';
 
 const R = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
@@ -60,6 +60,17 @@ describe('键盘和对齐', () => {
     expect(nudge(half, ['a'], 'right', 'grid')!.get('a')!.x).toBe(0.5);
     expect(nudge(half, ['a'], 'down', 'free')!.get('a')!.y).toBe(8);
     expect(nudge(half, ['a'], 'up', 'free')).toBeNull();
+  });
+  test('同一行里左右拖：过了中线才换位，没过就贴着停；右边叠两张小图一起换', () => {
+    const wide = map({ a: R(0, 0, 8, 400), b: R(8, 0, 4, 200), c: R(8, 200, 4, 200) }), at = (x: number, y = 0) => slide(wide, new Map([['a', R(x, y, 8, 400)]]), 'grid');
+    expect([...at(1.5)]).toEqual([['a', R(0, 0, 8, 400)]]);
+    expect([...at(2.5, 40)]).toEqual([['a', R(4, 0, 8, 400)], ['b', R(0, 0, 4, 200)], ['c', R(0, 200, 4, 200)]]);
+    // 往下拖过半个身位：不算同一行
+    expect(at(2.5, 240).size).toBe(1);
+    // 小图往左换不了：大图挪过去会压住另一张小图，由 moveRects 让开
+    expect([...slide(wide, new Map([['b', R(0, 0, 4, 200)]]), 'grid').keys()]).toEqual(['b']);
+    const three = map({ a: R(0, 0, 4, 200), b: R(4, 0, 4, 200), c: R(8, 0, 4, 200) });
+    expect([...slide(three, new Map([['c', R(0.5, 0, 4, 200)]]), 'grid')]).toEqual([['c', R(0, 0, 4, 200)], ['a', R(4, 0, 4, 200)], ['b', R(8, 0, 4, 200)]]);
   });
   test('Shift + 方向键改大小', () => {
     expect(grow(rs, ['a'], 'left')!.get('a')).toEqual(R(0, 0, 5.5, 200));

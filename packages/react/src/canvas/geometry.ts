@@ -65,29 +65,26 @@ const pick = (rs: Rects, ids: string[]) => new Map(ids.flatMap(id => { const r =
 const same = (a: ReadonlyMap<string, Rect>, b: Rects) => [...a].every(([id, r]) => { const o = b.get(id)!; return o.x === r.x && o.y === r.y && o.w === r.w && o.h === r.h; });
 
 /**
- * 方向键移动。自由摆放：半格或 8 像素。
- * 自动对齐：上下键跳到能换位的地方；左右键旁边有空就挪半格，挨着别的组件就和它换位。没有可以去的地方返回 null。
+ * 自动对齐的画布里在同一行左右挪：越过谁的中线，谁就补到空出来的地方；没越过时贴着它停下，不把它挤到下一行。
+ * 往上下拖过半个身位就不算同一行，照常由 moveRects 让开。返回要一起摆放的组件（自己和换了位的）
  */
+export function slide(rs: Rects, to: Map<string, Rect>, canvas: Canvas): Map<string, Rect> {
+  const [id, n] = [...to][0], o = rs.get(id);
+  if (canvas === 'free' || to.size > 1 || !o || n.x === o.x || Math.abs(n.y - o.y) >= o.h / 2) return to;
+  const right = n.x > o.x, side = [...rs].filter(([k, r]) => k !== id && r.y < o.y + o.h && o.y < r.y + r.h && (right ? r.x >= o.x + o.w : r.x + r.w <= o.x)), pass = (r: Rect) => (right ? r.x + r.w / 2 < n.x + n.w : r.x + r.w / 2 > n.x);
+  const past = side.filter(([, r]) => pass(r)).map(([k, r]) => [k, { ...r, x: r.x + (right ? -o.w : o.w) }] as const), rest = side.filter(([, r]) => !pass(r)).map(([, r]) => r), moved = new Set([id, ...past.map(([k]) => k)]);
+  if (past.some(([, p]) => [...rs].some(([k, r]) => !moved.has(k) && overlaps(p, r)))) return to;
+  const edge = right ? Math.max(o.x, ...past.map(([, r]) => r.x + r.w)) : Math.min(o.x, ...past.map(([, r]) => r.x - n.w)), wall = right ? Math.min(COLS, ...rest.map(r => r.x)) - n.w : Math.max(0, ...rest.map(r => r.x + r.w));
+  return new Map([[id, { ...n, y: o.y, x: right ? Math.max(edge, Math.min(n.x, wall)) : Math.min(edge, Math.max(n.x, wall)) }], ...past]);
+}
+
+/** 方向键移动。自由摆放：半格或 8 像素；自动对齐：跳到下一个能放的位置（挨着别的组件就和它换位）。没有可以去的地方返回 null */
 export function nudge(rs: Rects, ids: string[], dir: Arrow, canvas: Canvas): Map<string, Rect> | null {
-  const mine = pick(rs, ids), s = dir === 'right' || dir === 'down' ? 1 : -1;
+  const mine = pick(rs, ids), s = dir === 'right' || dir === 'down' ? 1 : -1, flat = dir === 'left' || dir === 'right';
   if (!mine.size) return null;
-  if (canvas === 'free') { const to = dir === 'up' || dir === 'down' ? shiftRects(mine, 0, s * ROW) : shiftRects(mine, s * 0.5, 0); return same(to, rs) ? null : to; }
-  if (dir === 'left' || dir === 'right') {
-    const to = shiftRects(mine, s * 0.5, 0);
-    if (same(to, rs)) return null;
-    const hit = [...rs].some(([id, r]) => !mine.has(id) && [...to.values()].some(m => overlaps(m, r)));
-    if (!hit || mine.size > 1) return to;
-    const [id, a] = [...mine][0];
-    const next = [...rs].filter(([k, r]) => k !== id && r.y < a.y + a.h && a.y < r.y + r.h && (s > 0 ? r.x >= a.x + a.w : r.x + r.w <= a.x)).sort((p, q) => s * (p[1].x - q[1].x))[0];
-    if (!next) return to;
-    const [k, b] = next, left = Math.min(a.x, b.x), right = Math.max(a.x + a.w, b.x + b.w);
-    return new Map([[id, { ...a, x: s > 0 ? right - a.w : left, y: Math.min(a.y, b.y) }], [k, { ...b, x: s > 0 ? left : right - b.w, y: Math.min(a.y, b.y) }]]);
-  }
-  const top = Math.min(...[...mine.values()].map(r => r.y));
-  for (let d = ROW; d <= MAX_H; d += ROW) {
-    const to = shiftRects(mine, 0, s * d);
-    if (!same(pick(moveRects(rs, to), ids), rs)) return to;
-    if (s < 0 && d >= top) break;
+  for (let i = 1; i <= (canvas === 'free' ? 1 : flat ? COLS * 2 : MAX_H / ROW); i++) {
+    const to = slide(rs, shiftRects(mine, flat ? s * i * 0.5 : 0, flat ? 0 : s * i * ROW), canvas);
+    if (!same(pick(moveRects(rs, to, canvas), ids), rs)) return to;
   }
   return null;
 }

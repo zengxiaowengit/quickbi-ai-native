@@ -59,7 +59,7 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
       {!bare && <>
         <h3 title={w.title}>{w.title}</h3>
         {unit && <span className="cd-unit">（{unit}）</span>}
-        {(note || descs.length > 0 || tips.length > 0 || vs.length > 0) && <button className={`icon info${tips.length ? ' has' : ''}`} aria-label={`${w.title}：说明${tips.length ? '，有提示' : ''}`} aria-expanded={pop?.kind === 'note'} onClick={toggle('note')}><Icon.info /></button>}
+        {(note || descs.length > 0 || tips.length > 0 || vs.length > 0) && <button className={`icon info${d.notes?.length ? ' has' : ''}`} aria-label={`${w.title}：说明${d.notes?.length ? '，有提示' : ''}`} aria-expanded={pop?.kind === 'note'} onClick={toggle('note')}><Icon.info /></button>}
         {w.drill && st.drill.length > 0 && (
           <span className="crumb">
             {[e.label(w.drill[0], ds), ...st.drill.map(f => f.values[0])].map((t, j, a) => j < a.length - 1
