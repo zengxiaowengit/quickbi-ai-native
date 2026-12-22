@@ -40,7 +40,7 @@ export interface DataCtx {
   out(cols: Col[], rows: Row[], results: (QueryResult | null | undefined)[], extra?: Partial<WidgetData>): WidgetData;
 }
 
-export interface CheckCtx { ds: Dataset; at: string }
+interface CheckCtx { ds: Dataset; at: string }
 
 export interface WidgetType {
   label: string;

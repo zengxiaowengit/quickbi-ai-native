@@ -5,7 +5,7 @@ import { DataZoomInsideComponent, DataZoomSliderComponent, GraphicComponent, Gri
 import { LabelLayout } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { Anchor } from '../context';
-import { deepMerge, sizedText, type Box, type ChartSpec, type Pick } from './base';
+import { deepMerge, finite, sizedText, type Box, type ChartSpec, type Pick } from './base';
 
 echarts.use([
   BarChart, CustomChart, GaugeChart, HeatmapChart, LineChart, PieChart, RadarChart, SankeyChart, ScatterChart, TreemapChart,
@@ -25,7 +25,6 @@ export function keepZoom(next: Zoom[], old: Zoom[], xn: number, yn: number): Zoo
     return { ...z, startValue: from, endValue: from + size };
   });
 }
-const finite = (v: unknown): v is number => typeof v === 'number' && isFinite(v);
 /** 类别轴：竖向柱是横轴，横向柱是纵轴 */
 const catOf = (o: Record<string, any>): { key: 'xAxisIndex' | 'yAxisIndex'; data: unknown[] } | null => {
   for (const [k, key] of [['xAxis', 'xAxisIndex'], ['yAxis', 'yAxisIndex']] as const) if (o[k]?.type === 'category') return { key, data: o[k].data };

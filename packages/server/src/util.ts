@@ -37,7 +37,7 @@ export const clip = (v: unknown, n: number): string | null => (v == null || v ==
 
 /** web 页面；api 命令接口；mcp 外部智能体；ask 服务端问数 */
 export type Channel = 'web' | 'api' | 'mcp' | 'ask';
-export interface CallInfo {
+interface CallInfo {
   /** 请求编号：出错时给用户看，日志里能找到同一个编号 */
   id: string;
   channel: Channel;

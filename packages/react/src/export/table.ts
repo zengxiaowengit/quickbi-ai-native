@@ -1,6 +1,6 @@
 // 表格的样子：哪几列、表头分几层、哪些单元格合并、哪些是小计。Excel、打印、图片用同一份，不会各画各的。
 import { isTime, type Col, type Engine, type Row, type WidgetDef } from '@anbi/core';
-import { sameHead, shownCols } from '../widgets/rows';
+import { isNum, sameHead, shownCols } from '../widgets/rows';
 import { stateOf, type Got } from './content';
 
 export interface Table {
@@ -24,7 +24,6 @@ export function tableOf(e: Engine, g: Got): Table {
   return { dims: dims.length, cols, groups, rows: d.rows, foot: d.foot ?? null };
 }
 export const colLabel = (t: Table, c: Col) => (t.groups && c.head ? c.name ?? c.label : c.label);
-export const isNum = (c: Col) => !!(c.m || c.diff || c.pct || c.self || c.rank);
 
 /**
  * 行头单元格：n 是向下合并几行（0 表示被上面的合并掉了），text 是文字，sub 表示“小计”两个字。

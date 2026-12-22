@@ -27,7 +27,7 @@ const as = (expr: string, k: string) => (expr === ident(k) ? expr : `${expr} AS 
 export const sourceSql = (ds: Dataset) => (ds.sql ? `(\n${ds.sql.trim().replace(/;\s*$/, '')}\n) t` : ident(ds.table ?? fail(`数据集 ${ds.id} 没有设置表`)));
 
 /** 时间维度输出成字符串：day YYYY-MM-DD，week 当周周一，month YYYY-MM，quarter YYYY-Q1，year YYYY，hour / minute YYYY-MM-DD HH:MM */
-export function dimExpr(ds: Dataset, k: string): string {
+function dimExpr(ds: Dataset, k: string): string {
   if (isTime(k)) {
     const d = ident(ds.dateField);
     if (k === 'hour' || k === 'minute') {
@@ -179,7 +179,7 @@ const isText = (ds: Dataset, k: string) => !isTime(k) && (ds.dims[k]?.type ?? 's
 /** 条件有没有实际内容；空的下拉、没填的数值区间都算没有 */
 export const isActive = (f: Filter): boolean =>
   f.op === 'range' ? f.min != null || f.max != null : f.op === 'tree' ? !!f.paths?.length : f.values.some(v => v !== '');
-export function filterSql(ds: Dataset, f: Filter): string {
+function filterSql(ds: Dataset, f: Filter): string {
   if (f.op === 'tree') {
     const ls = f.levels ?? [], cols = ls.map(l => dimCol(ds, l)), one = (p: string[]) => p.map((v, i) => inList(cols[i], [v], isText(ds, ls[i]))).join(' AND ');
     // 只选了同一层的节点时写成 IN，SQL 更短

@@ -4,7 +4,7 @@ import { COLS, GAP, MAX_H, MIN_H, MIN_W, moveRects, overlaps, ROW, snapX, snapY,
 
 export interface Box { left: number; top: number; width: number; height: number }
 export type Dir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
-export type Canvas = Dashboard['canvas'];
+type Canvas = Dashboard['canvas'];
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** 画布按宽度分三种摆法：phone 单列；narrow 两列；wide 按 12 栅格的位置。编辑时要看到真实位置，只有手机宽度才用单列 */

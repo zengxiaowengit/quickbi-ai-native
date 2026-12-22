@@ -5,7 +5,7 @@ import type { Engine, Patch } from '@anbi/core';
 import type { Agent, AgentStep } from './agent';
 import { followUps, insertMention, mentionAt, mentions, starters, stepDetail, type Mention } from './panel';
 
-export interface AssistantProps {
+interface AssistantProps {
   /** 没有配置模型时传 null，面板显示 unavailable 里的说明 */
   agent: Agent | null;
   /** 空对话时的示例问题，默认按当前看板生成 */

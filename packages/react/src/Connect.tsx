@@ -5,7 +5,7 @@ import { copyText } from './clipboard';
 import type { ConnectOptions } from './context';
 import { Modal } from './edit/kit';
 
-export interface Snippet { id: string; title: string; note: string; text: string }
+interface Snippet { id: string; title: string; note: string; text: string }
 
 /** 按接口地址生成各种接入方式的配置（面板显示它们，也方便接入方在自己的页面或文档里复用） */
 export function connectSnippets(o: ConnectOptions, href = location.href): Snippet[] {

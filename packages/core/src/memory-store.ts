@@ -7,7 +7,7 @@ import { BIError, clone, ConflictError, fail } from './util';
 import { checkConfig } from './validate';
 import type { WidgetType } from './widgets';
 
-export interface MemoryStoreOptions {
+interface MemoryStoreOptions {
   /** 提交前用这些组件类型校验整份配置（和配置服务一致）。不传则不校验 */
   types?: Record<string, WidgetType>;
   user?: User;

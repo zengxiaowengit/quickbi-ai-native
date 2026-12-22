@@ -8,7 +8,7 @@ import type { DataServiceOptions, MetaSource } from './data';
 import { createKeeper } from './keep';
 import { QueryError } from './query-error';
 
-export interface ScopeOptions {
+interface ScopeOptions {
   execute: DataServiceOptions['execute'];
   /** 给了数据网关时，标出哪些字段是敏感字段 */
   meta?: MetaSource;

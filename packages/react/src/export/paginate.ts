@@ -4,7 +4,7 @@
 // - 标题和下面的内容不分开。
 
 /** 能按行拆开的内容：top 标题的高度（每一段都有），head 每页重复的表头，foot 只在最后出现的合计和说明 */
-export interface Long { top: number; head: number; rows: number[]; foot: number }
+interface Long { top: number; head: number; rows: number[]; foot: number }
 export interface Block {
   h: number;
   /** 放不下时可以压矮到多少：同一页的几排图表一起矮一点，比整排换页、留半页空白好 */
@@ -69,7 +69,7 @@ export function paginate(blocks: Block[], room: (p: number) => number, gap: numb
 /** 看板上的一个组件：x、w 是栅格；y、was 是看板上的位置和高度，h 是全部展开后的高度（都含下方的空隙） */
 export interface Item { id: string; x: number; y: number; w: number; was: number; h: number; long?: boolean }
 /** 一排：里面的组件保持看板上的左右关系，y 从 0 开始。solo 是单独拿出来占满整行、可以拆页的长内容 */
-export interface Band { items: { id: string; y: number; h: number }[]; h: number; solo?: boolean }
+interface Band { items: { id: string; y: number; h: number }[]; h: number; solo?: boolean }
 /**
  * 把一个区域的组件分成一排一排：看板上高度有重叠的算同一排，打印时还在一起。
  * 排内有人展开后变高，它下面的往下让；free（自由摆放、可以叠放）保持原来的上下位置。

@@ -118,7 +118,7 @@ const onText = (x: unknown): string => (typeof x === 'string' ? x : Array.isArra
 /** 去掉值为空的项 */
 const tidy = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length))) as T;
 
-export interface GatewayMeta extends Required<Pick<MetaSource, 'search' | 'table'>> { requestAccess?(r: AccessRequest, user: User): Promise<AccessResult> }
+interface GatewayMeta extends Required<Pick<MetaSource, 'search' | 'table'>> { requestAccess?(r: AccessRequest, user: User): Promise<AccessResult> }
 
 export function createGatewayMeta(o: GatewayOptions): GatewayMeta {
   const call = client(o), mine = o.as !== 'service', keep = createKeeper({ ttl: o.ttl ?? 600_000, copy: o.copy, down: e => e instanceof GatewayError && e.down, onError: o.onError });

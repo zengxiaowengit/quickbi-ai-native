@@ -7,10 +7,10 @@
  * - 其余的值整体替换：辅助线 ref、条件格式 rules、某个指标的格式，以及 dims、measures、calc、filters、tips 等数组。
  *   数组没有稳定的键，按位置合并容易出错；带子字段的设置（如辅助线的标签）整体替换，不会留下旧的子字段。
  */
+import { isObj, type Obj } from './util';
+
 const MAPS = new Set(['colors', 'formats', 'names']);
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
 /** 去掉 undefined，和存进配置库的样子一致 */
 const plain = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

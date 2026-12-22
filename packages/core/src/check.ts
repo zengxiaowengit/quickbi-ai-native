@@ -14,7 +14,7 @@ import { isTime } from './validate';
 import { hasData } from './widgets';
 
 /** 一键修：执行这条命令就行，label 是按钮上的字 */
-export interface Fix { command: string; args: Record<string, unknown>; label: string }
+interface Fix { command: string; args: Record<string, unknown>; label: string }
 /** error 要修；warn 建议修；tip 供参考 */
 export interface Problem { level: 'error' | 'warn' | 'tip'; /** 哪条规则，见 RULES */ rule: string; text: string; /** 怎么改 */ how?: string; fix?: Fix; widget?: string; tab?: string; /** 要到这个数据集里改 */ dataset?: string }
 export interface BoardCheck {

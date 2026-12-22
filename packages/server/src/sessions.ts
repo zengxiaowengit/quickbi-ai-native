@@ -13,7 +13,7 @@ import type { Repo } from './repo';
 import { every, sleep } from './util';
 import { rangeKey, rightsOf, userStore, type Rights, type ShareContext } from './view';
 
-export interface SessionOptions {
+interface SessionOptions {
   repo: Repo;
   data: DataService;
   widgetTypes?: Record<string, WidgetType>;
@@ -40,7 +40,7 @@ export interface Session extends ShareContext {
   /** 执行一条命令。修改类命令等保存进配置库后才返回 */
   run(name: string, args?: Record<string, unknown>, by?: string): Promise<unknown>;
 }
-export interface OpenOptions {
+interface OpenOptions {
   /** 只读会话：不给修改类命令（服务端问数用） */
   readonly?: boolean;
   /** 页面地址（如 https://bi.example.com/），生成分享链接用 */

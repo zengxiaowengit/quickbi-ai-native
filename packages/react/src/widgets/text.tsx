@@ -9,7 +9,7 @@ import type { RenderProps } from './types';
 export const isBare = (w: WidgetDef) => w.type === 'text' && !!w.style?.look && w.style.look !== 'card';
 
 /** 通栏标题：第一个一级标题是大标题，后面的文字是副标题 */
-export function TextBody({ look, blocks }: { look?: string; blocks: Block[] }) {
+function TextBody({ look, blocks }: { look?: string; blocks: Block[] }) {
   const banner = look === 'banner';
   return (
     <div className={`tx tx-${look ?? 'card'}`}>

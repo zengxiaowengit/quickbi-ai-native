@@ -53,7 +53,7 @@ export function tidy(tree: TreeNode[], sel: string[][]): string[][] {
 /** 顶层全部选上，等于不限 */
 export const isAll = (tree: TreeNode[], sel: string[][]) => tree.length > 0 && tree.every(n => sel.some(p => same(p, n.path)));
 
-export interface TreeRow { node: TreeNode; level: number; open: boolean }
+interface TreeRow { node: TreeNode; level: number; open: boolean }
 /** 现在要显示的行。搜索时只留匹配的节点和它的上级，并自动展开；匹配到上级时下级收着，可以再展开 */
 export function visibleRows(tree: TreeNode[], open: Set<string>, q = ''): TreeRow[] {
   const out: TreeRow[] = [], k = q.trim().toLowerCase(), hit = (n: TreeNode): boolean => n.name.toLowerCase().includes(k), deep = (n: TreeNode): boolean => n.children.some(c => hit(c) || deep(c));

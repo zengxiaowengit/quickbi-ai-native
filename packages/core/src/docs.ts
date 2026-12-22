@@ -15,7 +15,7 @@ export function parseKey(key: DocKey): { kind: DocKind; id: string } {
   return { kind, id };
 }
 
-export const emptyConfig = (): BIConfig => ({ menu: [], dashboards: {}, datasets: {}, published: {} });
+const emptyConfig = (): BIConfig => ({ menu: [], dashboards: {}, datasets: {}, published: {} });
 
 /** 拆成文档：DocKey → 内容 */
 export function docsOf(c: BIConfig): Map<DocKey, unknown> {

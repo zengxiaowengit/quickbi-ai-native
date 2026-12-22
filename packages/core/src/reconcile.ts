@@ -60,7 +60,7 @@ function guess(ds: Dataset, diffs: Diff[], total: number, onlyRef: number, onlyB
   return out;
 }
 
-export interface ReconcileArgs { widget?: string; sql?: string; tolerance?: number }
+interface ReconcileArgs { widget?: string; sql?: string; tolerance?: number }
 export async function reconcile(e: Engine, a: ReconcileArgs) {
   const tol = a.tolerance ?? TOLERANCE;
   if (!a.sql) {

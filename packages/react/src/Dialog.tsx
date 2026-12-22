@@ -7,6 +7,7 @@ import { useEngine, useUI } from './context';
 import { explain, type Fail } from './data';
 import { Icon } from './icons';
 import { Popover } from './Popover';
+import { isNum } from './widgets/rows';
 
 const NAMES: Record<DialogMode, string> = { data: '数据', sql: 'SQL', enlarge: '', rows: '明细' };
 /** 弹窗里最多画多少行：再多就慢了，完整数据用导出 */
@@ -44,7 +45,6 @@ function DialogBody({ w, mode, onClose }: { w: WidgetDef; mode: DialogMode; onCl
 }
 
 type Copy = (t: string, ok: string) => void;
-const isNum = (c: WidgetData['cols'][number]) => !!(c.m || c.diff || c.pct || c.self || c.rank);
 
 function DataView({ w, mode, copy }: { w: WidgetDef; mode: 'data' | 'sql'; copy: Copy }) {
   const e = useEngine(), ui = useUI(), { d, def, loaded, err, retry } = useWidgetData(e, w), ds = e.dsOf(w);

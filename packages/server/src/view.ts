@@ -6,7 +6,7 @@ import {
 import type { IncomingMessage } from 'node:http';
 import type { CommitAccess, Repo } from './repo';
 
-export interface ViewOptions {
+interface ViewOptions {
   /** 能不能编辑 */
   edit: boolean;
   /** 能打开哪些看板；不传表示全部 */
@@ -118,7 +118,7 @@ const shareUrl = (id: string, page?: string) => (page ? new URL(`?s=${encodeURIC
 /** 会话里分享时用的上下文：页面地址（生成链接）、强制的有效期（服务端问数时由调用方指定）、记下生成过的链接 */
 export interface ShareContext { page?: string; shareDays?: number | null; shared?: (ShareLink & { title: string })[] }
 
-export interface UserStoreOptions { repo: Repo; user: User; rights(): Rights; share?(): ShareContext; track?(e: TrackEvent): void }
+interface UserStoreOptions { repo: Repo; user: User; rights(): Rights; share?(): ShareContext; track?(e: TrackEvent): void }
 
 export function userStore(o: UserStoreOptions): Required<ConfigStore> {
   const { repo, user } = o, view = () => o.rights().view();

@@ -12,7 +12,7 @@ import { seedConfig } from './seed';
 import { INSTRUCTIONS } from '../src/instructions';
 
 /** 演示用户：请求头 x-anbi-user 选择身份（页面地址加 ?user=viewer 试只读）。生产环境从登录态获取 */
-export const USERS: Record<string, User & { edit: boolean }> = {
+const USERS: Record<string, User & { edit: boolean }> = {
   demo: { id: 'demo', name: '示例用户', edit: true },
   analyst: { id: 'analyst', name: '分析师小王', edit: true },
   viewer: { id: 'viewer', name: '只读访客', edit: false },

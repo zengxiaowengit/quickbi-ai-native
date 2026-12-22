@@ -7,8 +7,8 @@ import type { SqlDb, SqlValue } from './db';
 import type { AccessNote } from './guard';
 import { callInfo, clip, every, within, type Channel } from './util';
 
-export type AccessKind = 'open' | 'export' | 'query' | 'login' | 'logout';
-export interface AccessEntry {
+type AccessKind = 'open' | 'export' | 'query' | 'login' | 'logout';
+interface AccessEntry {
   id: string; at: string; kind: AccessKind;
   /** 打开的人 */
   user: string; name: string;
@@ -22,7 +22,7 @@ export interface AccessEntry {
   scope: string | null;
   qid: string | null; sql: string | null;
 }
-export interface AuditOptions {
+interface AuditOptions {
   db: SqlDb;
   /** 公共账号的名称，记在“实际执行的账号”里 */
   sharedAccount?: string;
@@ -38,7 +38,7 @@ export interface AuditOptions {
   flushMs?: number;
   onError?(e: unknown): void;
 }
-export interface AccessQuery { user?: string; board?: string; kind?: string; ok?: boolean; from?: string; to?: string; /** 只要比这一条更早的，翻页用 */ before?: string; limit?: number }
+interface AccessQuery { user?: string; board?: string; kind?: string; ok?: boolean; from?: string; to?: string; /** 只要比这一条更早的，翻页用 */ before?: string; limit?: number }
 
 const BATCH = 200, MAX_QUEUE = 10_000, DAY = 86_400_000;
 const COLS = ['id', 'at', 'kind', 'user_id', 'user_name', 'channel', 'board', 'widget', 'dataset', 'purpose', 'account', 'run_as', 'format', 'n_rows', 'ms', 'ok', 'cached', 'error', 'scope', 'qid', 'sql_text'];

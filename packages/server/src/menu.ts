@@ -8,7 +8,7 @@ import type { Repo } from './repo';
 import { appHeaders, clip, every, sha256 } from './util';
 
 /** 登记成菜单的一个看板 */
-export interface MenuBoard { id: string; title: string; folder: { id: string; title: string }; /** 创建人 */ owner: string; published: boolean }
+interface MenuBoard { id: string; title: string; folder: { id: string; title: string }; /** 创建人 */ owner: string; published: boolean }
 export interface MenuSource {
   /** 这个人能看哪些看板；null 表示全部 */
   visible(user: User): Promise<Iterable<string> | null>;
@@ -18,7 +18,7 @@ export interface MenuSource {
   /** 菜单里现在登记了哪些看板，每天对一次账用；不提供就不对 */
   list?(): Promise<string[]>;
 }
-export interface MenuAccessOptions {
+interface MenuAccessOptions {
   /** 不按菜单过滤的人（如平台管理员） */
   all?(user: User): boolean;
   /** 结果留多久，默认 5 分钟；连不上时最多用多久以前的，默认 30 分钟 */
@@ -129,7 +129,6 @@ export function createMenuAccess(repo: Repo, source: MenuSource, o: MenuAccessOp
     async close() { off(); stops.forEach(f => f()); await Promise.allSettled([working, tracking]); }
   };
 }
-export type MenuAccess = ReturnType<typeof createMenuAccess>;
 
 /** 演示和测试用的菜单：放在内存里。grants 是每个人能看的看板，'*' 表示全部；登记后自动授权给创建人 */
 export function memoryMenu(grants: Record<string, string[] | '*'>, fallback: string[] | '*' = '*'): MenuSource & { boards: Map<string, MenuBoard> } {

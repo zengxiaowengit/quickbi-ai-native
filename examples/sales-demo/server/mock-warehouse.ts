@@ -74,7 +74,7 @@ export const TABLES: Record<string, Column[]> = {
   'demo.dim_branch': [C('branch_id', 'VARCHAR(8)', '营业部编码'), C('branch_name', 'VARCHAR(40)', '营业部名称'), C('company_id', 'VARCHAR(8)', '分公司编码'), C('company_name', 'VARCHAR(40)', '分公司名称')]
 };
 
-export interface MockOptions {
+interface MockOptions {
   /** 数据从哪天开始，默认 2023-12-01 */
   start?: Date;
   /** 数据截止日，默认昨天 */

@@ -13,7 +13,7 @@
 import { httpClient, readEvents, type HttpOptions } from './http';
 import type { CommitResult, ConfigEvent, ConfigSnapshot, ConfigStore, DeletedDoc, Prefs, Release, ShareLink, VersionInfo } from './types';
 
-export type HttpStoreOptions = HttpOptions & { /** 订阅服务端推送，默认开启 */ events?: boolean };
+type HttpStoreOptions = HttpOptions & { /** 订阅服务端推送，默认开启 */ events?: boolean };
 
 export function createHttpStore(o: HttpStoreOptions): ConfigStore {
   const h = httpClient(o), q = encodeURIComponent;

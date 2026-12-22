@@ -4,11 +4,11 @@ import { BIError, NOTHING, NULL_LABEL, type Dataset, type Filter, type Row } fro
 import { createKeeper, type LocalCopy } from './keep';
 import { appHeaders } from './util';
 
-export interface DictItem { code: string; name: string; /** 上级编码 */ parent?: string; /** 已停用：下拉里不出现，历史数据仍能显示名称 */ disabled?: boolean }
+interface DictItem { code: string; name: string; /** 上级编码 */ parent?: string; /** 已停用：下拉里不出现，历史数据仍能显示名称 */ disabled?: boolean }
 /** 平台字典：按编码取全部条目，按平台上的顺序 */
 export type DictSource = (dict: string) => Promise<DictItem[]>;
 
-export interface HttpDictOptions {
+interface HttpDictOptions {
   /** 平台地址，如 https://dict.example.com */
   url: string;
   /** ANBI 在平台上登记的应用编码和密钥 */
@@ -38,7 +38,7 @@ export function createHttpDict(o: HttpDictOptions): DictSource {
   return async dict => (await keep.get(dict, () => load(dict))).v;
 }
 
-export interface Codec {
+interface Codec {
   /** 结果里的编码换成名称 */
   rows(rows: Row[], dims: string[]): Row[];
   /** 条件里的名称换成编码 */

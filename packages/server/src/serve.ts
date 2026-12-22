@@ -8,7 +8,7 @@ import { gzip } from 'node:zlib';
 import type { Api } from './api';
 import { sleep } from './util';
 
-export interface ServeOptions {
+interface ServeOptions {
   api: Api;
   /** 页面文件所在的目录（打包结果，运行期间不变） */
   root: string;

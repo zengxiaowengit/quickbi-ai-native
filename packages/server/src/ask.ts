@@ -47,7 +47,7 @@ export const ASK_TOOL: Tool & { outputSchema: object } = {
 };
 
 /** 回答用到的一次查询 */
-export interface AskBasis { dataset: string; title: string; board?: string; from: string; to: string; filters: string[]; dims: string[]; measures: string[]; rows: number; notes: string[] }
+interface AskBasis { dataset: string; title: string; board?: string; from: string; to: string; filters: string[]; dims: string[]; measures: string[]; rows: number; notes: string[] }
 export interface AskResult {
   text: string;
   /** 追问时传回来 */
@@ -114,4 +114,3 @@ export function createAsk(o: { llm: LlmProxy; sessions: Sessions; timeout?: numb
 
   return { ask };
 }
-export type Asker = ReturnType<typeof createAsk>;

@@ -15,7 +15,7 @@
 import { httpClient, type HttpOptions } from './http';
 import type { AccessResult, DataSource, DateInfo, DetailResult, Preview, QueryResult, ScopeInfo, TableInfo, TableMeta } from './types';
 
-export type HttpSourceOptions = HttpOptions;
+type HttpSourceOptions = HttpOptions;
 
 export function createHttpSource(o: HttpSourceOptions): DataSource {
   const h = httpClient(o), post = <T>(path: string, body: unknown, signal?: AbortSignal) => h.call<T>('POST', path, body, undefined, signal);

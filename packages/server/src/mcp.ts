@@ -46,7 +46,7 @@ function page<T>(items: T[], key: string, cursor: unknown) {
   return { [key]: items.slice(at, at + PAGE), ...(at + PAGE < items.length && { nextCursor: String(at + PAGE) }) };
 }
 
-export interface McpContext {
+interface McpContext {
   user: User; session: string; sessions: Sessions; titles: Record<string, { kind: string; title: string }>; version: string; page?: string;
   /** 请求断开时中止 */
   signal?: AbortSignal;

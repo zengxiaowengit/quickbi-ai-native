@@ -3,7 +3,7 @@ import { createContext, Fragment, useContext, useMemo, type ReactNode } from 're
 import { hostAllowed } from '@anbi/core';
 import { parse, toText, type Block, type Inline } from './parse';
 
-export interface MarkdownProps {
+interface MarkdownProps {
   text: string;
   /** 图片除了同源的，还允许哪些网站，写法同 settings.embedHosts */
   hosts?: string[];

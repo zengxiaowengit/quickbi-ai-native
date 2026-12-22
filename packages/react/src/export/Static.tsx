@@ -9,9 +9,9 @@ import { LEGEND_GAP, legendHeight, widest } from '../widgets/base';
 import { cellText, Diff, exactText, Glyph, toneOf } from '../widgets/bits';
 import { measureVar } from '../widgets/palette';
 import { chartOption, renderers } from '../widgets/registry';
-import { barMeasure, barsOf, dimText } from '../widgets/rows';
+import { barMeasure, barsOf, dimText, isNum } from '../widgets/rows';
 import type { Got } from './content';
-import { colLabel, dimCells, isNum, type Table } from './table';
+import { colLabel, dimCells, type Table } from './table';
 
 // 用 SVG 画：放大、打印都清晰，也能直接放进图片里
 echarts.use([SVGRenderer]);

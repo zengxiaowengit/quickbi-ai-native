@@ -20,7 +20,7 @@ import { Sidebar } from './Sidebar';
 import { Chips, Empty, Missing, Notice, TopBar } from './parts';
 import { useColors } from './theme';
 
-export interface AnbiProps {
+interface AnbiProps {
   engine: Engine;
   /** 顶栏产品名 */
   brand?: ReactNode;

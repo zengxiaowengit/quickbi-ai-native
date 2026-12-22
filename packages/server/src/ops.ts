@@ -60,9 +60,9 @@ export interface Check {
   effect?: string;
   run(): Promise<unknown>;
 }
-export interface CheckResult { id: string; title: string; ok: boolean; ms: number; status: 'ok' | 'degraded' | 'down'; message?: string; effect?: string }
-export interface ReadyReport { status: 'ok' | 'degraded' | 'down' | 'stopping'; checks: CheckResult[] }
-export interface HealthOptions {
+interface CheckResult { id: string; title: string; ok: boolean; ms: number; status: 'ok' | 'degraded' | 'down'; message?: string; effect?: string }
+interface ReadyReport { status: 'ok' | 'degraded' | 'down' | 'stopping'; checks: CheckResult[] }
+interface HealthOptions {
   checks: Check[];
   /** 一项最多等多久，默认 3 秒 */
   timeout?: number;

@@ -56,9 +56,9 @@ export interface EngineOptions {
   draft?: boolean;
 }
 /** 看板的发布状态：new 从没发布过；changed 有没发布的修改；published 和线上一致 */
-export type PublishState = 'new' | 'changed' | 'published';
+type PublishState = 'new' | 'changed' | 'published';
 /** 组件实际生效的条件 */
-export interface Conditions { range: Range; /** 只选了一天，走势图改看最近 30 天 */ recent?: true; filters: Filter[]; having: QueryRequest['having'] | null; /** 对这个组件不起作用的条件名称 */ skipped: string[] }
+interface Conditions { range: Range; /** 只选了一天，走势图改看最近 30 天 */ recent?: true; filters: Filter[]; having: QueryRequest['having'] | null; /** 对这个组件不起作用的条件名称 */ skipped: string[] }
 
 export interface Tool {
   name: string;

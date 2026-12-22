@@ -76,7 +76,7 @@ export const clients: Dataset = {
   }
 };
 /** 客户月汇总：一月一行。活跃客户数、活跃率是表里算好的，只在营业部 × 客户类型上原样显示；要合并时用去重列重新算 */
-export const clientMonth: Dataset = {
+const clientMonth: Dataset = {
   id: 'client_month', title: '客户月汇总', desc: '每月的客户总数、活跃客户数和活跃率', owner: '零售业务数据组', table: 'demo.ads_client_month_m', dateField: 'stat_month', timeGrain: 'month', grain: ['branch', 'client_type'],
   dims: { company: { label: '分公司', column: 'company_id', dict: 'company' }, branch: { label: '营业部', column: 'branch_id', dict: 'branch', parent: 'company' }, client_type: { label: '客户类型', codes: { P: '自然人', G: '法人', S: '特殊法人' }, values: ['自然人', '法人', '特殊法人'] } },
   measures: {

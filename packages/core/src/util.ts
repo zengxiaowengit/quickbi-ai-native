@@ -17,6 +17,8 @@ export function fail(message: string): never {
   throw new BIError(message);
 }
 
+export type Obj = Record<string, unknown>;
+export const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
 export const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
 export const list = (xs: Iterable<string>, max = 60) => {
   const a = [...xs];

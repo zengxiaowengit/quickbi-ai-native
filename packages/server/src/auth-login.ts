@@ -10,7 +10,7 @@ import { AuthError, displayNameOf, jwksKeys, tokenOf, usernameOf, verifyJwt, wit
 import { isDown, type SqlDb } from './db';
 import { every, sha256 } from './util';
 
-export interface CookieOptions { /** 只在 https 下发送 */ secure: boolean; /** 页面所在的路径 */ path: string }
+interface CookieOptions { /** 只在 https 下发送 */ secure: boolean; /** 页面所在的路径 */ path: string }
 const cookieOf = (req: IncomingMessage, name: string): string | undefined => {
   for (const x of (req.headers.cookie ?? '').split(';')) { const i = x.indexOf('='); if (i > 0 && x.slice(0, i).trim() === name) return x.slice(i + 1).trim(); }
   return undefined;
@@ -18,7 +18,7 @@ const cookieOf = (req: IncomingMessage, name: string): string | undefined => {
 /** maxAge 为 0 时让浏览器删掉 */
 const setCookie = (name: string, value: string, maxAge: number, c: CookieOptions) => `${name}=${value}; Path=${c.path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${c.secure ? '; Secure' : ''}`;
 
-export interface LoginSessionOptions {
+interface LoginSessionOptions {
   db: SqlDb;
   cookie: CookieOptions;
   /** 登录后多久要重新登录，默认 12 小时 */
@@ -78,11 +78,11 @@ export function createLoginSessions(o: LoginSessionOptions) {
     close: stop
   };
 }
-export type LoginSessions = ReturnType<typeof createLoginSessions>;
+type LoginSessions = ReturnType<typeof createLoginSessions>;
 
 // ———————————————— OIDC ————————————————
 
-export interface OidcOptions {
+interface OidcOptions {
   db: SqlDb;
   sessions: LoginSessions;
   cookie: CookieOptions;

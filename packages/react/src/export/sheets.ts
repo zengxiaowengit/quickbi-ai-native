@@ -3,14 +3,15 @@ import type { Col, Dataset, Engine, Row, WidgetDef } from '@anbi/core';
 import { asOf, boardConditions, count, joinNotes, scopeText, stamp, titleOf, widgetConditions, type Got } from './content';
 import { setsOf } from '../data';
 import type { Job } from './job';
-import { colLabel, dimCells, isNum, tableOf, timeKind, type Table } from './table';
+import { colLabel, dimCells, tableOf, timeKind, type Table } from './table';
+import { isPct } from '../widgets/base';
+import { isNum } from '../widgets/rows';
 import { cellRef, colName, dateSerial, looksFormula, sheetNames, Styles, type XBook, type XCell, type XRow, type XSheet, type XStyle } from './xlsx';
 
 const HEAD: XStyle = { bold: true, fill: 'E9EFFE', line: '9DB8F5', wrap: true }, SUB = 'F3F6FB', TOTAL = 'E8ECF3';
 const DATE_FMT: Record<string, string> = { minute: 'yyyy-mm-dd hh:mm', hour: 'yyyy-mm-dd hh:mm', day: 'yyyy-mm-dd', week: 'yyyy-mm-dd', month: 'yyyy-mm' };
 const TONES = { good: ['08703A', 'E3F4EA'], warn: ['8F5200', 'FDF1DC'], bad: ['C0282A', 'FCE8E8'] } as const;
 
-const isPct = (ds: Dataset, m?: string) => !!m && ds.measures[m]?.format === 'percent';
 /** 百分比指标的同比、环比是相差几个百分点，换成 1.2 这样的数，不然会被看成涨了 1.2% */
 const isPp = (ds: Dataset, c: Col, r?: Row) => !!c.diff && isPct(ds, c.self ? r?.m : c.m);
 

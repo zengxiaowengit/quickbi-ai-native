@@ -33,7 +33,7 @@ const BANNED = new Set(['insert', 'update', 'delete', 'drop', 'alter', 'create',
 const JOINING = new Set(['join', 'left', 'right', 'inner', 'cross', 'full', 'semi', 'anti', 'lateral', 'on', 'using']);
 const CLAUSE = new Set(['where', 'group', 'having', 'order', 'limit', 'union', 'intersect', 'except', 'minus', 'qualify', 'window', 'on', 'using']);
 
-export interface SqlInfo {
+interface SqlInfo {
   /** 引用的物理表，库名.表名 */
   tables: string[];
   /** 最外层 SELECT 输出的列名；有 * 或没有别名的表达式时不全，star 为 true */

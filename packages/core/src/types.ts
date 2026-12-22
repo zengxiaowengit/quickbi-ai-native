@@ -122,7 +122,7 @@ export interface SortSpec { key: string; desc: boolean }
 export type Row = Record<string, any>;
 
 /** 组件页签：切换后覆盖组件的 dims / measures */
-export interface Variant { name: string; dims?: string[]; measures?: string[] }
+interface Variant { name: string; dims?: string[]; measures?: string[] }
 
 /** 快速计算：share 占比（占合计）、cum 累计、rank 排名、yoy 同比、pop 环比、ytd 年累计、mtd 月累计、roll 近 N 期 */
 export type CalcFn = 'share' | 'cum' | 'rank' | 'yoy' | 'pop' | 'ytd' | 'mtd' | 'roll';
@@ -592,7 +592,7 @@ export interface ViewState {
   open?: Record<string, boolean>;
 }
 /** range：点的是时间（如 6 月的柱子）时，其他组件只看这段时间 */
-export interface LinkState { widget: string; field: string; value: string; filters: Filter[]; range?: Range }
+interface LinkState { widget: string; field: string; value: string; filters: Filter[]; range?: Range }
 /** rows：点数字看明细 */
 export type DialogMode = 'data' | 'sql' | 'enlarge' | 'rows';
 /**

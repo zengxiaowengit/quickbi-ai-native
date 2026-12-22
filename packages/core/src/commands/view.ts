@@ -8,7 +8,7 @@ import { isTime } from '../validate';
 import { DID, FILTERS_REF, ftxt, GRAIN_ENUM, RANGE_REF, rtxt, THEME_NAMES, title, WID, WIDS, type CommandDef } from './shared';
 
 /** 外部链接的地址：{字段} 换成点中的取值，没点中的从当前条件里取（只选了一个值时）。只允许 settings.embedHosts 里的 http、https 网站 */
-export function linkUrl(e: Engine, w: WidgetDef, values: Record<string, string>): string {
+function linkUrl(e: Engine, w: WidgetDef, values: Record<string, string>): string {
   if (!w.href) fail(`组件 ${w.id} 没有设置外部链接（href）`);
   const one = new Map(e.conditions(w).filters.filter(f => (f.op ?? 'in') === 'in' && f.values.length === 1).map(f => [f.field, f.values[0]])), lost: string[] = [];
   const url = w.href.replace(/\{([^}]*)\}/g, (_, k: string) => { const v = values[k] ?? one.get(k); if (v == null) lost.push(e.label(k, e.dsOf(w))); return encodeURIComponent(v ?? ''); });

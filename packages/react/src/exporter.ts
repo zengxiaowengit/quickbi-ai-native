@@ -5,7 +5,7 @@ import { startJob, type Job } from './export/job';
 
 export type Download = (filename: string, blob: Blob) => Promise<void>;
 
-export const browserDownload: Download = async (filename, blob) => {
+const browserDownload: Download = async (filename, blob) => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;
@@ -16,7 +16,7 @@ export const browserDownload: Download = async (filename, blob) => {
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 };
 
-export interface HostOptions { toast(m: string): void; download?: Download; root?: Element | null }
+interface HostOptions { toast(m: string): void; download?: Download; root?: Element | null }
 export function createHost(e: Engine, o: HostOptions): Host {
   const dl = o.download ?? browserDownload;
   let busy = false;

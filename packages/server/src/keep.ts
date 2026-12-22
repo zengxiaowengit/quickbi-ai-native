@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export interface Kept<T> { v: T; /** 什么时候从上游读到的 */ at: number }
+interface Kept<T> { v: T; /** 什么时候从上游读到的 */ at: number }
 /** 副本存在哪：重启后上游正好断着，也有得用 */
 export interface LocalCopy { load(key: string): Promise<Kept<unknown> | null>; save(key: string, x: Kept<unknown>): Promise<void> }
 
@@ -16,7 +16,7 @@ export function fileCopy(dir: string): LocalCopy {
   };
 }
 
-export interface KeepOptions {
+interface KeepOptions {
   /** 多久算过期（毫秒） */
   ttl: number;
   copy?: LocalCopy;

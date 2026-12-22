@@ -114,7 +114,7 @@ export function deepMerge(a: any, b: any): any {
 
 // ———————————————————— 名称、数值 ————————————————————
 
-export const isPct = (ds: Dataset, m: string) => ds.measures[m]?.format === 'percent';
+export const isPct = (ds: Dataset, m?: string) => !!m && ds.measures[m]?.format === 'percent';
 /** 指标在这个组件里的名称：改过显示名（style.names）的用改过的 */
 export const nameOf = (d: WidgetData, k: string, ds: Dataset) => d.cols.find(c => c.key === k)?.label ?? ds.measures[k]?.label ?? k;
 /** 指标为什么没有出数（WidgetData.notes 里以指标名开头的那一条） */

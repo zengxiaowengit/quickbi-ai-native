@@ -5,7 +5,7 @@
 import { LEVEL_NAME } from './commands';
 import type { Engine, Tool } from './engine';
 import type { Schema } from './schema';
-import { fail } from './util';
+import { fail, isObj, type Obj } from './util';
 
 /** 一个工具结果最多这么多字符，约 8 千 token */
 const MAX_RESULT = 24_000;
@@ -24,9 +24,7 @@ const MORE: Record<string, string> = {
   check_dashboard: '先用 fix_dashboard 改掉能自动改的再查'
 };
 
-type Obj = Record<string, unknown>;
 const flat = (v: unknown) => v == null || typeof v !== 'object';
-const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** 几行以上、每个值都是数字或文字的数组写成表格 */
 function table(v: unknown): unknown {

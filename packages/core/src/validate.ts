@@ -33,7 +33,7 @@ const COLUMN_RE = /^[A-Za-z_]\w{0,63}$/;
 export const TABLE_RE = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*){0,2}$/;
 
 /** 校验时需要的上下文：组件类型和整份配置（数据集、跳转目标都从这里找） */
-export interface Catalog { types: Record<string, WidgetType>; conf: BIConfig; /** 存在、但 conf 里没有的看板（当前用户看不到）：组件可以保留到它们的跳转 */ hidden?: ReadonlySet<string> }
+interface Catalog { types: Record<string, WidgetType>; conf: BIConfig; /** 存在、但 conf 里没有的看板（当前用户看不到）：组件可以保留到它们的跳转 */ hidden?: ReadonlySet<string> }
 
 export const datasetOf = (conf: BIConfig, id: string): Dataset =>
   Object.hasOwn(conf.datasets, id) ? conf.datasets[id] : fail(`没有数据集 ${id}。可用：${list(Object.keys(conf.datasets))}`);
@@ -325,7 +325,7 @@ function checkExtras(w: WidgetDef, t: WidgetType, cat: Catalog, ds: Dataset, at:
 // ———————————————————— 看板、目录、整份配置 ————————————————————
 
 /** 校验查询控件（已展开简写） */
-export function checkControl(c: PlacedControl, d: Dashboard, conf: BIConfig, all: PlacedControl[]) {
+function checkControl(c: PlacedControl, d: Dashboard, conf: BIConfig, all: PlacedControl[]) {
   const ds = datasetOf(conf, d.dataset), at = `看板「${d.title}」的查询控件 ${c.label ?? c.id}`;
   if (!/^[\w.-]{1,64}$/.test(c.id ?? '')) fail(`${at}的 id 只能用字母、数字、下划线、点和短横线`);
   if (!['date', 'select', 'tree', 'number', 'text'].includes(c.kind)) fail(`${at}的 kind 只能是 date、select、tree、number、text`);
@@ -348,7 +348,7 @@ export function checkControl(c: PlacedControl, d: Dashboard, conf: BIConfig, all
   if (c.parent != null && (c.parent === c.id || !all.some(x => x.id === c.parent && (x.kind === 'select' || x.kind === 'tree') && (x.tab == null || x.tab === c.tab)))) fail(`${at}的 parent 应为同一范围里的另一个下拉或树形控件`);
 }
 
-export function checkDashboard(id: string, d: Dashboard, cat: Catalog) {
+function checkDashboard(id: string, d: Dashboard, cat: Catalog) {
   if (!ID_RE.test(id)) fail(`看板 id ${id} 只能用字母开头的英文、数字、下划线、短横线，最长 32 位`);
   if (!d || typeof d !== 'object') fail(`看板 ${id} 应为对象`);
   if (!text(d.title, 30)) fail(`看板 ${id} 需要 1–30 字的 title`);
@@ -389,7 +389,7 @@ export function checkDashboard(id: string, d: Dashboard, cat: Catalog) {
   if (m != null && (typeof m !== 'object' || [m.order, m.hidden].some(x => x != null && (!Array.isArray(x) || x.some(id => typeof id !== 'string'))))) fail(`${at}的 mobile 应为 { order?: 组件 id 数组, hidden?: 组件 id 数组 }`);
 }
 
-export function checkMenu(menu: MenuGroup[], conf: BIConfig) {
+function checkMenu(menu: MenuGroup[], conf: BIConfig) {
   if (!Array.isArray(menu) || menu.length > 100) fail('目录应为不超过 100 个文件夹的数组');
   const ids = new Set<string>(), seen = new Map<string, string>();
   for (const g of menu) {

@@ -6,6 +6,9 @@ const SEP = '\u0001';
 /** 维度取值的文字：时间写成中文 */
 export const dimText = (k: string, v: unknown) => (v == null || v === '' ? '—' : isTime(k) ? periodText(v, k as Grain) : String(v));
 
+/** 数值列，靠右对齐 */
+export const isNum = (c: Col) => !!(c.m || c.diff || c.pct || c.self || c.rank);
+
 /** 现在显示哪些列。隐藏某个指标时，它的快速计算列一起隐藏 */
 export const shownCols = (d: WidgetData, hidden: string[] = []): Col[] => d.cols.filter(c => !(c.m || c.ref) || !hidden.includes(c.ref?.split(':')[0] ?? c.m!));
 

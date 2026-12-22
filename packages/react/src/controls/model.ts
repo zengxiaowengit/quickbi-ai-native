@@ -55,7 +55,7 @@ export function childrenOf(id: string, all: PlacedControl[]): PlacedControl[] {
   return out;
 }
 
-export interface Reach { hit: WidgetDef[]; miss: { w: WidgetDef; why: string }[] }
+interface Reach { hit: WidgetDef[]; miss: { w: WidgetDef; why: string }[] }
 const needsData = (e: Engine, w: WidgetDef) => (e.types[w.type]?.still ? w.type === 'text' && /\{\{/.test(w.text ?? '') : true);
 /** 一个条件管到哪些图、哪些图不受影响和原因。只看条件所在的范围：看板的条件看现在页面上的图，页签的条件看这个页签里的图 */
 export function reach(e: Engine, c: PlacedControl): Reach {

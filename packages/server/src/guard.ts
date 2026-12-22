@@ -13,7 +13,7 @@ const EXPORT_LIMIT = 50_000;
 
 /** 没有真的查库的取数：用了缓存，或者被拦下来了 */
 export interface AccessNote { user: User; purpose: 'query' | 'detail'; board?: string; widget?: string; dataset?: string; account: 'self' | 'platform'; rows: number; ms: number; error?: string }
-export interface GuardOptions {
+interface GuardOptions {
   repo: Repo;
   data: DataService;
   /** 明细最多看、最多导出多少行，默认 5 万 */

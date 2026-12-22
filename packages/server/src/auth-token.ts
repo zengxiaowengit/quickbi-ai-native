@@ -5,13 +5,13 @@ import type { IncomingMessage } from 'node:http';
 import { BIError, type User } from '@anbi/core';
 import { within } from './util';
 
-export type Claims = Record<string, unknown>;
+type Claims = Record<string, unknown>;
 /** 登录或令牌没通过。message 给用户看，不带令牌内容；reason 只写日志 */
 export class AuthError extends Error {
   readonly reason: string;
   constructor(message: string, reason = message) { super(message); this.reason = reason; }
 }
-export interface JwtRules {
+interface JwtRules {
   issuer: string;
   /** 令牌是发给谁的，满足其中一个就行 */
   audience: string | string[];
@@ -22,7 +22,7 @@ export interface JwtRules {
   now?(): number;
 }
 /** 按 kid 给出可以用来验签的公钥 */
-export type KeySource = (kid: string | undefined) => Promise<KeyObject[]>;
+type KeySource = (kid: string | undefined) => Promise<KeyObject[]>;
 const BAD = '登录信息无效或已过期，请重新登录', MAX_TOKEN = 16_384;
 const bad = (reason: string): never => { throw new AuthError(BAD, reason); };
 const json = (part: string): Claims => { try { const v = JSON.parse(Buffer.from(part, 'base64url').toString('utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : bad('令牌内容不是对象'); } catch (e) { return e instanceof AuthError ? bad(e.reason) : bad('令牌内容不是合法的 JSON'); } };
@@ -58,7 +58,7 @@ export function pemKey(text: string): KeySource {
   return async () => [key];
 }
 
-export interface JwksOptions {
+interface JwksOptions {
   /** JWKS 地址，可以是函数（地址要先从 IAM 的登记信息里读） */
   url: string | (() => Promise<string>);
   fetch?: typeof fetch;
@@ -123,7 +123,7 @@ export const carryToken = (from: User, to: User) => { const t = tokens.get(from)
 
 // ———————————————— Authorization: Bearer ————————————————
 
-export interface BearerOptions {
+interface BearerOptions {
   issuer: string;
   audience: string | string[];
   keys: KeySource;

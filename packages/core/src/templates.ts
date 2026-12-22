@@ -42,7 +42,7 @@ function fieldsOf(ds: Dataset) {
 }
 type Def = Omit<WidgetDef, 'id'>;
 /** 能直接保存的组件定义；这个数据集做不出这种图时说明原因 */
-export type Starter = { def: Def } | { why: string };
+type Starter = { def: Def } | { why: string };
 
 /** 某种组件放在这个数据集上的默认写法：组件库拖出来的、模板用的、给 AI 看的例子都是这一份 */
 export function starter(type: string, ds: Dataset, types: Record<string, WidgetType> = builtinWidgets): Starter {

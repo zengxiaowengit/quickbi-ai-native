@@ -37,7 +37,7 @@ export interface CommitAccess {
   shared?: boolean;
 }
 type Visible = ReadonlySet<string> | null | undefined;
-export interface AuditEntry { revision: number; at: string; user: string; actor: Actor; command: string; text: string; docs: DocKey[] }
+interface AuditEntry { revision: number; at: string; user: string; actor: Actor; command: string; text: string; docs: DocKey[] }
 
 /** 改名前的库表叫 lb_*、dcbi_*：启动时如果只有旧表，原样改名过来，数据不丢 */
 async function renameOldTables(db: SqlDb) {

@@ -86,8 +86,6 @@ export function moveRects(rs: Rects, to: ReadonlyMap<string, Partial<Rect>>, can
   const key = ([k, r]: [string, Rect]) => (!to.has(k) ? r.y + r.h / 2 : block ? top + (r.y - top) / 1e5 : r.y);
   return compact([...out].sort((a, b) => key(a) - key(b) || a[1].x - b[1].x));
 }
-/** 移动或缩放一个组件之后的整体位置 */
-export const moveRect = (rs: Rects, id: string, to: Partial<Rect>, canvas: Dashboard['canvas'] = 'grid'): Rects => (rs.has(id) ? moveRects(rs, new Map([[id, to]]), canvas) : rs);
 
 /**
  * 新组件放进 at 那一行的空位：空位和它本来的宽度差得不多就正好补满，高度和旁边的对齐。at 上已经有组件、空位太窄时返回 null

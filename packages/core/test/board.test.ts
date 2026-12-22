@@ -1,7 +1,7 @@
 // 看板结构：画布排版、查询控件的作用范围和字段对应、模板、换数据集、草稿与发布、页签。
 import { describe, expect, test } from 'vitest';
 import {
-  autoLayout, boardControls, builtinWidgets, checkConfig, createEngine, createMemoryStore, expandControl, fromTemplate, inScope, layoutRects, mapField, moveRect, overlaps, swapDataset, TEMPLATES,
+  autoLayout, boardControls, builtinWidgets, checkConfig, createEngine, createMemoryStore, expandControl, fromTemplate, inScope, layoutRects, mapField, moveRects, overlaps, swapDataset, TEMPLATES,
   type BIConfig, type Dashboard, type Dataset, type DataSource, type TemplateId, type WidgetDef
 } from '../src';
 
@@ -29,10 +29,10 @@ describe('画布', () => {
   });
   test('拖动时其他组件让开，不重叠；自由画布可以叠放', () => {
     const ws = [W('a', { x: 0, y: 0, h: 200 }), W('b', { x: 6, y: 0, h: 200 }), W('c', { x: 0, y: 200, w: 12, h: 200 })];
-    const rs = moveRect(layoutRects(ws, builtinWidgets), 'c', { y: 0 }), all = [...rs.values()];
+    const rs = moveRects(layoutRects(ws, builtinWidgets), new Map([['c', { y: 0 }]])), all = [...rs.values()];
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(overlaps(all[i], all[j])).toBe(false);
     expect(rs.get('c')!.y).toBe(0);
-    const free = moveRect(layoutRects(ws, builtinWidgets, 'free'), 'b', { x: 1, y: 40 }, 'free');
+    const free = moveRects(layoutRects(ws, builtinWidgets, 'free'), new Map([['b', { x: 1, y: 40 }]]), 'free');
     expect(free.get('b')).toMatchObject({ x: 1, y: 40 });
     expect(free.get('a')).toMatchObject({ x: 0, y: 0 });
   });
