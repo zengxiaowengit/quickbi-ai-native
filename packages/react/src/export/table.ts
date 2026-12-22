@@ -1,6 +1,6 @@
 // 表格的样子：哪几列、表头分几层、哪些单元格合并、哪些是小计。Excel、打印、图片用同一份，不会各画各的。
-import { isTime, type Col, type Engine, type Row, type WidgetData, type WidgetDef } from '@anbi/core';
-import { stateOf } from './content';
+import { isTime, type Col, type Engine, type Row, type WidgetDef } from '@anbi/core';
+import { stateOf, type Got } from './content';
 
 export interface Table {
   /** 前面几列是行头（维度），相同的相邻行合并 */
@@ -30,8 +30,8 @@ export function openRows(w: WidgetDef, rows: Row[], open?: Record<string, boolea
 }
 
 /** all：要全部行，不管折叠（Excel 里可以自己收起）；默认只要现在看得到的 */
-export function tableOf(e: Engine, w: WidgetDef, d: WidgetData, o: { all?: boolean } = {}): Table {
-  const st = stateOf(e, w), hidden = new Set(st.hidden), cross = w.type === 'cross', dims = cross ? w.dims ?? [] : [];
+export function tableOf(e: Engine, g: Got, o: { all?: boolean } = {}): Table {
+  const { x: w, d } = g, st = stateOf(e, g), hidden = new Set(st.hidden), cross = w.type === 'cross', dims = cross ? w.dims ?? [] : [];
   const cols = d.cols.filter(c => dims.includes(c.key) || !(c.m || c.ref) || !hidden.has(c.ref?.split(':')[0] ?? c.m!));
   let groups: Table['groups'] = null;
   if (cross && d.heads?.length) {

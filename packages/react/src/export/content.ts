@@ -1,5 +1,5 @@
 // 导出和打印共用的内容：看板分成几段（公共区、各页签）、每个组件的数据、查询条件和数据范围的说法。
-import { areaWidgets, BIError, isActive, layoutRects, PRESETS, type Col, type Engine, type Filter, type PlacedControl, type Range, type Rect, type ViewState, type WidgetData, type WidgetDef } from '@anbi/core';
+import { areaWidgets, BIError, isActive, layoutRects, PRESETS, type Engine, type Filter, type PlacedControl, type Range, type Rect, type RowsQuery, type ViewState, type WidgetData, type WidgetDef } from '@anbi/core';
 import { orCancel, pool, type Job } from './job';
 
 export interface Section { tab: string | null; title: string; /** 从上到下、从左到右 */ widgets: { w: WidgetDef; r: Rect }[] }
@@ -73,27 +73,38 @@ export async function scopeText(e: Engine, ids: string[], j?: Job): Promise<stri
 
 // ———————————————————— 数据 ————————————————————
 
-export interface Got { w: WidgetDef; /** 套用切换项后的定义 */ x: WidgetDef; d: WidgetData; /** 明细没导全：共多少条 */ total?: number; error?: string }
+export interface Got {
+  w: WidgetDef; /** 套用切换项后的定义 */ x: WidgetDef; d: WidgetData;
+  /** 没导全：共多少行 */
+  total?: number; error?: string;
+  /** 取的是组件背后的明细行：原组件的排序、隐藏列、折叠和它没关系 */
+  behind?: boolean;
+}
 /** 一次请求最多要多少行，和查询服务的上限一致 */
 const BATCH = 50_000;
-/** 组件的查看状态。临时定义（点数字看明细）借用了原组件的 id，但原组件的排序、隐藏列和它没关系 */
-export const stateOf = (e: Engine, w: WidgetDef) => (e.board().widgets.some(x => x.id === w.id && x.type === w.type) ? e.vs(w.id) : { drill: [] } as ViewState);
+export const stateOf = (e: Engine, g: Got): ViewState => (g.behind ? { drill: [] } : e.vs(g.w.id));
 /**
- * 取一个组件的数据。明细表要全部行（最多 limit 行），不是当前页。
+ * 取一个组件的数据。明细表要全部行（最多 limit 行），不是当前页；q 有值时取的是它背后的明细行。
  * 5 万行以内一次拿全：排序里有并列时，分几次查会漏行或重复。上限调得更大时才分批。
  */
-export async function load(e: Engine, w: WidgetDef, limit: number, j?: Job): Promise<Got> {
-  const x = e.eff(w);
-  if (x.type !== 'detail') return { w, x, d: await orCancel(e.widgetData(w), j) };
-  const st = stateOf(e, w), ds = e.dsOf(x), c = e.conditions(x), hidden = new Set(st.hidden), dims = x.dims ?? [], measures = (x.measures ?? []).filter(k => !hidden.has(k)), sort = st.sort ?? x.sort;
-  const more = (offset: number) => orCancel(e.source.detail({
-    dataset: ds.id, dims, measures, range: c.range, filters: c.filters, ...(c.having && { having: c.having }), sort: sort && [...dims, ...measures].includes(sort.key) ? sort : undefined, offset, limit: Math.min(BATCH, limit - offset), board: e.state.dash, widget: w.id
-  }), j);
-  const r = await more(0), want = Math.min(limit, r.total), name = (k: string) => x.style?.names?.[k] ?? e.label(k, ds);
-  let rows = r.rows;
-  while (rows.length < want) { const y = await more(rows.length); if (!y.rows.length) break; rows = rows.concat(y.rows); }
-  const cols: Col[] = [...(ds.rowKey && !dims.includes(ds.rowKey.field) ? [{ key: ds.rowKey.field, label: ds.rowKey.label }] : []), ...dims.map(k => ({ key: k, label: name(k) })), ...measures.map(k => ({ key: k, label: name(k), m: k, ref: k }))];
-  return { w, x, d: { cols, rows, sql: r.sql ?? '', total: r.total }, ...(r.total > rows.length && { total: r.total }) };
+export async function load(e: Engine, w: WidgetDef, limit: number, j?: Job, q?: RowsQuery): Promise<Got> {
+  const x = e.eff(w), st = e.vs(w.id);
+  if (!q && x.type !== 'detail') {
+    const d = await orCancel(e.widgetData(w), j), n = d.rows.length;
+    if (d.error) throw new BIError(d.error);
+    return n > limit ? { w, x, d: { ...d, rows: d.rows.slice(0, limit) }, total: n } : { w, x, d };
+  }
+  const hidden = new Set(st.hidden), sort = q ? q.sort : st.sort ?? x.sort, fields = q ? q.fields : [...(x.dims ?? []), ...(x.measures ?? []).filter(k => !hidden.has(k))];
+  const more = (offset: number) => orCancel(e.detailRows({ widget: w.id, filters: q?.filters, range: q?.range, fields, sort: sort && (!fields || fields.includes(sort.key)) ? sort : undefined, offset, limit: Math.min(BATCH, limit - offset) }), j);
+  const d = await more(0), all = d.total ?? d.rows.length, names = q ? {} : x.style?.names ?? {};
+  while (d.rows.length < Math.min(limit, all)) { const r = await more(d.rows.length); if (!r.rows.length) break; d.rows = d.rows.concat(r.rows); }
+  d.cols = d.cols.map(c => (names[c.key] ? { ...c, label: names[c.key] } : c));
+  const cut = all > d.rows.length && { total: all };
+  if (!q) return { w, x, d, ...cut };
+  // 当成一个临时的明细表：标题写明是谁的明细，条件在原组件的条件上再加点中的那一格
+  const base = e.conditions(x).range, r = q.range, range = r ? { from: r.from > base.from ? r.from : base.from, to: r.to < base.to ? r.to : base.to } : undefined, pick = (m: boolean) => d.cols.filter(c => !!c.m === m).map(c => c.key);
+  const def: WidgetDef = { id: w.id, type: 'detail', title: `${titleOf(e, w)} 明细`, w: 12, ...(w.dataset && { dataset: w.dataset }), ...(w.tab && { tab: w.tab }), dims: pick(false), measures: pick(true), ...((range ?? x.range) && { range: range ?? x.range }), filters: [...(x.filters ?? []), ...(q.filters ?? [])] };
+  return { w: def, x: def, d, behind: true, ...cut };
 }
 /** 取多个组件的数据，出错的单独记下原因，不影响别的 */
 export const loadAll = (e: Engine, ws: WidgetDef[], limit: (w: WidgetDef) => number, j: Job): Promise<Got[]> => {

@@ -180,8 +180,8 @@ export async function writeXlsx(b: XBook, o: { job?: Job; store?: boolean } = {}
       before += s.count;
       return { name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(s, i === active, text, n => o.job?.step(base + n, total, `正在写文件：${s.name}`), o.job) };
     }),
-    // 放在工作表后面：写完所有工作表才知道有哪些文字
-    { name: 'xl/styles.xml', data: b.styles.xml() },
+    // 放在工作表后面，写到这里时才生成：写完所有工作表才知道用了哪些样式、有哪些文字
+    { name: 'xl/styles.xml', data: (function* () { yield b.styles.xml(); })() },
     { name: 'xl/sharedStrings.xml', data: shared() }
   ];
   return zip(files, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', { ...o, now: b.now });

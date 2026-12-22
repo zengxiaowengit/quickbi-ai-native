@@ -1,7 +1,7 @@
 // 查看类命令：改变当前页面显示什么（看板、页签、条件、联动、下钻……），不改配置，不影响别人。
 import type { Engine } from '../engine';
 import { A, B, I, O, S } from '../schema';
-import { THEME_MODES, type DialogMode, type Filter, type Grain, type Layout, type Range, type SortSpec, type ThemeMode, type WidgetDef } from '../types';
+import { THEME_MODES, type DialogMode, type Filter, type Grain, type Layout, type Range, type RowsQuery, type SortSpec, type ThemeMode, type WidgetDef } from '../types';
 import { BIError, fail, periodRange } from '../util';
 import { isTime } from '../validate';
 import { DID, FILTERS, ftxt, RANGE, rtxt, THEME_NAMES, title, WID, WIDS, type CommandDef } from './shared';
@@ -163,14 +163,18 @@ export const viewCommands: Record<string, CommandDef> = {
   },
   export_widget: {
     kind: 'view', ui: true, title: '导出组件',
-    desc: '把组件导出成文件：xlsx（带格式的 Excel）、csv、png 图片，由浏览器下载。明细表导出当前条件下的全部行，行数有上限，没导全时返回里会说明。',
-    params: O({ widget: WID, format: S('格式', { enum: ['xlsx', 'csv', 'png'] }) }, ['widget', 'format']),
-    say: (a, e) => `${e.widget(a.widget).title} ${String(a.format).toUpperCase()}`,
-    async run(a: { widget: string; format: 'xlsx' | 'csv' | 'png' }, e) {
+    desc: '把组件导出成文件：xlsx（带格式的 Excel）、csv、png 图片，由浏览器下载。明细表导出当前条件下的全部行，行数有上限，没导全时返回里会说明。只有 xlsx、csv 能写 rows：导出某个数字背后的明细行，写法同 show_detail。',
+    params: O({
+      widget: WID, format: S('格式', { enum: ['xlsx', 'csv', 'png'] }),
+      rows: O({ filters: FILTERS, range: O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), fields: A(S('维度或指标'), '要导出的字段，不写用数据集的默认明细字段'), sort: O({ key: S('字段'), desc: B('是否降序') }, ['key', 'desc']) }, [], '导出背后的明细行；{} 表示组件当前条件下的全部明细')
+    }, ['widget', 'format']),
+    say: (a, e) => `${e.widget(a.widget).title}${a.rows ? ' 的明细' : ''} ${String(a.format).toUpperCase()}`,
+    async run(a: { widget: string; format: 'xlsx' | 'csv' | 'png'; rows?: RowsQuery }, e) {
       if (!e.canExport) throw new BIError(NO_EXPORT, 403);
       const w = e.widget(a.widget);
       if (e.types[w.type]?.still && a.format !== 'png') fail(`「${w.title}」没有数据，只能导出图片`);
-      const r = await e.host.save(w, a.format);
+      if (a.rows && a.format === 'png') fail('明细行只能导出 xlsx 或 csv');
+      const rows = a.rows && { ...a.rows, ...(a.rows.filters && { filters: await e.checkFilters(a.rows.filters, e.dsOf(w).id) }) }, r = await e.host.save(w, a.format, rows);
       e.track({ type: 'export', board: e.state.dash, widget: a.widget, format: a.format, ...(r?.rows != null && { rows: r.rows }) });
       return { ...r };
     }
