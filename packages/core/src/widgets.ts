@@ -285,13 +285,15 @@ export const builtinWidgets: Record<string, WidgetType> = {
       ]);
       const now = cur.rows[0], a = pop?.rows[0], b = yoy?.rows[0], notes = notesOf(c, [], [cur]);
       const extra = [['ytd', '年累计', ytd], ['mtd', '月累计', mtd]] as const;
+      // 迷你趋势的时间轴补齐，没有数据的点是空的；最后一期没过完时注明，界面上画成虚线
+      const sg = n > 1 ? g : 'hour', at = new Map(sp?.rows.map(r => [r[sg] as string, r]) ?? []), axis = sp ? timeAxis(c, sg, sp.rows) : [], partial = partialOf(c, sg, axis);
       return c.out(
         [{ key: 'label', label: '指标' }, { key: 'value', label: '本期', self: true }, { key: 'pop', label: '环比', diff: true, self: true }, { key: 'yoy', label: '同比', diff: true, self: true }, ...extra.filter(x => x[2]).map(([key, label]) => ({ key, label, self: true }))],
         now ? c.m.map(k => ({
-          key: k, label: c.mcol(k).label, m: k, value: now[k], pop: delta(now[k], a?.[k], isPp(c.ds, k)), yoy: delta(now[k], b?.[k], isPp(c.ds, k)), spark: sp?.rows.map(r => r[k]) ?? [],
+          key: k, label: c.mcol(k).label, m: k, value: now[k], pop: delta(now[k], a?.[k], isPp(c.ds, k)), yoy: delta(now[k], b?.[k], isPp(c.ds, k)), spark: axis.map(x => at.get(x)?.[k] ?? null),
           ...Object.fromEntries(extra.filter(([f, , r]) => r && cs.some(x => x.fn === f && x.m === k)).map(([f, , r]) => [f, r!.rows[0]?.[k] ?? null]))
         })) : [],
-        [cur, pop, yoy, sp, ytd, mtd], { compare: { ...(pr && { pop: pr }), ...(yr && { yoy: yr }) }, ...(notes.length && { notes }) });
+        [cur, pop, yoy, sp, ytd, mtd], { compare: { ...(pr && { pop: pr }), ...(yr && { yoy: yr }) }, ...(partial && { partial }), ...(notes.length && { notes }) });
     }
   },
   gauge: {
