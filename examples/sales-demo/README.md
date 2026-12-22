@@ -17,16 +17,16 @@ pnpm check      # 类型检查 + 测试
 - 配置库是 `examples/sales-demo/.data/anbi.db`（SQLite）。首次启动时写入出厂配置，之后的修改都存在里面，重启后还在。想回到出厂状态，停掉服务后删除 `.data/anbi.db*` 再启动。
 - 数据来自服务端内存里模拟的一张 StarRocks 表，不需要连接数据库。
 - 边界场景：开发时打开 http://localhost:5181/test/gallery.html，可以看到没有数据、只有一条、全是 0、有正有负、类别很多名称很长、极大极小、时间有缺口、没有去年同期等 10 种数据下每个组件的样子（左侧切换，加 `?theme=dark` 看深色）。数据和自动测试用的是同一份（`packages/react/test/scenarios.ts`），只在内存里，不影响配置库。
-- 演示用户：默认是“示例用户”（可编辑）。页面地址后面加 `?user=analyst` 是“分析师小王”（可编辑），加 `?user=viewer` 是“只读访客”。用两个浏览器窗口分别以不同用户打开，可以看到修改实时同步、同时修改时的冲突提示。
+- 演示用户：默认是“示例用户”（可编辑）。页面地址后面加 `?user=analyst` 是“分析师小王”（可编辑），加 `?user=viewer` 是“只读访客”，加 `?user=region` 是“区域运营”（只能看和改“区域分析”，以及自己新建的看板），加 `?user=partner` 是“合作方”（只能看“区域分析”，不能导出）。用两个浏览器窗口分别以不同用户打开，可以看到修改实时同步、同时修改时的冲突提示。
 
 ## 接入方提供了什么
 
 | 文件 | 内容 | 生产环境换成 |
 |---|---|---|
-| `server/app.ts` | 组装服务端：配置库、查询服务、认证（演示用户由请求头 `x-anbi-user` 选择）、授权（只读访客不能改配置） | `mysqlDb(pool)`；`createDataService({ execute })` 以当前用户身份查 StarRocks；`auth` 从登录态取用户；`authorize` 接自己的角色 |
+| `server/app.ts` | 组装服务端：配置库、查询服务、认证（演示用户由请求头 `x-anbi-user` 选择）、授权（只读访客不能改配置） | `server/production.ts`：MySQL、StarRocks、公司登录、菜单权限，都从环境变量接上 |
 | `server/seed.ts` | 出厂配置：数据集 `sales`，两个目录，四个看板（经营总览、区域分析、产品分析、订单明细） | 不需要：由管理员、业务人员或 AI 在界面 / 接口上创建 |
 | `server/mock-warehouse.ts` | 模拟数仓（固定随机种子）：订单表 `demo.ads_sales_order_d`，以及和它同一批行的企微私域运营表 `demo.ads_wecom_private_d`（会员、企微好友、入群、新增 / 流失、触达、互动、好友成交；成交金额和订单表一致），客群表 `demo.ads_customer_segment_d`（年龄段、性别、客户分层；成交客户、新客、订单数、成交金额）。用 core 的 `toSql` 生成 SQL 再在内存里计算 | StarRocks |
-| `server/main.ts` | 生产启动：一个 Node 进程同时提供页面和 `/api`，正常退出 | 按公司的部署方式改 |
+| `server/main.ts` | 启动：按 `ANBI_MODE` 选演示或生产模式，一个 Node 进程同时提供页面和 `/api`；`schema mysql` 打印建表语句 | 不用改 |
 | `vite.config.ts` | 开发时把 `server/app.ts` 挂在 `/api` 下 | — |
 | `src/main.tsx` | 前端：`/api/me` 取当前用户，`createHttpStore` / `createHttpSource` 连服务端 | 去掉 `?user=` 演示逻辑 |
 | `src/demo-agent.ts` | 演示助手：不接模型，只认几类说法 | 服务端配置模型后自动改用真模型（OpenAI 兼容或 Claude） |

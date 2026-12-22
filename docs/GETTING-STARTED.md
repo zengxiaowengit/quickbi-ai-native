@@ -5,7 +5,7 @@
 | 我想… | 要做的 | 见 |
 |---|---|---|
 | 先看看效果 | `pnpm install && pnpm dev` | [1](#1-本地跑起来) |
-| 接我们自己的 StarRocks、配置库和登录 | 改示例服务端里的三处 | [2](#2-接自己的环境) |
+| 接我们自己的 StarRocks、配置库和登录 | 填环境变量；要改拼装时看示例 | [2](#2-接自己的环境) |
 | 建数据集和看板 | 在界面上点，或者让 AI 建 | [3](#3-建数据集和看板) |
 | 页面里的 AI 助手用真模型（通义、DeepSeek、GLM、Claude 等） | 设两三个环境变量 | [4](#4-页面里的-ai-助手) |
 | 让支持 MCP 的 AI 客户端操作 BI | 复制一个地址或一条命令 | [5](#5-让外部-ai-操作-bimcp) |
@@ -25,7 +25,7 @@ pnpm dev          # http://localhost:5181
 ```
 
 - 自带模拟数仓和几个示例看板，不需要连 StarRocks。
-- 地址加 `?user=viewer` 是只读用户，加 `?user=analyst` 是另一个能编辑的用户，可以开两个窗口看实时同步。
+- 地址加 `?user=viewer` 是只读用户，加 `?user=analyst` 是另一个能编辑的用户，可以开两个窗口看实时同步；`?user=region` 只能看和改一个看板，`?user=partner` 只能看、不能导出。
 - 根目录的 `.mcp.json` 已经配好了本地服务（`anbi`）：用支持项目级 MCP 配置的客户端（如 Claude Code）打开这个仓库，确认启用后就能直接查数、改本地看板（要先 `pnpm dev`）。
 
 ## 2. 接自己的环境
@@ -33,10 +33,11 @@ pnpm dev          # http://localhost:5181
 接入方做一次。示例服务端在 `examples/sales-demo/server/app.ts`，要换的只有三处：
 
 ```ts
+// 完整的生产拼装见 examples/sales-demo/server/production.ts，大多数情况填环境变量就够了（第 8 步）。下面是最少要接的三处
 import { createApi, createDataService, createRepo, mysqlDb, openSqlite, starrocks } from '@anbi/server';
 import mysql from 'mysql2/promise';
 
-// ① 配置库：单实例用 SQLite 文件；多实例用 MySQL
+// ① 配置库：单机用 SQLite 文件；多副本用 MySQL
 const repo = await createRepo(openSqlite('/data/anbi.db'));   // 或 createRepo(mysqlDb(pool))
 
 // ② 取数：以当前用户的身份查 StarRocks，行列权限由 SR 生效
@@ -54,7 +55,7 @@ const api = createApi({
 
 - `starrocks()` 只用文本协议、每次查询用新连接，避开了会让行列权限失效的几种用法。用服务账号连接再切换身份时，传 `runAs: user => SR 用户名`（需要 IMPERSONATE 权限）。细节见 [StarRocks 注意事项](ARCHITECTURE.md#starrocks-注意事项)。
 - 前端不发 SQL，只发结构化请求；服务端按数据集白名单生成 SQL。
-- 数据权限不在本系统判断，`authorize` 只管能不能改配置、能不能用 AI 接口。
+- 数据权限不在本系统判断。`authorize` 管能做什么操作，`visible` 管能看哪些看板，见 [权限](ARCHITECTURE.md#权限)。
 
 ## 3. 建数据集和看板
 
@@ -207,19 +208,19 @@ pnpm build
 PORT=8080 ANBI_DB=/data/anbi.db node examples/sales-demo/dist-server/main.js
 ```
 
-一个 Node 进程同时提供页面和接口，运行时只依赖 Node 自带模块（接 MySQL、StarRocks 时另装 `mysql2`）。启动目录下有 `.env.local` 时会读进来。
+上面是演示模式：SQLite 文件、模拟数据、不用登录，只适合自己看。正式环境用镜像：
 
-| 变量 | 说明 |
-|---|---|
-| `PORT` | 端口，默认 8080 |
-| `ANBI_DB` | 配置库文件，默认 `.data/anbi.db` |
-| `ANBI_STATIC` | 页面目录，默认 `dist-server` 旁边的 `dist` |
-| `ANBI_PUBLIC_URL` | 对外的接口地址，如 `https://bi.example.com/api`。反向代理没有传 `X-Forwarded-Host` / `X-Forwarded-Proto` 时要填，OpenAPI 文档和分享链接里的地址用它（分享链接是它的上一级加 `?s=<id>`） |
-| `ANBI_FRAME` | 允许用 iframe 嵌入的站点 |
-| `ANBI_LLM_*` | 页面助手的模型，见第 4 步 |
+```bash
+docker build -f deploy/Dockerfile -t <仓库>/anbi:<版本> .
+docker run --env-file anbi.env -p 8080:8080 --stop-timeout 45 <仓库>/anbi:<版本>
+```
 
-- 健康检查：`GET /api/health`（不需要登录），返回当前修订号。
-- 多实例部署用 MySQL 配置库，另外要把各实例的提交广播出去，见 [已知限制](ARCHITECTURE.md#已知限制和后续工作)。
+1. 复制 `deploy/env.example` 为 `anbi.env` 填好：配置库、公司登录、StarRocks、谁能编辑。缺了哪些，启动时会一次列全。
+2. 在公司 IAM 登记回调地址：`<页面地址>api/auth/callback`。
+3. 数据库账号没有建表权限时，先让 DBA 执行 `docker run --rm <镜像> node dist-server/main.js schema mysql` 打印的语句，并设 `ANBI_MIGRATE=off`。
+4. 探针：存活 `/health`，就绪 `/ready`。可以直接开多个副本，不用粘住会话。
+
+演示模式能用的变量见 `examples/sales-demo/.env.example`。登录、权限、多副本、退出过程的细节见 [架构文档](ARCHITECTURE.md#部署)。
 
 ## 常见问题
 
