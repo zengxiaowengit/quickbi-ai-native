@@ -31,6 +31,14 @@ describe('取数与组件', () => {
     near(all.rate, all.profit / all.amount);
   });
 
+  test('从实时看板切回按天的看板，不把“今天”带过去（当天的数往往还没有）', async () => {
+    const e = await boot('overview'), daily = e.state.range;
+    await e.run('open_dashboard', { dashboard: 'live' });
+    expect(e.state.range.from).toBe(e.state.range.to);
+    await e.run('open_dashboard', { dashboard: 'overview' });
+    expect(e.state.range).toEqual(daily);
+  });
+
   test('筛选、联动、下钻会改变取数；源组件不受自身联动影响', async () => {
     const e = await boot(), total = async (id: string) => sumOf((await data(e, id)).rows, 'amount');
     const mix0 = await total('mix'), area0 = await total('area');

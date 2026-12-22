@@ -185,6 +185,33 @@ describe('OpenAI 兼容适配器（通义、DeepSeek、GLM 等）', () => {
   });
 });
 
+describe('长对话', () => {
+  const past = [{ q: '哪个区域最高', a: '华东最高。' }];
+  test('接着以前的对话：第一条消息带上摘要，之后不重复带', async () => {
+    const e = await boot(), { fetch, calls } = fakeOpenAI([[say('好', 'stop')], [say('好', 'stop')]]), { client, calls: c2 } = fakeClient([{ content: [{ type: 'text', text: '好' }] }]);
+    const agent = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'qwen-plus', fetch, history: past });
+    await agent.send('那利润呢'); await agent.send('再看省份');
+    expect(calls[0].body.messages[1].content).toMatch(/用户：哪个区域最高\n你：华东最高。/);
+    expect(calls[1].body.messages.at(-1).content).not.toContain('earlier_conversation');
+    await createClaudeAgent(e, { client, history: past }).send('那利润呢');
+    expect(c2[0].messages[0].content[0].text).toContain('华东最高。');
+  });
+
+  test('历史太长时换成摘要重新开始；模型说放不下时自动缩短重试', async () => {
+    const e = await boot(), ok = [say('好', 'stop')], { fetch, calls } = fakeOpenAI([ok, ok, ok, { status: 400, body: '{"error":{"message":"maximum context length exceeded"}}' }, ok]);
+    const agent = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'qwen-plus', fetch, maxHistory: 10 });
+    await agent.send('第一问'); await agent.send('第二问');
+    expect(calls[1].body.messages).toHaveLength(2);
+    expect(calls[1].body.messages[1].content).toContain('用户：第一问');
+    const long = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'qwen-plus', fetch });
+    await long.send('甲');
+    expect(await long.send('乙')).toBe('好');
+    expect(calls[3].body.messages).toHaveLength(4);
+    expect(calls[4].body.messages).toHaveLength(2);
+    expect(calls[4].body.messages[1].content).toContain('用户：甲');
+  });
+});
+
 describe('演示助手', () => {
   test('回答数据问题：先查数，再给结论', async () => {
     const e = await boot(), agent = createDemoAgent(e, { pace: 0 }), steps: AgentStep[] = [];

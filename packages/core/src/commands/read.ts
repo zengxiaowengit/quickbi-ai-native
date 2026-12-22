@@ -56,7 +56,7 @@ export const readCommands: Record<string, CommandDef> = {
     kind: 'read', board: false, title: '读取数据说明',
     desc: '一个数据集的维度（含取值）、指标口径和单位、日期范围、能作系列的维度。查数、建图前先读它，字段一律用这里的 key。',
     params: O({ dataset: S('数据集 id') }),
-    say: a => a.dataset ?? '',
+    say: (a, e) => (a.dataset ? e.conf.datasets[a.dataset]?.title ?? a.dataset : ''),
     async run(a: { dataset?: string }, e) {
       const ds = e.dataset(a.dataset ?? (e.hasBoard() ? e.board().dataset : fail(`请指定 dataset。可用：${list(Object.keys(e.conf.datasets))}`))), dims: Record<string, unknown> = {};
       await e.prepare(ds.id);
@@ -112,7 +112,7 @@ export const readCommands: Record<string, CommandDef> = {
   get_data_scope: {
     kind: 'read', board: false, title: '查看数据权限', desc: '你看这个数据集时用谁的账号查、按什么过滤、能看哪些值。用来回答“为什么看不到上海”“为什么我的数和别人不一样”。默认看当前看板。',
     params: O({ dataset: S('数据集 id') }),
-    say: a => a.dataset ?? '',
+    say: (a, e) => (a.dataset ? e.conf.datasets[a.dataset]?.title ?? a.dataset : ''),
     async run(a: { dataset?: string }, e) {
       if (!e.source.scope) fail('当前环境没有接数据权限说明');
       const ids = a.dataset ? [e.dataset(a.dataset).id] : usedSets(e.board());
@@ -146,7 +146,7 @@ export const readCommands: Record<string, CommandDef> = {
   },
   get_widget_data: {
     kind: 'read', title: '读取组件数据', desc: '一个组件现在显示的数据（最多 60 行）、条件和 SQL。', params: O({ widget: WID }, ['widget']),
-    say: a => a.widget,
+    say: (a, e) => e.widget(a.widget).title,
     async run(a: { widget: string }, e) {
       const w = e.widget(a.widget), d = await e.widgetData(w), c = e.conditions(e.eff(w));
       return {

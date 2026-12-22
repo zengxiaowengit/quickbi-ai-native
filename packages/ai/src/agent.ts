@@ -110,7 +110,7 @@ export function turnContext(engine: Engine): string {
     user: engine.user.name,
     canEdit: engine.canEdit,
     dashboard: d ? { id: s.dash, title: d.title, dataset: d.dataset, publish: engine.publishState(), showing: engine.drafting ? 'draft' : 'published' } : null,
-    ...(engine.tab() && { tab: engine.tab() }),
+    ...(d?.tabs?.length && { tab: engine.tab() }),
     // 选中的组件：问“这个为什么跌了”时指它
     ...(s.selected.length && { focus: s.selected }),
     range: s.range,
