@@ -1,6 +1,6 @@
 export * from './types';
 export { Engine, createEngine, TIME_DIMS, isTime, type Conditions, type EngineOptions, type Fmt, type Tool, type Patch, type PublishState, type SaveState } from './engine';
-export { builtinCommands, LEVEL_NAME, levelOf, type CommandDef, type ToolLevel } from './commands';
+export { builtinCommands, filterText, LEVEL_NAME, levelOf, type CommandDef, type ToolLevel } from './commands';
 export { patchWidget, widgetPatch } from './patch';
 export { renameWidget, swapDataset, changeDefault } from './remap';
 export { fromTemplate, sampleWidget, TEMPLATES, type TemplateId } from './templates';
@@ -17,7 +17,8 @@ export { createMemoryStore, type MemoryStore, type MemoryStoreOptions } from './
 export { createHttpStore, type HttpStoreOptions } from './http-store';
 export { createHttpSource, type HttpSourceOptions } from './http-source';
 export { httpClient, readEvents, type HttpOptions } from './http';
-export { AI_GUIDE } from './ai-guide';
+export { errorForModel, forModel, MAX_RESULT, paramsText } from './for-model';
+export { AI_GUIDE, AI_PROMPTS, type AiPrompt } from './ai-guide';
 export { checkShare, resolveShare, shareConfig, openShare, embedCode, MAX_SHARE_WIDGETS, SHARE_BOARD } from './share';
 export { check, compact, S, B, N, I, A, O, type Schema } from './schema';
 export { dimExpr, filterSql, isActive, needsDates, NULL_LABEL, quote, sourceSql, toColumnsSql, toCountSql, toDateRangeSql, toDatesSql, toDetailSql, toPreviewSql, toSql, toTreeSql, toValuesSql, whereSql } from './sql';

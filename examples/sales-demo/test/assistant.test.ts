@@ -227,6 +227,24 @@ describe('演示助手', () => {
     expect(steps.every(s => s.ok)).toBe(true);
   });
 
+  test('用模板建看板、加页签、检查并修复、发布、核对、看明细', async () => {
+    const e = await createEngine({ store: createMemoryStore(seedConfig, { types: builtinWidgets }), source }, 'overview'), agent = createDemoAgent(e, { pace: 0 }), steps: AgentStep[] = [], ask = (q: string) => { steps.length = 0; return agent.send(q, { onStep: s => steps.push(s) }); };
+    expect(await ask('用模板建一个经营总览看板')).toMatch(/已新建“.+总览”.+没有问题.+草稿/s);
+    expect(steps.map(s => s.name)).toEqual(['describe_data', 'create_dashboard', 'check_dashboard']);
+    expect(await ask('加一个明细页签')).toMatch(/明细表/);
+    expect(e.board().tabs!.map(t => t.title)).toEqual(['分析', '明细']);
+    expect(e.board().widgets.filter(w => w.tab === e.board().tabs![1].id).map(w => w.type)).toEqual(['detail']);
+    await e.run('update_widget', { widget: 'bar', patch: { w: 3 } });
+    expect(await ask('检查一下')).toMatch(/右边留空.+修复/s);
+    expect(await ask('检查并修复')).toMatch(/改了 1 处/);
+    expect(await ask('核对数字')).toMatch(/总数一致/);
+    expect(await ask('看看华东的明细')).toMatch(/华东一共 \d+ 行/);
+    expect(e.state.dialog).toMatchObject({ mode: 'rows', filters: [{ field: 'area', values: ['华东'] }] });
+    expect(await ask('发布')).toMatch(/已发布/);
+    expect(e.publishState()).toBe('published');
+    expect(await ask('换成「客户资金」')).toMatch(/对不上|换成/);
+  });
+
   test('新数据集也能问：按名称认指标，解读组件，分析一项并联动看板', async () => {
     const wecom: Dataset = {
       id: 'wecom', title: '企微私域运营', table: 'demo.ads_wecom_private_d', dateField: 'stat_date',
@@ -251,7 +269,7 @@ describe('演示助手', () => {
     const e = await createEngine({ config, source: src }, 'wp'), agent = createDemoAgent(e, { pace: 0 }), steps: AgentStep[] = [];
     // “好友渗透率”是“企微好友渗透率”的简称；没说维度时按区域
     expect(await agent.send('哪个渠道好友渗透率最高')).toMatch(/企微好友渗透率最高的是直营门店/);
-    expect(await agent.send('哪个区域成交客户渗透率最低？')).toMatch(/7 个区域中：\n· 成交客户渗透率最低的是/);
+    expect(await agent.send('哪个区域成交客户渗透率最低？')).toMatch(/7 个区域中：\n\n- 成交客户渗透率最低的是/);
     // 解读：读组件当前的数据，按组件类型讲
     const a = await agent.send('解读「各渠道渗透率对比」', { onStep: s => steps.push(s) });
     expect(steps.map(s => s.name)).toEqual(['get_widget_data']);

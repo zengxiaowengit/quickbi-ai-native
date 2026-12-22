@@ -64,7 +64,7 @@ export interface ReconcileArgs { widget?: string; sql?: string; tolerance?: numb
 export async function reconcile(e: Engine, a: ReconcileArgs) {
   const tol = a.tolerance ?? TOLERANCE;
   if (!a.sql) {
-    const ws = a.widget ? [e.widget(a.widget)] : e.board().widgets.filter(w => !e.types[w.type].still && w.measures?.length);
+    const ws = a.widget ? [e.widget(a.widget)] : e.board().widgets.filter(w => !e.types[w.type].still && w.type !== 'detail' && w.measures?.length);
     // 同样的条件和分组只查一次
     const items = await Promise.all(ws.map(w => selfCheck(e, e.eff(w), tol))), bad = items.filter(x => !x.ok), refs = items.some(x => x.by === '登记的口径');
     return {
@@ -76,7 +76,7 @@ export async function reconcile(e: Engine, a: ReconcileArgs) {
   if (!a.widget) fail('用参考 SQL 核对时要写 widget：和哪个组件比');
   if (!e.source.preview) fail('当前查询服务不能执行参考 SQL。可以不传 sql，先查各分组相加和总数是否一致');
   const w = e.eff(e.widget(a.widget)), ds = e.dsOf(w), c = e.conditions(w), dims = groupOf(e, w), ms = w.measures ?? [], label = (k: string) => e.label(k, ds);
-  if (!ms.length) fail(`组件「${w.title}」没有指标，不用核对`);
+  if (!ms.length || w.type === 'detail') fail(`组件「${w.title}」${ms.length ? '是明细表，一行一条记录' : '没有指标'}，不用核对`);
   const conds = c.filters.map(f => ({ ...f, field: label(f.field) }));
   const [board, ref] = await Promise.all([query(e, w, ds, dims, ms), e.source.preview({ sql: fill(a.sql, c.range) }, REF_ROWS)]);
   const cut = ref.rows.length >= REF_ROWS, cols = ref.columns.map(x => x.name);
