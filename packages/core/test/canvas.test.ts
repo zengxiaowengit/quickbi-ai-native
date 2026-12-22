@@ -78,6 +78,12 @@ describe('摆放命令', () => {
   });
 });
 
+test('看明细：带上点中的条件和先按哪个指标排', async () => {
+  const e = await boot({ title: 'x', dataset: 'a', widgets: [W('a')] });
+  await e.run('show_detail', { widget: 'a', filters: [{ field: 'area', values: ['华东'] }], sort: { key: 'fee', desc: true } });
+  expect(e.state.dialog).toMatchObject({ widget: 'a', mode: 'rows', filters: [{ field: 'area', values: ['华东'] }], sort: { key: 'fee', desc: true } });
+});
+
 describe('外部链接', () => {
   const d = (o: Partial<WidgetDef> = {}): Dashboard => ({ title: 'x', dataset: 'a', widgets: [W('a', { filters: [{ field: 'cust', values: ['10024'] }], ...o })] });
   test('外部链接：换上点中的取值并转义；只允许指定的网站', async () => {

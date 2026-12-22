@@ -6,7 +6,7 @@
 .anbi .gap{flex:1}
 .anbi .user{display:flex;align-items:center;gap:6px;color:var(--ink2);font-size:13px;padding-left:6px;white-space:nowrap}
 .anbi .user i{width:24px;height:24px;border-radius:50%;background:var(--pri-bg);color:var(--pri);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:600}
-.anbi .ai-btn{height:30px;padding:0 10px;border-radius:var(--radius-s,4px);border:1px solid var(--line);display:flex;align-items:center;gap:6px;color:var(--ink2);white-space:nowrap}
+.anbi .ai-btn{height:30px;padding:0 10px;border-radius:var(--radius-s);border:1px solid var(--line);display:flex;align-items:center;gap:6px;color:var(--ink2);white-space:nowrap}
 .anbi .ai-btn svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .anbi .ai-btn:hover{border-color:var(--pri);color:var(--pri)}
 .anbi .ai-btn[aria-pressed=true]{background:var(--pri-bg);color:var(--pri);border-color:transparent}
@@ -15,7 +15,7 @@
 
 /* 编辑工具栏、预览条 */
 .anbi .eb,.anbi .pv-bar{flex:none;display:flex;align-items:center;gap:4px;min-height:44px;padding:6px 12px 6px 10px;background:var(--card);border-bottom:1px solid var(--line)}
-.anbi .eb-t{height:32px;padding:0 10px;display:flex;align-items:center;gap:6px;border-radius:var(--radius-s,4px);color:var(--ink);white-space:nowrap;font-size:13px}
+.anbi .eb-t{height:32px;padding:0 10px;display:flex;align-items:center;gap:6px;border-radius:var(--radius-s);color:var(--ink);white-space:nowrap;font-size:13px}
 .anbi .eb-t:hover{background:var(--hover);color:var(--pri)}
 .anbi .eb-t[aria-pressed=true]{background:var(--pri-bg);color:var(--pri)}
 .anbi .eb svg,.anbi .pv-bar svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
@@ -39,7 +39,7 @@
 
 /* 目录 */
 .anbi .side{width:216px;flex:none;background:var(--card);border-right:1px solid var(--line);padding:12px 8px;overflow:auto;display:flex;flex-direction:column}
-.anbi .side input[type=search]{width:100%;height:32px;flex:none;border:1px solid var(--line);border-radius:var(--radius-s,4px);background:var(--card);padding:0 8px;margin-bottom:8px}
+.anbi .side input[type=search]{width:100%;height:32px;flex:none;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--card);padding:0 8px;margin-bottom:8px}
 .anbi .side-tab{margin-bottom:10px;flex:none}
 .anbi .side-tab button{flex:1;padding:5px 0}
 .anbi .side-new{display:flex;gap:6px;margin-bottom:4px}
@@ -76,7 +76,7 @@
 .anbi .lib-ds select{flex:1;height:28px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);padding:0 4px}
 .anbi .lib-tip{margin:8px 4px 0}
 .anbi .lib-g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.anbi .lib-i{display:grid;justify-items:center;gap:4px;padding:8px 2px 6px;border:1px solid var(--line);border-radius:var(--radius-s,4px);font-size:12px;line-height:1.3;cursor:grab;touch-action:none;user-select:none}
+.anbi .lib-i{display:grid;justify-items:center;gap:4px;padding:8px 2px 6px;border:1px solid var(--line);border-radius:var(--radius-s);font-size:12px;line-height:1.3;cursor:grab;touch-action:none;user-select:none}
 .anbi .lib-i:hover{border-color:var(--pri);color:var(--pri);background:var(--hover)}
 .anbi .lib-i[aria-disabled=true]{cursor:not-allowed;color:var(--ink2);border-style:dashed;background:none}
 .anbi .lib-i[aria-disabled=true] .ti{opacity:.35}
@@ -124,18 +124,18 @@
 .anbi .hd-scope dd i{font-style:normal;color:var(--ink2);margin-left:8px;font-size:12px}
 .anbi .hd-scope .bad{color:var(--bad)}
 .anbi .hd-scope a.btn{display:inline-flex;align-items:center;margin-top:8px;text-decoration:none;color:var(--pri)}
-.anbi .notice{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:6px 8px 6px 12px;border-radius:var(--radius-s,4px);background:var(--pri-bg);font-size:13px}
+.anbi .notice{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:6px 8px 6px 12px;border-radius:var(--radius-s);background:var(--pri-bg);font-size:13px}
 .anbi .notice>svg{width:15px;height:15px;flex:none;color:var(--pri);fill:none;stroke:currentColor;stroke-width:1.4}
 .anbi .notice span{flex:1}
 .anbi .notice .btn{height:28px;font-size:13px;padding:0 12px}
 
 /* 空状态 */
-.anbi .blank{background:var(--card);border-radius:var(--radius,6px);margin-top:12px;padding:40px 24px;text-align:center;color:var(--ink2)}
+.anbi .blank{background:var(--card);border-radius:var(--radius);margin-top:12px;padding:40px 24px;text-align:center;color:var(--ink2)}
 .anbi .blank.big{margin-top:24px;padding:64px 24px}
 .anbi .blank h1{color:var(--ink);margin-bottom:8px}
 .anbi .blank .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 
-.anbi .toast{position:absolute;left:50%;bottom:32px;transform:translateX(-50%);display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--card);border-radius:var(--radius-s,4px);padding:8px 16px;z-index:60;width:max-content;max-width:calc(100% - 32px);box-shadow:var(--shade)}
+.anbi .toast{position:absolute;left:50%;bottom:32px;transform:translateX(-50%);display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--card);border-radius:var(--radius-s);padding:8px 16px;z-index:60;width:max-content;max-width:calc(100% - 32px);box-shadow:var(--shade)}
 .anbi .toast.lift{bottom:84px}
 .anbi .toast button{color:var(--h1);font-weight:600;flex:none;white-space:nowrap}
 
@@ -154,7 +154,7 @@
 .anbi.pv-phone main{scrollbar-gutter:auto}
 .anbi .ph-box{flex:none;width:412px;height:min(866px,calc(100vh - 132px));padding:10px;border-radius:36px;background:var(--ink);box-shadow:var(--shade)}
 .anbi .ph-scroll{width:392px;height:100%;overflow:auto;border:1px solid var(--line);border-radius:27px;background:var(--bg);padding:0 8px 16px;container-type:inline-size;scrollbar-width:none;position:relative}
-.anbi .ph-set{width:300px;flex:none;background:var(--card);border-radius:var(--radius,6px);padding:14px 14px 16px;max-height:calc(100vh - 132px);overflow:auto}
+.anbi .ph-set{width:300px;flex:none;background:var(--card);border-radius:var(--radius);padding:14px 14px 16px;max-height:calc(100vh - 132px);overflow:auto}
 .anbi .ph-set h2{font-size:14px;margin:0;display:flex;align-items:center;justify-content:space-between}
 .anbi .ph-set h3{font-size:12px;font-weight:400;color:var(--ink2);margin:12px 0 4px}
 .anbi .ph-set p{margin:4px 0 8px}

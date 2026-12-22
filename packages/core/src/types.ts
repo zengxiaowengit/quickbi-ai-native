@@ -614,7 +614,7 @@ export interface State {
   widgets: Record<string, ViewState>;
   back: { dash: string; tab: string; range: Range; ranges: Record<string, Range>; filters: Filter[] } | null;
   /** filters、range：看明细（rows）时点中的那一格 */
-  dialog: { widget: string; mode: DialogMode; filters?: Filter[]; range?: Range } | null;
+  dialog: { widget: string; mode: DialogMode; filters?: Filter[]; range?: Range; sort?: SortSpec } | null;
   /** 编辑时选中的组件。AI 也看得到，“把这个改成……”指的就是它们 */
   selected: string[];
   layout: Layout;

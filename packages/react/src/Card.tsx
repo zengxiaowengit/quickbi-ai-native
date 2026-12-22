@@ -5,7 +5,8 @@ import { useNear } from './canvas/lazy';
 import { keyHint, useEditing, useEngine, useUI, type MenuEntry } from './context';
 import { isBlank, useWidgetData, type Loaded } from './data';
 import { Icon } from './icons';
-import { showDetail, usePick, type Cell } from './pick';
+import { showDetail, usePick } from './pick';
+import type { Cell } from './widgets/types';
 import { Popover } from './Popover';
 import { Apply, denied, scopeBrief, useScope } from './scope';
 import { renderers } from './widgets/registry';
@@ -52,7 +53,7 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
       { label: '删除', hint: keyHint('Delete'), danger: true, run: () => void ui.act('remove_widget', { widget: w.id }) }
     ] : []
   ];
-  const items = groups.filter(g => g.length).flatMap((g, i) => (i ? ['-' as const, ...g] : g)), unit = still ? '' : unitOf(e, x), bare = isBare(w), grains = t?.grain ? e.grains(ds) : [];
+  const items = groups.filter(g => g.length).flatMap((g, i) => (i ? ['-' as const, ...g] : g)), unit = still ? '' : unitOf(e, x), bare = isBare(w), grains = t?.grain && !(w.type === 'heat' && x.series) ? e.grains(ds) : [];
   if (bare && !edit) return null;
   return (
     <div className="ch">
@@ -145,7 +146,7 @@ function NoData({ w }: { w: WidgetDef }) {
 
 function Body({ w, data, inDialog, away }: { w: WidgetDef; data: Loaded; inDialog?: boolean; away?: boolean }) {
   const e = useEngine(), ui = useUI(), pick = usePick(w), { d, def, loaded, busy, old, err } = data, r = renderers[def.type], still = !!e.types[def.type]?.still, sel = e.state.link?.widget === w.id ? e.state.link.value : null;
-  const fixed = !inDialog && (r?.kind === 'chart' || r?.kind === 'list'), more = { ...(!still && { detail: (where: Cell[]) => showDetail(e, ui, w, where) }) };
+  const fixed = !inDialog && (r?.kind === 'chart' || r?.kind === 'list'), more = { ...(!still && { detail: (where: Cell[], measure?: string) => showDetail(e, ui, w, where, measure) }) };
   let inner;
   if (!r) inner = <div className="cd-state"><b>还不能显示这种组件</b><p>没有注册 {def.type} 的画法。</p></div>;
   else if (!loaded) inner = <Skeleton kind={r.kind} />;

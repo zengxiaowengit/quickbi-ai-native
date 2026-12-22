@@ -83,7 +83,7 @@ function Problem({ x, retry }: { x: Fail; retry(): void }) {
 
 /** 看明细：条件是组件当前的条件加点中的那一格。服务端分页、排序；可以选字段、导出 */
 function Rows({ w, copy }: { w: WidgetDef; copy: Copy }) {
-  const e = useEngine(), ui = useUI(), g = e.state.dialog!, ds = e.dsOf(w), [fields, setFields] = useState<string[] | null>(null), [sort, setSort] = useState<SortSpec | null>(null), [page, setPage] = useState(1), [size, setSize] = useState(20), [pick, setPick] = useState<HTMLElement | null>(null), [n, setN] = useState(0);
+  const e = useEngine(), ui = useUI(), g = e.state.dialog!, ds = e.dsOf(w), [fields, setFields] = useState<string[] | null>(null), [sort, setSort] = useState<SortSpec | null>(g.sort ?? null), [page, setPage] = useState(1), [size, setSize] = useState(20), [pick, setPick] = useState<HTMLElement | null>(null), [n, setN] = useState(0);
   const [s, setS] = useState<{ d: WidgetData | null; err: Fail | null; busy: boolean }>({ d: null, err: null, busy: true }), box = useRef<HTMLDivElement>(null), where = { filters: g.filters, range: g.range && { from: g.range.from, to: g.range.to } };
   useEffect(() => {
     let live = true;

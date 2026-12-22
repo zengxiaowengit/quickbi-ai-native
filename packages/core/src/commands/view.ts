@@ -158,12 +158,12 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   show_detail: {
-    kind: 'view', ui: true, title: '看明细', desc: '弹窗看某个数字背后的明细，等于点图上的一格。filters、range 是点中的那一格。只要数据、不弹窗用 query_detail。',
-    params: O({ widget: WID, filters: FILTERS_REF, range: { ...O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), brief: { type: 'object', description: '{ from, to }' } } }, ['widget']),
+    kind: 'view', ui: true, title: '看明细', desc: '弹窗看某个数字背后的明细，等于点图上的一格。filters、range 是点中的那一格，sort 是先按什么排。只要数据、不弹窗用 query_detail。',
+    params: O({ widget: WID, filters: FILTERS_REF, range: { ...O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), brief: { type: 'object', description: '{ from, to }' } }, sort: O({ key: S('字段'), desc: B('是否降序') }, ['key', 'desc']) }, ['widget']),
     say: (a, e) => [e.widget(a.widget).title, a.filters && ftxt(e, a.filters, e.dsOf(e.widget(a.widget)))].filter(Boolean).join('，'),
-    async run(a: { widget: string; filters?: Filter[]; range?: Range }, e) {
+    async run(a: { widget: string; filters?: Filter[]; range?: Range; sort?: SortSpec }, e) {
       const w = e.widget(a.widget), filters = a.filters && await e.checkFilters(a.filters, e.dsOf(w).id);
-      e.state.dialog = { widget: w.id, mode: 'rows', ...(filters?.length && { filters }), ...(a.range && { range: a.range }) };
+      e.state.dialog = { widget: w.id, mode: 'rows', ...(filters?.length && { filters }), ...(a.range && { range: a.range }), ...(a.sort && { sort: a.sort }) };
       return 'dialog';
     }
   },
