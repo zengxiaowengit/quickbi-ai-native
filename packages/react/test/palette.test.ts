@@ -26,38 +26,36 @@ async function html(e: Engine, id: string) {
 }
 
 describe('指标的颜色在整个看板上一致', () => {
-  // 看板上第一次用颜色画出来的顺序：仪表盘 金额、利润率 → 两个指标的趋势图 利润；指标卡、散点图不占颜色
+  // 几个指标画在一起的图里第一次出现的顺序：金额、利润；单指标的图、指标卡、散点图不占颜色
   test('多指标柱图里换了顺序，颜色还是跟着指标走', async () => {
     const e = await bootScenario('normal'), id = await add(e, { type: 'bar', dims: ['region'], measures: ['profit', 'amt'] });
-    expect(seriesColors(await option(e, 'bar2'))).toEqual({ 金额: S[0], 利润: S[2] });
-    expect(seriesColors(await option(e, id))).toEqual({ 利润: S[2], 金额: S[0] });
+    expect(seriesColors(await option(e, 'bar2'))).toEqual({ 金额: S[0], 利润: S[1] });
+    expect(seriesColors(await option(e, id))).toEqual({ 利润: S[1], 金额: S[0] });
   });
 
-  test('单指标的柱图、趋势线、排行榜、目标完成率、交叉表数据条也用这个指标的颜色', async () => {
+  test('只有一个指标的图不靠颜色区分，一律用主色', async () => {
     const e = await bootScenario('normal');
     const bar = await add(e, { type: 'bar', dims: ['region'], measures: ['profit'] }), trend = await add(e, { type: 'trend', measures: ['profit'] });
     const rank = await add(e, { type: 'rank', dims: ['region'], measures: ['cnt'] }), goal = await add(e, { type: 'goal', dims: ['region'], measures: ['profit'] });
-    expect((await option(e, bar)).series[0].itemStyle.color).toBe(S[2]);
+    expect((await option(e, bar)).series[0].itemStyle.color).toBe(S[0]);
     const t = (await option(e, trend)).series[0];
-    expect([t.itemStyle.color, t.lineStyle.color]).toEqual([S[2], S[2]]);
-    expect((await option(e, 'trend')).series[0].itemStyle.color).toBe(S[0]);
-    // 订单数是看板上新加的第四个上色指标
-    expect(await html(e, rank)).toContain('--c:var(--s4)');
-    expect(await html(e, goal)).toContain('--c:var(--s3)');
+    expect([t.itemStyle.color, t.lineStyle.color]).toEqual([S[0], S[0]]);
+    for (const id of [rank, goal]) expect(await html(e, id)).toContain('--c:var(--s1)');
     expect(await html(e, 'cross')).toMatch(/style="[^"]*--c:var\(--s1\)" class="[^"]*\bdb"/);
+    // 单指标的图不影响多指标图的颜色顺序
+    expect(seriesColors(await option(e, 'bar2'))).toEqual({ 金额: S[0], 利润: S[1] });
+  });
+
+  test('单指标的图可以固定别的颜色', async () => {
+    const e = await bootScenario('normal'), id = await add(e, { type: 'bar', dims: ['region'], measures: ['profit'], style: { colors: { profit: 4 } } });
+    expect((await option(e, id)).series[0].itemStyle.color).toBe(S[3]);
   });
 
   test('组件固定的颜色优先，只影响这个组件；其他系列避开被占用的颜色', async () => {
     const e = await bootScenario('normal');
     const id = await add(e, { type: 'bar', dims: ['region'], measures: ['amt', 'profit'], style: { colors: { profit: 1 } } });
     expect(seriesColors(await option(e, id))).toEqual({ 金额: S[1], 利润: S[0] });
-    expect(seriesColors(await option(e, 'bar2'))).toEqual({ 金额: S[0], 利润: S[2] });
-  });
-
-  test('指标卡、散点图里的指标不占颜色', async () => {
-    const e = await bootScenario('normal');
-    await e.run('update_widget', { widget: 'kpi', patch: { measures: ['cnt', 'price', 'rate', 'profit', 'amt'] } });
-    expect(seriesColors(await option(e, 'bar2'))).toEqual({ 金额: S[0], 利润: S[2] });
+    expect(seriesColors(await option(e, 'bar2'))).toEqual({ 金额: S[0], 利润: S[1] });
   });
 
   test('看板上超过 8 个指标时，同一个图表里撞色的系列顺延', () => {

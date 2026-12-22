@@ -141,9 +141,9 @@ const dashboards: BIConfig['dashboards'] = {
       controls: ['date', { id: 'org', kind: 'tree', label: '机构', levels: ['company', 'branch'] }, 'client_type'],
       tabs: [{ id: 'analysis', title: '分析' }, { id: 'list', title: '明细' }],
       widgets: [
-        { id: 'banner', type: 'text', title: '通栏标题', w: 12, style: { look: 'banner' }, text: '# 营业部经营\n客户权益、手续费和客户情况，{{日期}}' },
+        { id: 'banner', type: 'text', title: '通栏标题', w: 12, style: { look: 'banner' }, text: '# 手续费增长来自哪里，权益有没有跟上\n统计范围：{{日期}}' },
         { id: 'kpi', type: 'kpi', title: '核心指标', w: 12, measures: ['equity', 'risk', 'turnover', 'fee', 'net_deposit', 'new_clients'], calc: [{ m: 'fee', fn: 'ytd' }], style: { note: '权益、风险度取期末；其余为期间合计。' } },
-        { id: 'brief', type: 'text', title: '本期小结', tab: 'analysis', w: 12, style: { look: 'note' }, text: '期末客户权益 **{{equity}}**，同比 :trend[{{equity:yoy}}]；手续费 **{{fee}}**，同比 :trend[{{fee:yoy}}]，环比 :trend[{{fee:pop}}]。\n\n- 权益、风险度取期末，成交额、手续费是期间合计\n- 点图里的分公司、营业部，其他图表会跟着筛选' },
+        { id: 'brief', type: 'text', title: '本期小结', tab: 'analysis', w: 12, style: { look: 'note' }, text: '期末客户权益 **{{equity}}**，同比 :trend[{{equity:yoy}}]；手续费 **{{fee}}**，同比 :trend[{{fee:yoy}}]。\n\n- 权益、风险度取期末，成交额、手续费是期间合计\n- 点图里的分公司、营业部，其他图表会跟着筛选' },
         { id: 'eq', type: 'trend', title: '客户权益走势', tab: 'analysis', w: 8, measures: ['equity'], style: { smooth: true } },
         { id: 'type', type: 'pie', title: '权益构成', tab: 'analysis', w: 4, dims: ['client_type'], measures: ['equity'], link: true },
         { id: 'combo', type: 'combo', title: '成交额与费率', tab: 'analysis', w: 8, dims: ['month'], measures: ['turnover', 'fee_rate'], link: true },

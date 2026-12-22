@@ -3,12 +3,12 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { Icon, Markdown, useEngine, useUI } from '@anbi/react';
 import type { Engine, Patch } from '@anbi/core';
 import type { Agent, AgentStep } from './agent';
-import { followUps, insertMention, mentionAt, mentions, stepDetail, type Mention } from './panel';
+import { followUps, insertMention, mentionAt, mentions, starters, stepDetail, type Mention } from './panel';
 
 export interface AssistantProps {
   /** 没有配置模型时传 null，面板显示 unavailable 里的说明 */
   agent: Agent | null;
-  /** 空对话时的示例问题；传函数时按当前看板生成 */
+  /** 空对话时的示例问题，默认按当前看板生成 */
   suggestions?: string[] | ((e: Engine) => string[]);
   /** 没有模型时的说明 */
   unavailable?: ReactNode;
@@ -27,9 +27,8 @@ interface Turn {
 }
 /** 面板里最多留这么多轮，再早的不显示 */
 const MAX_TURNS = 50;
-const DEFAULT_SUGGESTIONS = ['这个看板的主要结论是什么？', '新建一个看板'];
 
-export function Assistant({ agent, suggestions = DEFAULT_SUGGESTIONS, unavailable, title = 'AI 助手' }: AssistantProps) {
+export function Assistant({ agent, suggestions = starters, unavailable, title = 'AI 助手' }: AssistantProps) {
   const e = useEngine(), ui = useUI();
   const [turns, setTurns] = useState<Turn[]>([]), [text, setText] = useState(''), [busy, setBusy] = useState(false);
   const [undoable, setUndoable] = useState<{ id: number; from: Patch | undefined; n: number } | null>(null);
@@ -140,7 +139,7 @@ export function Assistant({ agent, suggestions = DEFAULT_SUGGESTIONS, unavailabl
       <div className="as-list" ref={list} role="log" aria-live="polite" aria-busy={busy} onScroll={ev => { const el = ev.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {!turns.length && (
           <div className="as-empty">
-            <p>可以直接问数据，也可以让我做看板、改看板。做的每一步都会列出来，改动都能撤销，发布前别人看不到。</p>
+            <p>{e.canEdit ? '可以直接问数据，也可以让我做看板、改看板。做的每一步都会列出来，改动都能撤销，发布前别人看不到。' : '可以直接问数据，也可以让我筛选、解读看板上的图。做的每一步都会列出来。'}</p>
             {agent
               ? <div className="as-sugs">{(typeof suggestions === 'function' ? suggestions(e) : suggestions).map(s => <button key={s} onClick={() => send(s)}>{s}</button>)}</div>
               : <div className="as-off">{unavailable ?? '还没有配置模型服务。'}</div>}

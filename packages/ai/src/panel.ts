@@ -1,5 +1,5 @@
 // 助手面板里和界面无关的计算：输入 @ 时的候选、回答之后的追问建议、步骤详情的写法。
-import { filterText, rangeText, type Engine, type Filter, type Problem, type Range } from '@anbi/core';
+import { filterText, isTime, rangeText, type Engine, type Filter, type Problem, type Range } from '@anbi/core';
 import type { AgentStep } from './agent';
 
 export interface Mention { kind: '组件' | '看板'; id: string; title: string }
@@ -20,6 +20,20 @@ export function mentions(e: Engine, q: string, max = 8): Mention[] {
 export function insertMention(text: string, caret: number, from: number, title: string) {
   const s = `${text.slice(0, from)}「${title}」`;
   return { text: s + text.slice(caret), caret: s.length };
+}
+
+/** 空对话时的示例问题：按当前看板的指标、维度和组件生成，换看板就跟着变；只读的人不出现要改看板的 */
+export function starters(e: Engine): string[] {
+  if (!e.hasBoard()) return e.canEdit ? ['新建一个看板'] : [];
+  const ds = e.dataset(), ws = e.board().widgets.filter(w => !e.types[w.type]?.still && e.dsOf(w).id === ds.id), m = ws.find(w => w.measures?.length)?.measures?.[0];
+  const dim = ws.find(w => w.dims?.length && !isTime(w.dims[0]) && w.type !== 'detail')?.dims?.[0], part = Object.entries(ds.dims).find(([k, d]) => k !== dim && d.values?.length);
+  const chart = ws.find(w => ['trend', 'area', 'bar', 'combo', 'stack', 'pie', 'waterfall'].includes(w.type));
+  return [
+    m && dim ? `哪个${ds.dims[dim].label}${e.label(m, ds)}最低？` : '',
+    part ? `只看${part[1].values![1] ?? part[1].values![0]}` : '',
+    chart ? `解读「${chart.title}」` : '',
+    ...(e.canEdit ? ['检查一下这个看板', '新建一个看板'] : [])
+  ].filter(Boolean);
 }
 
 /** 追问建议：看这一轮做了什么，接下来最可能要做什么。最多 3 条 */

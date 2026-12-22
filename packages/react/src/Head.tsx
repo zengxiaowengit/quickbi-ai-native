@@ -40,7 +40,8 @@ export function Head() {
         <button className="icon hd-x" aria-label="全屏" title="全屏" aria-pressed={s.layout.fullscreen} onClick={full}><Icon.full /></button>
         <button className="icon hd-more" aria-label="更多操作" aria-haspopup="true" onClick={menu([...(share ? [{ label: '分享', run: () => ui.panel({ kind: 'share' }) }] : []), ...out, { label: s.layout.fullscreen ? '退出全屏' : '全屏', run: full }])}><Icon.more /></button>
       </div>
-      {d.desc && <p className="bdesc">{d.desc}</p>}
+      {/* 有通栏标题时说明写在标题里，不再重复 */}
+      {d.desc && d.widgets[0]?.style?.look !== 'banner' && <p className="bdesc">{d.desc}</p>}
       <ShareNote />
       <NoAccess />
     </>

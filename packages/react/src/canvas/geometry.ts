@@ -9,7 +9,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 
 /** 画布按宽度分三种摆法：phone 单列；narrow 两列；wide 按 12 栅格的位置。编辑时要看到真实位置，只有手机宽度才用单列 */
 export type Mode = 'phone' | 'narrow' | 'wide';
-export const modeOf = (width: number, editing: boolean): Mode => (width < 560 ? 'phone' : width < 840 && !editing ? 'narrow' : 'wide');
+export const modeOf = (width: number, editing: boolean): Mode => (width < 560 ? 'phone' : width < 760 && !editing ? 'narrow' : 'wide');
 
 /** 两列摆放时每个组件占几列：宽的占两列，窄的占一列；落单的窄组件也占满，不留空洞 */
 export function narrowSpans(ws: { id: string; w: number }[]): Map<string, 1 | 2> {

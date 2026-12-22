@@ -41,14 +41,14 @@
 .anbi .md-t.mute{color:var(--ink2);font-weight:400}
 
 /* 文字组件的外观 */
-.anbi .tx-banner{height:100%;min-height:64px;display:flex;align-items:center;padding:14px 24px;border-radius:4px;background:linear-gradient(100deg,#1e3a8a,#2563eb);color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.anbi .tx-banner{height:100%;min-height:64px;display:flex;align-items:center;padding:14px 24px;border-radius:var(--radius);background:linear-gradient(100deg,#1e3a8a,#2563eb);color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .anbi .tx-banner .rich{line-height:1.5}
 .anbi .tx-banner .md-h1{font-size:22px;line-height:32px;margin:0;letter-spacing:.02em}
 .anbi .tx-banner .rich p{margin:2px 0 0;font-size:14px;color:rgba(255,255,255,.88)}
 .anbi .tx-banner .rich :is(a,.md-t){color:#fff}
 .anbi .tx-banner .rich a{text-decoration:underline}
 .anbi .tx-banner .rich em{background:none}
-.anbi .tx-note{--tx-dot:var(--card);height:100%;display:flex;gap:10px;padding:10px 14px;border-radius:4px;border-left:3px solid var(--pri);background:color-mix(in srgb,var(--pri-bg) 60%,var(--card))}
+.anbi .tx-note{--tx-dot:var(--card);height:100%;display:flex;gap:10px;padding:10px 14px;border-radius:var(--radius-s);border-left:3px solid var(--pri);background:color-mix(in srgb,var(--pri-bg) 60%,var(--card))}
 .anbi .tx-note .tx-i{flex:none;width:16px;height:16px;margin-top:4px;color:var(--pri)}
 .anbi .tx-note .tx-i path{stroke:var(--tx-dot);stroke-width:1.8;stroke-linecap:round}
 .anbi .tx-note .rich{flex:1}
