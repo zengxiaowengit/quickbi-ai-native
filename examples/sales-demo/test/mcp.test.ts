@@ -52,6 +52,9 @@ test('建看板后返回草稿链接和状态；发布后换成正式链接', as
   expect(r.board).toMatchObject({ id: 'mcp1', status: expect.stringContaining('还没发布'), url: expect.stringMatching(/\?draft=1#mcp1$/) });
   expect((await tool('publish_dashboard', {}, h)).json().board).toMatchObject({ status: expect.stringContaining('已发布'), url: expect.stringMatching(/\/#mcp1$/) });
   expect((await tool('update_widget', { widget: 'kpi', patch: { title: '指标' } }, h)).json().board).toMatchObject({ status: '草稿有没发布的修改', url: expect.stringContaining('draft=1') });
+  // 改的不是打开着的那个看板时，链接是被改的那个；删掉的没有链接
+  expect((await tool('update_dashboard', { dashboard: 'product', desc: '按产品看' }, h)).json().board).toMatchObject({ id: 'product', status: '草稿有没发布的修改' });
+  expect((await tool('run_command', { command: 'delete_dashboard', args: { dashboard: 'product' } }, h)).json().board).toBeUndefined();
 });
 
 test('报错说明下一步：缺参数列出参数，写错组件指向 describe_widget', async () => {

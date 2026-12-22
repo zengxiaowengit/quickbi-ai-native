@@ -33,10 +33,10 @@ const mcpTool = (t: Tool & { outputSchema?: object }) => ({
 /** 看板在页面上的地址。draft 表示打开草稿（要有编辑权限） */
 const boardUrl = (id: string, page: string | undefined, draft: boolean) => { const q = `${draft ? '?draft=1' : ''}#${id}`; return page ? new URL(q, page).href : q; };
 /** 修改之后告诉 AI：改的是哪个看板、发布了没有、链接 */
-function boardInfo(e: Engine, page?: string) {
-  if (!e.hasBoard()) return undefined;
-  const id = e.state.dash, s = e.publishState();
-  return { id, title: e.board().title, status: { new: '草稿，还没发布，只有能编辑的人看得到', changed: '草稿有没发布的修改', published: '已发布，和草稿一致' }[s], url: boardUrl(id, page, s !== 'published') };
+function boardInfo(e: Engine, id: string, page?: string) {
+  if (!Object.hasOwn(e.conf.dashboards, id)) return undefined;
+  const s = e.publishState(id);
+  return { id, title: e.conf.dashboards[id].title, status: { new: '草稿，还没发布，只有能编辑的人看得到', changed: '草稿有没发布的修改', published: '已发布，和草稿一致' }[s], url: boardUrl(id, page, s !== 'published') };
 }
 
 /** 游标分页：游标就是下一页从第几项开始 */
@@ -84,9 +84,9 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
     const call = unwrapCall(e, name, args);
     if (call.help) return say(JSON.stringify(call.help));
     ({ name, args } = call);
-    const r = await run(name, args);
-    // 改完带上看板链接和发布状态：AI 要把草稿链接交给用户
-    const board = e.commands[name]?.kind === 'edit' || name === 'open_dashboard' ? boardInfo(e, ctx.page) : undefined;
+    const r = await run(name, args), id = [(r as { dashboard?: unknown } | null)?.dashboard, args.dashboard, e.state.dash].find(x => typeof x === 'string') as string;
+    // 改完带上看板链接和发布状态：AI 要把草稿链接交给用户。命令里指定了看板的，说的是那一个
+    const board = e.commands[name]?.kind === 'edit' || name === 'open_dashboard' ? boardInfo(e, id, ctx.page) : undefined;
     return say(forModel(name, board && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, board } : r));
   } catch (err) { return say(errorForModel(e, name, args, err), true); } });
 }
