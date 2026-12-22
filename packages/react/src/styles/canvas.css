@@ -89,6 +89,7 @@
 /* 两边的透明边框伸进页边距：组件铺满时也有地方按下去框选 */
 .anbi .arrange{margin:0 -16px;border:solid transparent;border-width:0 16px;padding-bottom:180px;min-height:calc(100vh - 240px)}
 .anbi .arrange .cv{min-height:48px}
+.anbi .arrange .cv:has(+.cv-blank){min-height:0}
 .anbi .arrange .ci{transition:transform .18s ease,width .18s ease,height .18s ease;outline:0;user-select:none;-webkit-user-select:none}
 .anbi .arrange .cv[data-still] .ci,.anbi .arrange .ci[data-sizing]{transition:none}
 .anbi .arrange .card{border:1px dashed var(--line)}

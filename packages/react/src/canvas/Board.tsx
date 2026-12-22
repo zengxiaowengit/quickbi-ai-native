@@ -1,6 +1,6 @@
 // 画布：公共区在上、页签在下。宽屏按 12 栅格绝对定位（位置由 stage 直接写到 DOM），窄屏两列、手机单列。
 import { Component, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { areaWidgets, mobileOrder, type WidgetDef } from '@anbi/core';
+import { areaWidgets, mobileOrder, starter, type WidgetDef } from '@anbi/core';
 import { WidgetCard } from '../Card';
 import { useEditing, useEngine, useSide, useUI } from '../context';
 import { explain } from '../data';
@@ -145,7 +145,7 @@ class Guard extends Component<{ title: string; children: ReactNode }, { err: unk
 }
 
 function Blank({ tab, open }: { tab: boolean; open: boolean }) {
-  const e = useEngine(), ui = useUI(), { setSide } = useSide(), edit = useEditing(), what = tab ? '这个页签' : '这个看板';
+  const e = useEngine(), ui = useUI(), { setSide } = useSide(), edit = useEditing(), what = tab ? '这个页签' : '这个看板', eg = starter('bar', e.dataset());
   // 空着的时候下一步就是加组件，直接把组件库打开
   useEffect(() => { if (open) setSide('library'); }, [open, setSide]);
   if (!e.canEdit || e.state.layout.preview) return <div className="blank"><p>{what}还没有内容。</p><p className="sub">请联系看板负责人添加。</p></div>;
@@ -155,7 +155,7 @@ function Blank({ tab, open }: { tab: boolean; open: boolean }) {
       <p>{what}还没有组件</p>
       <p className="sub">{edit ? '从左边的组件库拖过来，或者点一下直接添加。' : '进入编辑，从组件库里挑图表放进来。'}</p>
       <p className="row"><button className="btn pri" onClick={() => { if (!edit) void ui.act('set_layout', { edit: true }); setSide('library'); }}>+ 加组件</button></p>
-      {ui.ask && <p className="sub">也可以告诉 AI 助手：“加一个各区域销售额的柱图，提示里带上利润”。</p>}
+      {ui.ask && 'def' in eg && <p className="sub">也可以告诉 AI 助手：“加一个{eg.def.title}的柱图”。</p>}
     </div>
   );
 }

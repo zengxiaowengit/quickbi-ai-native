@@ -383,6 +383,7 @@
 
 @media(max-width:600px){
 .anbi .k-drawer{top:auto;height:72%;width:100%;border-left:0;border-top:1px solid var(--line);border-radius:var(--radius) var(--radius) 0 0}
+.anbi:has(.k-drawer) .toast{bottom:76px}
 }
 @media(max-width:900px){
 .anbi .modal .dh{flex-wrap:wrap}

@@ -41,6 +41,7 @@ const CASES: Record<string, { ws: WidgetDef[]; board?: Partial<Dashboard>; more?
   crowded: { ws: pair({ dims: ['city'] }), level: 'warn', fixed: true, text: /40 个类别/ },
   slices: { ws: pair({ type: 'pie', dims: ['kind'], style: { labels: true } }), level: 'tip', fixed: true },
   lines: { ws: pair({ type: 'trend', dims: undefined, series: 'kind', style: { smooth: true } }), level: 'tip', fixed: true },
+  steps: { ws: pair({ type: 'funnel', dims: ['kind'], measures: ['amt'] }), level: 'tip', text: /“类2”比上一步“类1”/ },
   'one-point': { ws: pair({ type: 'trend', dims: undefined, range: { preset: 'last1' }, grain: 'day' }), level: 'tip', fixed: true },
   axis: { ws: pair({ style: { axis: { min: 50 } } }), level: 'warn', fixed: true },
   height: { ws: pair({ h: 120 }), level: 'warn', fixed: true },

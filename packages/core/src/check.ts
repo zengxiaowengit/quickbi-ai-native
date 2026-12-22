@@ -25,7 +25,7 @@ export interface BoardCheck {
 /** 规则和它管什么。fix_dashboard 的 rules 参数、技能里的说明都用这些名字 */
 export const RULES: Record<string, string> = {
   query: '取数失败', empty: '没有数据', notes: '指标不能相加所以没出数', scale: '百分比多乘了 100', 'goal-none': '没有目标',
-  crowded: '类别太多', slices: '环图块太多', lines: '折线太多', 'one-point': '走势只有一个点', axis: '柱图的轴不从 0 开始',
+  crowded: '类别太多', slices: '环图块太多', lines: '折线太多', steps: '漏斗后一步比前一步多', 'one-point': '走势只有一个点', axis: '柱图的轴不从 0 开始',
   height: '高度不合适', narrow: '表格太窄', 'title-long': '标题放不下', 'title-same': '标题重复', copy: '两个组件内容一样',
   conflict: '同名指标口径不同', 'time-name': '没写明是日均还是期末', label: '显示的是字段名', unit: '指标没有单位', colors: '同一取值颜色不同',
   'text-token': '文字里的指标写错了', 'text-number': '文字里写死了数字', 'no-date': '没有日期条件', filter: '条件对部分组件不起作用', jump: '跳转的看板没发布', site: '网页或链接打不开', live: '实时看板没开自动刷新',
@@ -81,6 +81,8 @@ export async function checkBoard(e: Engine, brief: (r: Record<string, unknown>) 
       add('warn', 'goal-none', '没有目标，看不出完成率', '写 target（表里的目标指标）；没有目标指标时要有去年同期的数据', { w, fix: t ? patch(w, `目标用${ds.measures[t].label}`, { target: t }) : null });
     }
     if (['bar', 'stack', 'combo'].includes(w.type) && !w.top && !isTime(lv) && cats > CROWDED) add('warn', 'crowded', `有 ${cats} 个类别，太挤`, '设置 top 只看前几名，或改用排行榜 rank', { w, fix: patch(w, '只看前 15，其余合并', { top: 15, other: true }, { top: 15 }) });
+    const up = w.type === 'funnel' ? x.rows.findIndex(r => r.rate > 1) : -1;
+    if (up > 0) add('tip', 'steps', `里“${x.rows[up].step}”比上一步“${x.rows[up - 1].step}”还多，不像漏斗`, '按先后顺序重新排步骤；几项之间没有先后关系就改用柱图 bar 或指标卡 kpi', { w });
     if (w.type === 'pie' && cats > SLICES) add('tip', 'slices', `有 ${cats} 块，小的会合并成“其他”`, '想看清每一项就改用排行榜 rank', { w, fix: patch(w, '改成排行榜', { type: 'rank', top: 10 }, { type: 'rank', top: 10, style: null }, { type: 'rank', top: 10, style: null, rose: null }) });
     if (w.type === 'trend' && w.series) { const n = uniq(x.rows.map(r => r[w.series!])).length; if (n > LINES) add('tip', 'lines', `有 ${n} 条线，不好分辨`, '用条件只留重点，或改成热力图 heat', { w, fix: patch(w, '改成热力图', { type: 'heat', dims: [w.series], series: null }, { type: 'heat', dims: [w.series], series: null, style: null, calc: null, lastYear: null }) }); }
     // 看的人临时选了一天不算，打开时就只有一天才算
