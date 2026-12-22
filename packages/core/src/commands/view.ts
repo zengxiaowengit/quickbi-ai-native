@@ -29,6 +29,7 @@ export const viewCommands: Record<string, CommandDef> = {
       await e.enter(a.dashboard);
       const f = a.filters && await e.checkFilters(a.filters, target.dataset), r = a.range && e.checkRange(a.range, target.dataset);
       e.open(a.dashboard, a.tab);
+      e.track({ type: 'open', board: a.dashboard });
       e.state.back = (f || r) ? from : null;
       if (r) e.setRange(r);
       if (f) e.setFilters(a.filters!, f);

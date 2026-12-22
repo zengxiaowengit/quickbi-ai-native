@@ -189,11 +189,11 @@ describe('长对话', () => {
   const past = [{ q: '哪个区域最高', a: '华东最高。' }];
   test('接着以前的对话：第一条消息带上摘要，之后不重复带', async () => {
     const e = await boot(), { fetch, calls } = fakeOpenAI([[say('好', 'stop')], [say('好', 'stop')]]), { client, calls: c2 } = fakeClient([{ content: [{ type: 'text', text: '好' }] }]);
-    const agent = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'qwen-plus', fetch, history: past });
+    const agent = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'qwen-plus', fetch, memory: { messages: [], turns: past } });
     await agent.send('那利润呢'); await agent.send('再看省份');
     expect(calls[0].body.messages[1].content).toMatch(/用户：哪个区域最高\n你：华东最高。/);
     expect(calls[1].body.messages.at(-1).content).not.toContain('earlier_conversation');
-    await createClaudeAgent(e, { client, history: past }).send('那利润呢');
+    await createClaudeAgent(e, { client, memory: { messages: [], turns: past } }).send('那利润呢');
     expect(c2[0].messages[0].content[0].text).toContain('华东最高。');
   });
 

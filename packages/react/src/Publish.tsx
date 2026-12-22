@@ -6,17 +6,17 @@ import { Modal, when } from './edit/kit';
 import { Icon } from './icons';
 
 export function PublishDialog({ onClose }: { onClose(): void }) {
-  const e = useEngine(), ui = useUI(), id = e.state.dash, d = e.board(), first = e.publishState() === 'new', [check, setCheck] = useState<BoardCheck | null>(null), [bad, setBad] = useState(''), [diff, setDiff] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [n, setN] = useState(0), input = useRef<HTMLInputElement>(null);
+  const e = useEngine(), ui = useUI(), id = e.state.dash, d = e.board(), first = e.publishState() === 'new', shared = d.access === 'menu' && !e.canSharedAccount, can = e.canPublish && !shared, [check, setCheck] = useState<BoardCheck | null>(null), [bad, setBad] = useState(''), [diff, setDiff] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [n, setN] = useState(0), input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   useEffect(() => {
-    if (!e.canPublish) return;
+    if (!can) return;
     let live = true;
     setCheck(null); setBad('');
     e.run('check_dashboard', {}, 'user').then(r => { if (live) setCheck(r); }, x => { if (live) setBad((x as Error).message); });
     const v = e.meta[`published:${id}`]?.version;
     if (v) e.run('get_version', { kind: 'published', id, version: v }, 'user').then(r => { if (live) setDiff(typeof r.diff === 'string' ? r.diff : ''); }, () => {});
     return () => { live = false; };
-  }, [e, id, n]);
+  }, [e, id, n, can]);
   const errors = check?.problems.filter(p => p.level === 'error') ?? [], rest = check?.problems.filter(p => p.level !== 'error') ?? [], fixable = check?.problems.filter(p => p.fix).length ?? 0, last = e.meta[`published:${id}`];
   const go = async () => {
     setBusy(true); setErr('');
@@ -32,9 +32,9 @@ export function PublishDialog({ onClose }: { onClose(): void }) {
       {p.widget && <button className="link" onClick={() => locate(p)}>去看看</button>}
     </li>
   );
-  if (!e.canPublish) return (
+  if (!can) return (
     <Modal title="发布看板" size="sm" onClose={onClose} foot={<><span className="gap" /><button className="btn pri" onClick={onClose}>知道了</button></>}>
-      <div className="pub"><p>你可以改草稿，但没有发布权限。</p><p className="sub">草稿已经保存好了，请找看板管理员来发布。发布之前，看的人{first ? '在目录里看不到这个看板' : '看到的还是线上的版本'}。</p></div>
+      <div className="pub"><p>{shared && e.canPublish ? '这个看板用公共账号查数，能打开的人都会看到公共账号能看的数，你没有发布这种看板的权限。' : '你可以改草稿，但没有发布权限。'}</p><p className="sub">草稿已经保存好了，请找{shared && e.canPublish ? '有这个权限的人' : '看板管理员'}来发布。发布之前，看的人{first ? '在目录里看不到这个看板' : '看到的还是线上的版本'}。</p></div>
     </Modal>
   );
   return (

@@ -63,7 +63,7 @@ React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订�
 ### 保存、冲突和实时同步
 
 - 引擎修改后立即在页面上生效，后台把**变了的文档**提交给配置库（`ConfigStore.commit`），每个改动带上它基于的版本号 `base`。连续的修改排队合并成一次提交。
-- 配置库逐个比对版本号（乐观锁）。有人先改了同一个文档就整体拒绝（409，带上是谁、哪个版本），引擎载入最新内容并提示“XX 刚被谁修改过，你的这次修改没有保存”。网络或服务出错时保留本地修改，15 秒后自动重试；顶栏显示“保存中 / 未保存 · 重试”，关页面前提醒。
+- 配置库逐个比对版本号（乐观锁）。目录不同：几个人同时加看板、挪位置时，服务端按各自的改动自动合并。有人先改了同一个看板或数据集就整体拒绝（409，带上是谁、哪个版本），引擎载入最新内容并提示“XX 刚被谁修改过，你的这次修改没有保存”。网络或服务出错时保留本地修改，15 秒后自动重试；顶栏显示“保存中 / 未保存 · 重试”，关页面前提醒。
 - 配置库在提交时**再校验一次**完整配置（422），不信任客户端。
 - 每次提交得到一个全局修订号。服务端通过 SSE（`/config/events`）推送 `{ revision, keys, by, actor, text }`；其他打开的页面收到后载入最新配置，提示“XX 修改了看板「…」”。涉及这些文档的撤销记录作废（撤销会覆盖别人的修改），其他的保留。
 
@@ -72,11 +72,11 @@ React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订�
 - **历史版本**：每个文档的每个版本都保留（谁、人还是 AI、哪条命令、说明、时间）。`list_versions` / `get_version`（看板会给出和当前内容的逐项差别）/ `restore_version`（恢复本身也是一个新版本）。
 - **回收站**：删除看板或数据集时文档内容置空、历史保留。`list_deleted` 列出，`restore_version` 不传版本号时恢复最近一个未删除的版本。
 - **发布标签**：`create_release` 记录此刻所有文档的版本号；`restore_release` 把全部配置一次性恢复到那个状态（标签之后新建的进回收站），整体是一次修改，可以撤销。大改之前打标签，改坏了整体回退。
-- **审计**：每次提交一行（修订号、时间、用户、`actor`、命令、说明、涉及的文档），`GET /config/audit` 分页查询。
+- **审计**：每次提交一行（修订号、时间、用户、`actor`、命令、说明、涉及的文档），`GET /config/audit` 分页查询。看过、导出过什么另外记在访问记录里（见“访问记录”）。
 
 ### 数据库表
 
-`createRepo(db)` 启动时自动建表；DBA 手工建表可以用 `schemaSql('mysql' | 'sqlite')` 导出语句。
+`createRepo(db)` 启动时自动建表；DBA 手工建表时用 `node dist-server/main.js schema mysql` 导出语句，再把 `ANBI_MIGRATE` 设为 `off`。
 
 | 表 | 内容 |
 |---|---|
@@ -86,13 +86,20 @@ React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订�
 | `anbi_release` | 发布标签：名称、说明、创建人、时间、`docs`（文档 → 版本号） |
 | `anbi_pref` | 个人偏好（收藏、主题） |
 | `anbi_share` | 分享链接：`id`（随机 16 位）、`body`（看板 / 组件引用或问数结果的组件定义，加分享时的条件）、分享人、时间、`expires_at`（空为永久） |
+| `anbi_state` | 库自身的状态，以及多个副本之间“谁来做这件事”的约定 |
+| `anbi_login`、`anbi_session` | 正在进行的登录（十分钟内用一次）；登录会话，只存会话号的哈希，令牌加密保存 |
+| `anbi_ai_session` | AI 会话（MCP、命令接口、问数）：当前看板和条件、撤销记录、对话 |
+| `anbi_access_log` | 访问记录：谁、什么时候、打开 / 查询 / 导出 / 登录，用哪个账号查的 |
+| `anbi_menu_item` | 看板登记到公司菜单的进度 |
 
 提交在一个事务里完成：逐个 `SELECT` 当前版本比对 `base` → 套用改动后 `checkConfig` → `UPDATE ... WHERE version = base`（或 `INSERT`）→ 写历史 → 写提交记录。数据库访问只用到参数化的 `SELECT / INSERT / UPDATE` 和事务（`SqlDb` 接口），自带两种实现：
 
-- `openSqlite(file)`：Node 内置 `node:sqlite`，WAL 模式，单进程部署、开发、测试。
-- `mysqlDb(pool)`：传入 `mysql2/promise` 的连接池（`createPool({ ..., multipleStatements: true })`），多实例部署。多实例时每个实例只能推送自己收到的提交，需要用消息队列或轮询 `GET /health` 的 `revision` 把别的实例的提交转发给 `repo.subscribe` 的订阅方（见“已知限制”）。
+- `openSqlite(file)`：Node 内置 `node:sqlite`，WAL 模式，开发、测试和单机部署。
+- `mysqlDb(pool)`：传入 `mysql2/promise` 的连接池，生产环境用，可以多副本。
 
-`ConfigStore` 是引擎和配置库之间的接口：浏览器用 `createHttpStore({ baseUrl })`，服务端会话用 `repoStore(repo, user)`，测试和离线演示用 `createMemoryStore(seed)`。三者语义一致（乐观锁、校验、历史、回收站、发布、订阅）。
+**多副本**：副本之间不直接通信，都以配置库为准。每个副本每 2 秒看一次修订号，有新的提交就载入并推给自己连着的页面；登录会话、AI 会话都存在库里，请求落到哪个副本都能接着做；同一个 AI 会话同时只在一个副本上执行（带期限的占用，副本突然退出后别的副本能接手）。库断开时继续展示内存里的配置，不能修改。
+
+`ConfigStore` 是引擎和配置库之间的接口：浏览器用 `createHttpStore({ baseUrl })`，服务端按人过滤后的实现是 `userStore`（`view.ts`），测试和离线演示用 `createMemoryStore(seed)`。三者语义一致（乐观锁、校验、历史、回收站、发布、订阅）。
 
 ## 服务端（@anbi/server）
 
@@ -103,33 +110,72 @@ const data = createDataService(repo, { execute: sr.execute, meta, dict, scope })
 const api = createApi({
   repo, data, settings,
   auth: req => userFromSession(req),                        // 返回 null → 401
-  authorize: (user, action) => action === 'ai' || isEditor(user),  // 'edit'：改配置；'ai'：用 AI 接口
+  authorize: (user, action) => action === 'ai' || isEditor(user),  // 谁能做什么，见“权限”
+  visible: menu.visible,                                    // 可选：能看哪些看板
   llm: { protocol: 'openai', upstream: 'https://llm-gateway.example.com/v1', apiKey: process.env.LLM_KEY, model: 'qwen-plus' },  // 可选：页面助手的模型转发，也用于服务端问数
   pageUrl: 'https://bi.example.com/'                        // 可选：分享链接的页面地址，默认是接口地址的上一级
 });
-http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req.url!.slice(4)) : serveStatic(req, res));
+const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、接口、安全头、优雅退出
 ```
 
-- **认证**：`auth(req)` 由接入方实现（会话 Cookie、网关注入的头、Bearer 令牌……）。**授权**只管两件事：谁能改配置（`edit`）、谁能用 AI 接口（`ai`）。数据权限由 SR 按当前用户的身份控制，不在这里。
+完整的生产拼装在 `examples/sales-demo/server/production.ts`：MySQL、StarRocks、公司 IAM、菜单、访问记录、健康检查都从环境变量接上。
+
 - **接口**（挂在 `/api` 下）：
 
 | 路由 | 用途 |
 |---|---|
-| `GET /health`、`GET /me` | 健康检查（含当前修订号）；当前用户、能否编辑、全局设置 |
+| `GET /health`、`GET /ready`、`GET /metrics` | 进程活着没有；能不能接请求；运行指标（见“健康检查和指标”） |
+| `GET /me` | 当前用户、能做什么（编辑、发布、导出、设公共账号、AI、管理）、全局设置、退出登录的地址 |
+| `GET /auth/login`、`/auth/callback`、`/auth/logout` | 页面登录（配置了 `login` 时） |
 | `GET /config`、`POST /config/commit` | 配置快照；提交改动（乐观锁 409、校验 422、无权限 403） |
 | `GET /config/history`、`/config/version`、`/config/deleted`、`GET|POST /config/releases`、`/config/audit` | 历史、某个版本、回收站、发布标签、审计 |
-| `GET /config/events` | SSE 变更推送（每 25 秒心跳） |
+| `GET /config/events` | SSE 变更推送（每 25 秒心跳，登录过期就断开） |
+| `POST /track`、`GET /access-log` | 页面上报打开和导出；查访问记录 |
 | `GET|PUT /prefs` | 个人偏好：`{ favorites, theme? }`，`theme` 只能是 `auto` / `light` / `dark` |
 | `POST /data/<接口>` | 查询服务（见下） |
 | `GET /lineage` | 血缘：表和字段用在哪些数据集、看板、图上（见“对接数据平台”）。没有编辑权限的只看到已发布的 |
 | `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-anbi-session`，同一会话保留查看状态。`GET /tools?format=openai|anthropic` 直接给出两种函数调用的工具格式，返回里的 `guide` 是规则说明 `AI_GUIDE` |
 | `GET /openapi.json` | 同一批命令的 OpenAPI 3.0 文档（每条命令一个 `POST /tools/<命令>`，说明里带 `AI_GUIDE`），Agent 平台从 URL 导入。地址按 `X-Forwarded-Host` / `X-Forwarded-Proto` 和挂载前缀推算，`publicUrl` 可以固定 |
-| `POST /mcp`、`DELETE /mcp` | MCP（Streamable HTTP，JSON 响应模式） |
+| `POST /mcp`、`GET /mcp`、`DELETE /mcp` | MCP（Streamable HTTP，JSON 响应）；`GET` 是清单变化的事件流 |
 | `POST /shares`、`GET /shares/<id>` | 建分享链接（`{ body, expiresDays }`，服务端按当前配置重新校验）；打开分享（看板、组件、数据集已删除时 404，过期 410） |
 | `POST /tools/ask` | 服务端问数（配置了 `llm` 时才有，MCP 里是 `ask` 工具），见“AI 接入” |
 | `POST /llm/chat/completions`、`POST /llm/v1/messages` | 页面助手的模型转发（配置了 `llm` 时，按 `protocol` 只开其中一个：openai 转到 `<upstream>/chat/completions`，Key 以 `Authorization: Bearer` 发送；anthropic 转到 `<upstream>/v1/messages`，Key 以 `x-api-key` 发送）：请求体原样转给上游，流式结果原样返回；需要 `ai` 权限，只接受同源请求，上游连不上时返回 502 |
 
-- 请求体上限 2 MB（413），JSON 错误 400，未知路由 404，服务内部错误只返回通用说明（细节交给 `onError` 记日志）。
+- 请求体上限 2 MB（413），JSON 错误 400，未知路由 404，请求太频繁 429（带 `Retry-After`）。服务内部错误只给一个编号，原因由 `onError` 写进日志，按编号能查到。
+- 会改东西的请求要能看出来自本站：浏览器带的 `Origin` 是本站或 `allowedOrigins` 里的站点；用 Cookie 登录又看不出来源的一律拒绝。
+
+### 登录
+
+- **页面**：`createOidc` 走公司 IAM 的授权码流程（带 PKCE、state、nonce）。登录后的会话存在库里，浏览器只拿到一个会话号（HttpOnly、SameSite=Lax、Secure），库里只有它的哈希；IAM 给的令牌用会话号加密保存。页面打开时没登录就跳去登录，回来还是原来的地址；用着用着过期时，页面上方提示重新登录，没保存的修改还在。
+- **AI 平台、手机应用**：`bearerAuth` 校验 `Authorization: Bearer` 里的 RS256 令牌（签名、签发方、受众、有效期），公钥直接给或从 JWKS 取，换了密钥会自动重新取。
+- `combineAuth(...)` 把几种方式合起来。都要换成同一个用户名：它就是 StarRocks 账号，也是菜单里的账号。
+
+### 权限
+
+| 管什么 | 在哪里定 |
+|---|---|
+| 能看哪些数据（行、列） | StarRocks。查询账号只有两种：登录人自己的账号，或公共账号（看板的 `access` 设成 `menu` 时） |
+| 能看哪些看板 | 公司的菜单。`createApi({ visible })` 返回能看的看板，`null` 表示全部 |
+| 能做什么操作 | `createApi({ authorize })`：`edit` 改配置，`publish` 发布，`export` 导出，`shared-account` 把看板设成用公共账号查数，`ai` 用 AI 接口，`admin` 看全部访问记录。返回 `undefined` 时：`publish`、`shared-account` 跟着 `edit` 走，`export` 允许 |
+
+- 看板权限在每个入口都查：配置、历史、回收站、查数、分享、AI 工具和 MCP 会话、变更推送。只能看一部分的人提交目录时，看不到的看板留在原处，不会被删掉。
+- 分享链接只用来定位：打开分享的看板要有它的菜单权限；问数结果页登录了就能打开，数据按打开人自己的账号查。
+- `createMenuAccess(repo, source)` 对接菜单：结果按人缓存 5 分钟；菜单服务连不上时沿用 30 分钟内的结果，再久就提示稍后再试，不放行。看板新建、改名、移动、发布、删除后在后台登记到菜单，失败了自动重试，不影响保存；登记好之前只有创建人看得到。`httpMenu` 是管理控制台的实现，接口地址、菜单编码、签名方式**待确认**。
+
+### 访问记录
+
+`createAudit` 记录谁在什么时候打开了哪个看板、执行了什么查询、导出了多少行、登录和退出，以及打开人和实际查数的账号（自己的账号还是公共账号）。批量写库，写不进去不影响使用；默认留 180 天。管理员看全部，能编辑的人只看得到自己有权限的看板，看不到 SQL。
+
+### 健康检查和指标
+
+- `/health` 只说明进程活着，给“要不要重启”用。
+- `/ready` 检查配置库、StarRocks、菜单服务，给“要不要分流量”用。启动后还没连通过算不可用（503）；连通过以后再断只算降级（200，`degraded`），因为配置和缓存里的数据还能看。准备退出时返回 503。
+- `/metrics` 是 Prometheus 文本：请求数和耗时、查询数和耗时（成功、失败、取消分开）、StarRocks 上正在执行和排队的查询数、连不上的 FE 数、缓存命中、错误、限流、在线页面数、待写的访问记录。
+- 这三个地址在根路径和 `/api` 下都有。直接连到副本上才给细节，经过代理来的 `/ready` 只给结论，`/metrics` 要服务令牌。
+
+### 给公司其他系统的令牌
+
+`parseServiceTokens` 解析固定令牌，每个只能读指定的几个接口：`/lineage`（中台拉取数据血缘）、`/access-log`、`/metrics`。它不代表任何人，不能查数、不能改东西。
 
 ### 查询服务
 
@@ -170,7 +216,7 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 | 数据范围说明 | `createScopeSource` | 读行策略（`authz_scope.v_row_policy`、`authz_rule.v_row_rule`、`v_row_dim`）和本人的权限值（`user_data_scope`、`scope_all*` 角色）。只做说明，过滤由 StarRocks 完成 |
 
 - **选表建数据集**（`draft_dataset`）：给一张表或一条 SELECT，按登记的说明自动写好维度、指标、中文名、单位、数值性质、粒度、编码、上下级；算好的比率如果同表有分子分母就改成公式。拿不准的判断写进 `notes`，人核对后再保存。
-- **血缘**：`GET /lineage?table=&column=&dataset=`（命令 `list_lineage`）给出 表和字段 → 数据集（负责人）→ 看板（是否发布）→ 图、查询条件，结构带版本号（`version: 1`），供中台评估“改这张表影响谁”。SQL 数据集里确定不了是哪一列的，`column` 为 null。
+- **血缘**：`GET /lineage?table=&column=&dataset=`（命令 `list_lineage`）给出 表和字段 → 数据集（负责人）→ 看板（是否发布）→ 图、查询条件，结构带版本号（`version: 1`），供中台评估“改这张表影响谁”。中台用服务令牌来拉（见“给公司其他系统的令牌”），登录的人只看得到自己有权限的看板。SQL 数据集里确定不了是哪一列的，`column` 为 null。
 - 表或列不见了：报错说清是哪个数据集的哪个字段、用到哪一列、找谁。
 
 ## 组件的显示设置和快速计算
@@ -298,7 +344,7 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 - 对外的名称是“ANBI”。实现了 `initialize`（协议版本协商，`instructions` 是 `AI_GUIDE`，分配 `Mcp-Session-Id`）、`tools/list`（分页）、`tools/call`、`prompts`（做一张报表、检查一张报表、核对数字）、`resources`（组件说明、数据集说明、看板定义）、`ping`；`GET /mcp` 是事件流，工具有变化时通知客户端。支持协议版本 2025-11-25、2025-06-18、2025-03-26。
 - 工具就是引擎命令（去掉 `ui` 命令；没有编辑权限的用户只拿到查看类工具），名称后标明只读、修改还是危险，带 `readOnlyHint`、`destructiveHint`、`idempotentHint`。
 - 修改类工具和 `open_dashboard` 的结果带 `board: { id, title, status, url }`。没发布的给草稿链接 `?draft=1#<看板 id>`，有编辑权限的人打开就能看草稿。
-- 每个 MCP 会话在服务端有一个无界面引擎（`createSessions`）：有自己的当前看板和条件，配置直接读写配置库。同一会话的调用排队执行；修改类调用等到写进配置库才返回，保存冲突作为错误返回给 AI（“XX 刚被谁修改过”），它重新读取后再改。会话空闲 30 分钟回收。
+- 每个 MCP 会话在服务端有一个无界面引擎（`createSessions`）：有自己的当前看板和条件，配置直接读写配置库。状态存在库里，落到哪个副本都能接着做；同一会话的调用排队执行；修改类调用等到写进配置库才返回，保存冲突作为错误返回给 AI（“XX 刚被谁修改过”），它重新读取后再改。会话空闲 2 小时作废。
 - 浏览器发起的请求校验 `Origin`（默认只允许同源，`allowedOrigins` 可配置），防 DNS 重绑定。
 - 典型流程（`AI_GUIDE` 和技能里写明了）：弄清问题 → `list_datasets`、`describe_data` 找数据 → 出设计稿给人确认 → `create_dashboard` → `check_dashboard`、`fix_dashboard` → `reconcile` 核对数字 → 交草稿链接，由人决定发布。
 
@@ -309,7 +355,7 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 - 参数 `{ question, conversation?, expires_days?, timeout_seconds? }`，返回 `{ text, conversation, turn, basis, shares: [{ title, url, embed, expires_at }] }`；`basis` 是回答依据的每次查询（数据集、指标、条件）。MCP 里 `text` 放在 `content`，整个对象放在 `structuredContent`。
 - 服务端为每个对话开一个只读、无界面的会话引擎（`ask:<对话 id>`），工具只有查看类命令和 `share`；用和页面助手同一个适配器（按 `llm.protocol` 动态加载），系统提示词是 `AI_GUIDE` + `ASK_PROMPT` + 接入方的 `llm.instructions`（业务口径）。
 - `ASK_PROMPT` 要求：先查数再下结论；已有看板或组件能回答时分享它，否则用 1–4 个组件生成结果页；结论用纯文本，最后一行给出链接。
-- 对话属于发起人，别人传同一个 `conversation` 返回 403；隔一段时间不用就回收引擎，但问答文字留 24 小时，接着问会带上前文；同一对话的提问排队，超时返回 504，客户端断开或取消时立刻停下。
+- 对话属于发起人，别人传同一个 `conversation` 返回 403；一天内都能接着问，对话太长时之前的只带文字；同一对话的提问排队，超时返回 504，客户端断开或取消时立刻停下。
 - 数据按提问人的身份查，和页面上一样受 StarRocks 权限控制。
 
 ### 分享和嵌入
@@ -394,18 +440,23 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 
 ```bash
 pnpm build                                        # 页面 → dist/，服务端 → dist-server/main.js
-PORT=8080 ANBI_DB=/data/anbi.db node examples/sales-demo/dist-server/main.js
+PORT=8080 node examples/sales-demo/dist-server/main.js                    # 演示模式：SQLite、模拟数据、不用登录
+ANBI_MODE=production node examples/sales-demo/dist-server/main.js         # 生产模式：MySQL、StarRocks、公司登录
+docker build -f deploy/Dockerfile -t <仓库>/anbi:<版本> .                  # 镜像，默认就是生产模式
 ```
 
-- `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块（接 MySQL 时另装 `mysql2`）。页面默认取它旁边的 `dist/`，可以用 `ANBI_STATIC` 指定；`ANBI_FRAME` 填允许用 iframe 嵌入的站点（空格分隔），输出 CSP `frame-ancestors`，不填时 `X-Frame-Options: SAMEORIGIN`。`ANBI_PUBLIC_URL` 固定对外的接口地址（OpenAPI 文档和分享链接用），`ANBI_LLM_URL` / `ANBI_LLM_MODEL` / `ANBI_LLM_KEY` / `ANBI_LLM_PROTOCOL` / `ANBI_LLM_FALLBACKS` 配置页面助手和服务端问数的模型（OpenAI 兼容或 Anthropic，见 [从 0 开始](GETTING-STARTED.md) 第 4 步）。启动目录下有 `.env.local` 时读进来（已经设置的环境变量优先），模板见 `examples/sales-demo/.env.example`。完整步骤见 [从 0 开始](GETTING-STARTED.md)。
-- 静态资源：`/assets/*` 长缓存（文件名带哈希），其余 `no-cache`，单页应用回退到 `index.html`，防目录穿越，带 `nosniff`、`Referrer-Policy`、`X-Frame-Options`。
-- 收到 SIGTERM / SIGINT 时停止接收请求、关闭会话和数据库后退出。
-- 首次启动库是空的时候写入初始配置（`repo.seed`），之后的修改都在库里。生产环境通常不需要出厂看板：由管理员、业务人员或 AI 在界面 / 接口上创建。
-- Node 24 的 `node:sqlite` 会打印一条 ExperimentalWarning，不影响使用；多实例部署用 MySQL。
+- 全部环境变量和说明在 `deploy/env.example`。生产模式缺了哪些，启动时一次列全。启动目录下有 `.env.local` 时读进来（已经设置的环境变量优先）。
+- `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块；生产模式另要 `mysql2`，镜像里已经装好。
+- 页面和接口在同一个地址下，可以挂在子路径里（`ANBI_PUBLIC_URL=https://bi.example.com/anbi/`），代理原样转发，不要去掉路径。代理要传 `X-Forwarded-For`；`/api/config/events` 和 `/api/llm` 是流式返回，不要缓冲，空闲超时大于 30 秒。
+- 探针：存活用 `/health`，就绪用 `/ready`，都直接访问容器端口。
+- 退出：收到 SIGTERM 后 `/ready` 先变成 503，5 秒后（`ANBI_DRAIN_MS`）停收新请求、断开推送（页面自动连到别的副本），等在途请求做完（最多 30 秒），写完访问记录、关库再退出。编排平台的等待时间设成 45 秒以上。
+- 静态资源：`/assets/*` 长缓存（文件名带哈希），其余 `no-cache`，没有扩展名的地址回退到 `index.html`。页面带内容安全策略：脚本只认自己的文件，能嵌本系统的站点由 `ANBI_FRAME` 决定。
+- 演示模式首次启动时写入示例看板；生产模式从空库开始，由管理员、业务人员或 AI 在界面 / 接口上创建。
 
 ## 已知限制和后续工作
 
-- 多实例部署时，SSE 推送只覆盖本实例收到的提交，需要接消息队列（或轮询修订号）把其他实例的提交转给 `repo.subscribe`。
+- 限流按副本各算各的：有几个副本，总上限就是几倍。
+- MCP 的取消通知落到别的副本上时停不下正在执行的调用，要等客户端断开或超时。
 - 没有审批流：编辑权限内的修改立即生效，依靠版本历史、发布标签和回滚兜底。需要“改完先审核再生效”时，可以在 `authorize` 之外加草稿空间（另一组文档键）。
 - StarRocks、数据网关、平台字典只用假连接和模拟网关测过，还没有连过真实环境。平台字典接口还没有定稿。
 - ECharts 打包后约 214 KB（gzip），已经单独成块，可以按图表类型进一步拆分。

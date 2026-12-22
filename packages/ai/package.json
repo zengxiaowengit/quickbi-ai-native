@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./agent": "./src/agent.ts",
     "./claude": "./src/claude.ts",
     "./openai": "./src/openai.ts",
     "./styles.css": "./src/styles.css"

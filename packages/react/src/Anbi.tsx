@@ -140,7 +140,7 @@ function Shell(p: AnbiProps) {
     sync();
     addEventListener('hashchange', sync);
     return () => removeEventListener('hashchange', sync);
-  }, [e, act, hash]);
+  }, [e, act, hash, showToast]);
   const first = useRef(true);
   useEffect(() => {
     if (!hash || !s.dash) return;
