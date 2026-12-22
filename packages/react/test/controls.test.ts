@@ -6,7 +6,7 @@ import { childrenOf, fromState, isEmpty, reach, summary, toFilter, valueKey } fr
 import { buildTree, isAll, stateOf, toggle, visibleRows } from '../src/controls/tree';
 import { insertAt, moveTo } from '../src/edit/drag';
 import { below, levelChains } from '../src/edit/fields';
-import { matchField, widgetFields } from '../src/edit/match';
+import { matchField, fieldsIn } from '../src/edit/match';
 
 const info = { from: '2025-03-10', to: '2026-06-18' };
 
@@ -123,7 +123,7 @@ test('换数据集时的字段对应：同名、名称相同、同一列、名�
   expect(matchField(A, B, 'cust')).toEqual({ to: 'c', how: 'column' });
   expect(matchField(A, B, 'amt')).toEqual({ to: 'amount', how: 'like' });
   expect(matchField(A, B, 'desk')).toEqual({ to: null, how: 'none' });
-  expect(widgetFields(W('x', { sort: { key: 'amt', desc: true }, dims: ['month'], filters: [{ field: 'area', values: ['a'] }], text: '{{fee:yoy}}' }), A).sort()).toEqual(['amt', 'area', 'fee']);
+  expect(fieldsIn(W('x', { sort: { key: 'amt', desc: true }, dims: ['month'], filters: [{ field: 'area', values: ['a'] }], text: '{{fee:yoy}}' }), A).sort()).toEqual(['amt', 'area', 'fee']);
 });
 
 test('登记了上下级的维度连成层级', () => {

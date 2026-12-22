@@ -1,7 +1,7 @@
 // 数据从哪来：找一张现成的表，或写一条 SQL。选好后自动带出全部字段。
-import { useEffect, useState } from 'react';
-import { checkSql, type Dataset, type Preview, type TableInfo } from '@anbi/core';
-import { Notice, Seg, useRun } from '../kit';
+import { Fragment, useEffect, useState } from 'react';
+import { checkSql, type AccessResult, type Dataset, type Preview, type TableInfo } from '@anbi/core';
+import { Line, Notice, Seg, TextBox, useRun, when } from '../kit';
 
 const RANK = { authoritative: 0, normal: 1, deprecated: 3 } as const, TABLE = /^[A-Za-z_]\w*\.[A-Za-z_]\w*$/;
 /** 权威表在前，不建议用的在最后；同一类里能查的在前 */
@@ -23,22 +23,41 @@ export function NewSource({ onDraft }: { onDraft(ds: Dataset, notes: string[]): 
 }
 
 function TableList({ onPick, busy }: { onPick(table: string): void; busy: boolean }) {
-  const [q, setQ] = useState(''), [list, setList] = useState<TableInfo[] | null>(null), { run, err } = useRun(), k = q.trim(), direct = TABLE.test(k) && !list?.some(t => t.name === k);
+  const [q, setQ] = useState(''), [list, setList] = useState<TableInfo[] | null>(null), [ask, setAsk] = useState(''), { run, err } = useRun(), k = q.trim(), direct = TABLE.test(k) && !list?.some(t => t.name === k);
   useEffect(() => { let live = true; const tm = setTimeout(() => { void run<{ tables: TableInfo[] }>('search_tables', { q: k }).then(r => { if (live && r) setList(sortTables(r.tables)); }); }, k ? 300 : 0); return () => { live = false; clearTimeout(tm); }; }, [k, run]);
   return <>
     <input type="search" className="inp" autoFocus placeholder="按业务名称找，如“营业部 日成交额”，也可以直接写 库名.表名" aria-label="找表" value={q} onChange={ev => setQ(ev.target.value)} />
     <div className="ds-tables" role="group" aria-label="找到的表">
       {direct && <button type="button" disabled={busy} onClick={() => onPick(k)}><b>直接用 <span className="k-mono">{k}</span></b><small>按表结构带出字段</small></button>}
-      {list?.map(t => (
-        <button key={t.name} type="button" disabled={busy} className={t.status} onClick={() => onPick(t.name)}>
-          <b>{t.title ?? t.name}{t.status === 'authoritative' && <em className="ds-ok">权威表</em>}{t.status === 'deprecated' && <em className="ds-no">不建议用</em>}{t.access === false && <em className="ds-wn">没有权限</em>}</b>
-          <small className="k-mono">{t.name}</small>{t.desc && <small>{t.desc}</small>}
-        </button>
-      ))}
+      {list?.[0]?.asOf && <Notice>数据平台暂时连不上，下面是 {when(list[0].asOf)} 读到的。</Notice>}
+      {list?.map(t => { const no = t.access === false; return (
+        <Fragment key={t.name}>
+          <button type="button" disabled={busy} className={t.status} aria-expanded={no ? ask === t.name : undefined} onClick={() => (no ? setAsk(ask === t.name ? '' : t.name) : onPick(t.name))}>
+            <b>{t.title ?? t.name}{t.status === 'authoritative' && <em className="ds-ok">权威表</em>}{t.status === 'deprecated' && <em className="ds-no">不建议用</em>}{no && <em className="ds-wn">没有权限，点开申请</em>}</b>
+            <small className="k-mono">{t.name}</small>{(t.desc || t.grain) && <small>{[t.desc, t.grain].filter(Boolean).join('；')}</small>}
+            {(t.owner || !!t.matched?.length) && <small>{[t.owner && `负责人 ${t.owner}`, t.matched?.length && `有字段 ${t.matched.join('、')}`].filter(Boolean).join(' · ')}</small>}
+          </button>
+          {no && ask === t.name && <Apply t={t} />}
+        </Fragment>
+      ); })}
       {list && !list.length && !direct && <p className="ds-none">没有找到“{k}”。换个说法，或者直接写 库名.表名。</p>}
       {err && !direct && <Notice>{err}</Notice>}
     </div>
   </>;
+}
+
+/** 申请查一张表：写清用途和期限，交给表的负责人审批 */
+function Apply({ t }: { t: TableInfo }) {
+  const [purpose, setPurpose] = useState(''), [days, setDays] = useState(90), [done, setDone] = useState<AccessResult | null>(null), { run, busy, err } = useRun();
+  if (done) return <Notice tone="good">{done.message}{done.id && `（单号 ${done.id}）`}{done.url && <> <a className="link" href={done.url} target="_blank" rel="noreferrer">看进度</a></>}</Notice>;
+  return (
+    <div className="ds-apply">
+      <TextBox area={2} label="用途" max={200} placeholder="用来做什么，审批人据此判断，如“零售业务部月度客户经营分析”" value={purpose} onChange={setPurpose} />
+      <Line label="用多久"><Seg label="用多久" items={[[30, '30 天'], [90, '90 天'], [365, '1 年'], [0, '长期']] as [number, string][]} cur={days} onPick={setDays} /></Line>
+      <div><button type="button" className="btn pri" disabled={busy || !purpose.trim()} onClick={async () => setDone((await run<AccessResult>('request_access', { table: t.name, purpose: purpose.trim(), days })) ?? null)}>{busy ? '正在提交…' : '提交申请'}</button></div>
+      {err && <Notice tone="bad">{err}</Notice>}
+    </div>
+  );
 }
 
 /** SQL 有没有问题；没有时为空 */

@@ -1,7 +1,7 @@
 // 组件编辑器的计算：换图、换数据集、放字段后，配置仍然有效，能留的设置都留着。
 import { builtinWidgets, checkWidget, type BIConfig, type Dashboard, type Dataset, type WidgetDef } from '@anbi/core';
 import { describe, expect, test } from 'vitest';
-import { boardFields, matchFields, widgetFields } from '../src/edit/match';
+import { boardFields, matchFields, fieldsIn } from '../src/edit/match';
 import { tabCommands } from '../src/edit/tabs';
 import { batchItems } from '../src/edit/widget/batch';
 import { addField, autoTitle, fitDataset, fitType, restore, setSlot, toType, withStyle } from '../src/edit/widget/model';
@@ -56,7 +56,7 @@ describe('放字段', () => {
   });
 });
 test('换数据集：名称相同的字段对应过去，对不上的去掉、缺的补上', () => {
-  const w: WidgetDef = { ...bar, filters: [{ field: 'city', values: ['值1'] }, { field: 'kind', values: ['值1'] }], tips: ['eq'] }, ks = widgetFields(w, ds), m = matchFields(ds, other, ks), n = fitDataset(w, Object.fromEntries(ks.map(k => [k, m[k].to])), types, other);
+  const w: WidgetDef = { ...bar, filters: [{ field: 'city', values: ['值1'] }, { field: 'kind', values: ['值1'] }], tips: ['eq'] }, ks = fieldsIn(w, ds), m = matchFields(ds, other, ks), n = fitDataset(w, Object.fromEntries(ks.map(k => [k, m[k].to])), types, other);
   expect(n).toMatchObject({ dims: ['region'], measures: ['amount'], filters: [{ field: 'kind', values: ['值1'] }], sort: { key: 'amount' }, style: { names: { amount: '费' } } });
   expect(n.drill ?? n.tips).toBeUndefined();
   expect(() => ok(n, 'b')).not.toThrow();

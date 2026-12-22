@@ -1,10 +1,10 @@
 // 数据集：找表或写 SQL → 自动带出字段 → 调整、预览 → 保存。人和 AI 建数据集走同一条命令 save_dataset，会检查所有在用的看板。
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { checkDataset, checkSql, clone, derived, isTime, TIME_DIMS, type Column, type Dataset, type Grain, type Preview, type TableMeta } from '@anbi/core';
+import { checkDataset, checkSql, clone, derived, isTime, TIME_DIMS, type Column, type Dataset, type Grain, type Lineage, type Preview, type TableMeta } from '@anbi/core';
 import { useEngine, useUI } from '../context';
 import { CalcList } from './dataset/Calc';
 import { FieldTable } from './dataset/Fields';
-import { boardsOf, clean, drop, type BoardUse, type Lineage } from './dataset/model';
+import { boardsOf, clean, drop, type BoardUse } from './dataset/model';
 import { NewSource, PreviewTable, SqlBox } from './dataset/Source';
 import { dimOpts, fieldName, measureOpts } from './fields';
 import { Combo, Field, Line, Modal, Notice, Picker, Seg, Switch, Tabs, TextBox, useRead, useRun } from './kit';
@@ -32,7 +32,7 @@ export function DatasetPanel({ id, onClose, onSaved }: { id?: string; onClose():
 
 function DatasetForm({ id, dirty, onSaved, onDeleted }: { id?: string; dirty(v: boolean): void; onSaved(id: string): void; onDeleted(): void }) {
   const e = useEngine(), ui = useUI(), orig = id ? e.conf.datasets[id] : undefined, { run, busy, err } = useRun(), [ds, setDs] = useState<Dataset | null>(orig ? clone(orig) : null), [tab, setTab] = useState<Tab>('fields'), [notes, setNotes] = useState<string[]>([]), [cols, setCols] = useState<Column[]>([]), [rows, setRows] = useState<Preview | null>(null);
-  const uses = useRead<Lineage>('list_lineage', { dataset: id }, [id, orig]), boards = useMemo(() => (id ? boardsOf(uses.data, id) : []), [uses.data, id]);
+  const uses = useRead<Lineage>('list_lineage', { dataset: id }, [id, orig]), boards = useMemo(() => (id ? boardsOf(uses.data) : []), [uses.data, id]);
   const checked = useMemo(() => { if (!ds) return ''; try { checkDataset(clone(ds)); return ''; } catch (x) { return (x as Error).message.replace(/^数据集 \S+?的?(?=[\u4e00-\u9fff])/, ''); } }, [ds]), changed = !!ds && JSON.stringify(ds) !== JSON.stringify(orig ?? null);
   useEffect(() => dirty(changed)); // 切换、关闭前问一句
   // 表里全部的列：没用到的也列出来，随时能加

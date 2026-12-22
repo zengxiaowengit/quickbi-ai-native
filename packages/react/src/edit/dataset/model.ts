@@ -1,5 +1,5 @@
 // 数据集面板的计算：改字段用途和编号、公式里的中文名和编号互换、试算、哪些图在用。都是纯函数，单独测试。
-import { derived, exprRefs, fillDerived, parseExpr, refsOf, type Column, type Dataset, type DimDef, type MeasureDef, type Row } from '@anbi/core';
+import { derived, exprRefs, fillDerived, parseExpr, refsOf, type Column, type Dataset, type DimDef, type Lineage, type MeasureDef, type Row } from '@anbi/core';
 
 export type Role = 'dim' | 'measure' | '';
 export interface FieldRow { key: string; role: Role; column: string; type?: string; info?: Column }
@@ -82,13 +82,14 @@ export function tryMeasure(ds: Dataset, k: string, rows: Row[]): number | null {
 
 // ———————————————————— 用在哪里 ————————————————————
 
-/** list_lineage 返回的内容里界面要用的部分 */
-export interface Lineage { tables: { datasets: { id: string; boards: BoardUse[] }[] }[] }
-export interface BoardUse { id: string; title: string; published: boolean; widgets: { id: string; title: string; type: string; fields: string[] }[]; controls: { id: string; label: string; fields: string[] }[] }
+export type BoardUse = Lineage['tables'][number]['datasets'][number]['boards'][number];
 /** 一个 SQL 数据集会用到几张表，每张表下都列一遍看板，这里合成一份 */
-export function boardsOf(l: Lineage | undefined, dsId: string): BoardUse[] {
+export function boardsOf(l: Lineage | undefined): BoardUse[] {
   const out = new Map<string, BoardUse>();
-  for (const b of l?.tables.flatMap(t => t.datasets).filter(d => d.id === dsId).flatMap(d => d.boards) ?? []) if (!out.has(b.id)) out.set(b.id, b);
+  for (const b of l?.tables.flatMap(t => t.datasets).flatMap(d => d.boards) ?? []) {
+    const old = out.get(b.id), more = <T extends { id: string; fields: string[] }>(a: T[], c: T[]) => { const m = new Map(a.map(x => [x.id, x])); for (const x of c) m.set(x.id, { ...x, fields: [...new Set([...(m.get(x.id)?.fields ?? []), ...x.fields])] }); return [...m.values()]; };
+    out.set(b.id, old ? { ...b, widgets: more(old.widgets, b.widgets), controls: more(old.controls, b.controls) } : b);
+  }
   return [...out.values()];
 }
 /** 字段被哪些图、哪些条件用到（用到公式指标的，也算用到公式里的每个指标） */

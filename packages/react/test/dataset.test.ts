@@ -1,7 +1,7 @@
 // 数据集面板的计算：改用途、改编号、公式换算和试算、使用情况、找表排序。
-import { checkDataset, type Column, type Dataset } from '@anbi/core';
+import { checkDataset, type Column, type Dataset, type Lineage } from '@anbi/core';
 import { describe, expect, test } from 'vitest';
-import { boardsOf, datasetDiff, drop, exprToText, fieldRows, renameKey, setRole, textToExpr, tryMeasure, usesOf, type Lineage } from '../src/edit/dataset/model';
+import { boardsOf, datasetDiff, drop, exprToText, fieldRows, renameKey, setRole, textToExpr, tryMeasure, usesOf } from '../src/edit/dataset/model';
 import { sortTables, sqlErr } from '../src/edit/dataset/Source';
 
 const ds: Dataset = {
@@ -53,8 +53,10 @@ describe('公式', () => {
   });
 });
 test('用在哪里：几张表下的同一个看板只列一次，按字段数出用到的地方', () => {
-  const b = { id: 'x', title: '总览', published: true, widgets: [{ id: 'w1', title: '走势', type: 'trend', fields: ['rate', 'fee', 'cost'] }], controls: [{ id: 'c', label: '大区', fields: ['area'] }] }, l: Lineage = { tables: [{ datasets: [{ id: 'a', boards: [b] }] }, { datasets: [{ id: 'a', boards: [b] }, { id: 'z', boards: [{ ...b, id: 'y' }] }] }] };
-  expect(boardsOf(l, 'a')).toEqual([b]);
+  const b = { id: 'x', title: '总览', published: true, widgets: [{ id: 'w1', title: '走势', type: 'trend', fields: ['rate', 'fee', 'cost'] }], controls: [{ id: 'c', label: '大区', fields: ['area'] }] }, at = (table: string, x: typeof b) => ({ table, datasets: [{ id: 'a', title: '权益', owner: null, level: 'table' as const, fields: [], boards: [x] }] });
+  // 关联两张表的 SQL 数据集：同一张图在两张表下各列出自己用到的字段
+  const l: Lineage = { version: 1, tables: [at('t.a', { ...b, widgets: [{ ...b.widgets[0], fields: ['rate', 'fee'] }] }), at('t.b', { ...b, widgets: [{ ...b.widgets[0], fields: ['cost'] }], controls: [] })] };
+  expect(boardsOf(l)).toEqual([b]);
   expect(usesOf([b], 'cost').map(u => u.name)).toEqual(['走势']);
   expect(usesOf([b], 'area').map(u => u.name)).toEqual(['查询条件「大区」']);
   expect(usesOf([b], 'branch')).toEqual([]);

@@ -429,7 +429,7 @@ export interface TableMeta extends TableInfo {
   realtime?: boolean;
   columns: Column[];
   /** 表上登记的口径和参考 SQL，写 SQL 数据集时照着写 */
-  metrics?: { name: string; desc?: string; sql?: string }[];
+  metrics?: { name: string; desc?: string; unit?: string; sql?: string }[];
   joins?: { table: string; on: string; desc?: string }[];
   notes?: string[];
 }

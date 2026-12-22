@@ -4,7 +4,7 @@ import { PRESETS, type Filter, type PresetKey, type WidgetDef } from '@anbi/core
 import { useEngine, useUI } from '../context';
 import { FieldMap, mapOf, startMap, type FieldMapping } from './FieldMap';
 import { Combo, Line, Modal, Notice, NumBox, Section, Seg, Select, useRun } from './kit';
-import { widgetFields } from './match';
+import { fieldsIn } from './match';
 import { batchItems, usesData, type BatchChange } from './widget/batch';
 import { Filters, ready } from './widget/Filters';
 
@@ -26,7 +26,7 @@ export function BatchEditor({ ids, onClose }: { ids: string[]; onClose(): void }
     if (!id) { setTo(''); setMap({}); return; }
     try { await e.prepare(id); } catch (x) { return ui.toast((x as Error).message); }
     const f = e.dataset(src); setTo(id); setList([]);
-    setMap(startMap(f, e.dataset(id), [...new Set(ws.filter(w => (w.dataset ?? main) === src).flatMap(w => widgetFields(w, f)))]));
+    setMap(startMap(f, e.dataset(id), [...new Set(ws.filter(w => (w.dataset ?? main) === src).flatMap(w => fieldsIn(w, f)))]));
   };
   const flag = (k: keyof BatchChange['style']) => (style[k] == null ? '' : style[k] ? 'on' : 'off'), put = (k: keyof BatchChange['style'], v: unknown) => setStyle(s => { const { [k]: _k, ...rest } = s; return v === undefined ? rest : { ...rest, [k]: v }; });
   return (

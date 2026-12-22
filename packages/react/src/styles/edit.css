@@ -320,6 +320,8 @@
 .anbi .ds-base .k-lt{width:110px}
 /* 新建：找表、写 SQL */
 .anbi .ds-new{flex:1;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:2px 2px 20px}
+.anbi .ds-new>*{flex:none}
+.anbi .ds-new>.ds-tables{flex:0 1 auto;min-height:0}
 .anbi .ds-new>.seg{align-self:flex-start}
 .anbi .ds-tables{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:5px;overflow:auto}
 .anbi .ds-tables>button{display:flex;flex-direction:column;gap:1px;padding:9px 12px;text-align:left;border-bottom:1px solid var(--line2)}
@@ -330,6 +332,7 @@
 .anbi .ds-tables em{font:normal 11px/16px var(--font);padding:0 5px;border-radius:3px;border:1px solid currentColor}
 .anbi .ds-tables em.ds-ok{color:var(--good)}.anbi .ds-tables em.ds-wn{color:var(--warn)}.anbi .ds-tables em.ds-no{color:var(--bad)}
 .anbi .ds-tables .k-note{border-radius:0}
+.anbi .ds-apply{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;border-bottom:1px solid var(--line2);background:var(--hover)}
 
 /* 历史、检查 */
 .anbi .hs{display:flex;flex-direction:column;gap:12px;padding-top:14px;min-height:320px}

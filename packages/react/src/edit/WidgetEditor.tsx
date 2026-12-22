@@ -8,7 +8,7 @@ import { useEngine, useUI } from '../context';
 import { DatasetPanel } from './DatasetPanel';
 import { fieldName } from './fields';
 import { Modal, Notice, Tabs, useRun } from './kit';
-import { matchFields, widgetFields } from './match';
+import { matchFields, fieldsIn } from './match';
 import { ActForm } from './widget/ActForm';
 import { DataForm } from './widget/DataForm';
 import { FieldList } from './widget/Fields';
@@ -49,7 +49,7 @@ export function WidgetEditor({ id, onClose }: { id?: string; onClose(): void }) 
   async function changeDataset(to: string) {
     if (to === ds.id) return;
     try { await e.prepare(to); } catch (x) { return ui.toast((x as Error).message); }
-    const nd = e.dataset(to), ks = widgetFields(draft, ds), m = matchFields(ds, nd, ks), miss = ks.filter(k => !m[k].to);
+    const nd = e.dataset(to), ks = fieldsIn(draft, ds), m = matchFields(ds, nd, ks), miss = ks.filter(k => !m[k].to);
     before.current = null; delete e.state.widgets[PREVIEW];
     setDraft(prune({ ...fitDataset(draft, Object.fromEntries(ks.map(k => [k, m[k].to])), e.types, nd), dataset: to === e.board().dataset ? undefined : to }));
     setLost(miss.length ? `「${nd.title}」里没有${miss.map(k => fieldName(ds, k)).join('、')}，已经去掉。` : '');
