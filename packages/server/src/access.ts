@@ -1,4 +1,4 @@
-// “只按菜单”的看板用平台账号查数，打开的人看到的都一样。为了不让人借它查别的数据，
+// “只按菜单”的看板用公共账号查数，打开的人看到的都一样。为了不让人借它查别的数据，
 // 服务端检查：看板已发布且权限方式是 menu，请求用到的数据集和字段都确实在这个看板里。
 import { BIError, boardControls, expandMeasures, isTime, type BIConfig, type Dashboard, type Dataset, type Filter } from '@anbi/core';
 
@@ -22,12 +22,12 @@ export function fieldsOf(d: Dashboard, conf: BIConfig, dsId: string): Set<string
   return out;
 }
 
-/** 这次查询用谁的账号：self 打开人自己；platform 平台账号 */
+/** 这次查询用谁的账号：self 打开人自己；platform 公共账号 */
 export function accountOf(conf: BIConfig, board: string | undefined, ds: Dataset, fields: string[]): 'self' | 'platform' {
   const d = board && Object.hasOwn(conf.published ?? {}, board) ? conf.published[board] : null;
   if (!d || d.access !== 'menu') return 'self';
   if (!d.widgets.some(w => (w.dataset ?? d.dataset) === ds.id) && d.dataset !== ds.id) return 'self';
   const ok = fieldsOf(d, conf, ds.id), bad = fields.filter(k => !isTime(k) && !ok.has(k));
-  if (bad.length) throw new BIError(`看板「${d.title}」里没有用到字段 ${bad.join('、')}，不能用平台账号查询`, 403);
+  if (bad.length) throw new BIError(`看板「${d.title}」里没有用到字段 ${bad.join('、')}，不能用公共账号查询`, 403);
   return 'platform';
 }

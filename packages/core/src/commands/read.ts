@@ -8,7 +8,7 @@ import { isActive } from '../sql';
 import { tablesOf } from '../sql-check';
 import type { Dashboard, Dataset, DocKind, Filter, Range, ShareBody, SortSpec, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
-import { checkDataset, grainsOf, isTime } from '../validate';
+import { checkDataset, grainsOf, isTime, TABLE_RE } from '../validate';
 import { boardDiff, boardsUsing, DID, FILTERS, keyOf, KIND, RANGE, round, TIME_AGG, title, usedSets, WID, type CommandDef } from './shared';
 export const readCommands: Record<string, CommandDef> = {
   // ———————————————— 读取 ————————————————
@@ -68,7 +68,7 @@ export const readCommands: Record<string, CommandDef> = {
     say: a => a.table,
     async run(a: { table: string }, e) {
       if (!e.source.table) fail('当前查询服务不支持读取表详情，请手动填写数据集');
-      if (!/^[A-Za-z_]\w*(\.[A-Za-z_]\w*)?$/.test(a.table)) fail('表名应为 表名 或 库名.表名');
+      if (!TABLE_RE.test(a.table)) fail('表名应为 库名.表名');
       return e.source.table(a.table);
     }
   },

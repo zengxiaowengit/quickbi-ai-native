@@ -27,7 +27,8 @@ export const MAX_TABS = 12;
 export const MAX_CONTROLS = 12;
 export const ID_RE = /^[A-Za-z][\w-]{0,31}$/;
 const FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
-const IDENT_RE = /^[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)?$/;
+/** 表名：表、库.表，或者外部数据目录里的 目录.库.表 */
+export const TABLE_RE = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*){0,2}$/;
 
 /** 校验时需要的上下文：组件类型和整份配置（数据集、跳转目标都从这里找） */
 export interface Catalog { types: Record<string, WidgetType>; conf: BIConfig }
@@ -57,7 +58,7 @@ export function checkDataset(ds: Dataset, key = ds?.id): Dataset {
   if (!optText(ds.desc, 200)) fail(`${at}的 desc 最多 200 字`);
   if (!optText(ds.owner, 40)) fail(`${at}的 owner 最多 40 字`);
   if (!!ds.table === !!ds.sql) fail(`${at}要么写 table（库名.表名），要么写 sql（一条 SELECT），两者必须且只能有一个`);
-  if (ds.table && !IDENT_RE.test(ds.table)) fail(`${at}的 table 应为 表名 或 库名.表名，只能用字母、数字、下划线`);
+  if (ds.table && !TABLE_RE.test(ds.table)) fail(`${at}的 table 应为 库名.表名（湖上的表写 目录.库名.表名），只能用字母、数字、下划线`);
   if (ds.sql) {
     if (typeof ds.sql !== 'string' || ds.sql.length > 20_000) fail(`${at}的 sql 最多 20000 字`);
     let info: ReturnType<typeof checkSql>;
@@ -110,6 +111,7 @@ export function checkDataset(ds: Dataset, key = ds?.id): Dataset {
     if (!m || !text(m.label, 20)) fail(`${at}的指标 ${k} 需要 1–20 字的 label`);
     if (m.column != null && !FIELD_RE.test(m.column)) fail(`${at}的指标 ${k} 的 column 不是合法列名`);
     if (m.agg != null && !['sum', 'count', 'distinct', 'max', 'min', 'avg'].includes(m.agg)) fail(`${at}的指标 ${k} 的 agg 只能是 sum、count、distinct、max、min、avg`);
+    if (m.sketch != null && !(m.agg === 'distinct' && (m.sketch === 'bitmap' || m.sketch === 'hll'))) fail(`${at}的指标 ${k} 的 sketch 只能是 bitmap 或 hll，而且只用于去重计数（agg: distinct）`);
     if (m.nature != null && !Object.hasOwn(NATURE_NAME, m.nature)) fail(`${at}的指标 ${k} 的 nature 只能是 flow（发生额）、stock（时点值）、rate（比率、价格）`);
     if (m.time != null && !Object.hasOwn(TIME_AGG_NAME, m.time)) fail(`${at}的指标 ${k} 的 time（多天怎么合并）只能是 ${Object.keys(TIME_AGG_NAME).join('、')}`);
     if (m.additive != null && typeof m.additive !== 'boolean') fail(`${at}的指标 ${k} 的 additive 应为 true / false`);
@@ -128,7 +130,7 @@ export function checkDataset(ds: Dataset, key = ds?.id): Dataset {
       if (bad.length) fail(`${at}的${kind}指标 ${k} 引用了不存在的指标 ${bad.join('、')}。可用：${list(mk.filter(x => x !== k))}`);
       const walk = (x: string, path: string[]): void => { if (path.includes(x)) fail(`${at}的指标 ${[...path, x].join(' → ')} 互相引用，形成了循环`); for (const y of refsOf(ds.measures[x])) walk(y, [...path, x]); };
       walk(k, []);
-      if (m.agg || m.column || m.nature || m.time || m.additive != null) fail(`${at}的${kind}指标 ${k} 由其他指标计算，不能再设 agg、column、nature、time、additive`);
+      if (m.agg || m.column || m.sketch || m.nature || m.time || m.additive != null) fail(`${at}的${kind}指标 ${k} 由其他指标计算，不能再设 agg、column、nature、time、additive`);
     }
   }
   return ds;

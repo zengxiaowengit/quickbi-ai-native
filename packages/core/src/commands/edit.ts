@@ -115,7 +115,7 @@ export const editCommands: Record<string, CommandDef> = {
     kind: 'edit', title: '修改看板', desc: '修改看板标题、说明、默认数据集、自动刷新、权限方式、画布方式、手机显示，或移动到其他目录 / 位置（folder、index）。改 dataset 只换“默认”是哪个，现有组件看到的数据不变；要把组件一起换成新数据集用 swap_dataset。',
     params: O({
       dashboard: DID, title: S('新标题'), desc: S('看板说明'), folder: FID, index: I('在目录里的位置', 0, 200), dataset: S('默认数据集 id'), controls: CONTROLS, refresh: I('自动刷新间隔（秒），0 表示关闭', 0, 86400),
-      access: S('user 按打开人的数据权限；menu 只按菜单，能打开的人看到的数都一样（用平台账号查）', { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐；free 自由摆放，可以叠放', { enum: ['grid', 'free'] }),
+      access: S('user 按打开人的数据权限；menu 只按菜单，能打开的人看到的数都一样（用公共账号查）', { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐；free 自由摆放，可以叠放', { enum: ['grid', 'free'] }),
       mobile: O({ order: A(S('组件 id'), '手机上的组件顺序'), hidden: A(S('组件 id'), '手机上不显示的组件') }, [], '手机显示')
     }),
     say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}：${[a.title && '标题', a.desc != null && '说明', a.controls && '查询控件', (a.folder || a.index != null) && '位置', a.dataset && '默认数据集', a.refresh != null && '自动刷新', a.access && '权限方式', a.canvas && '画布方式', a.mobile && '手机显示'].filter(Boolean).join('、')}`,

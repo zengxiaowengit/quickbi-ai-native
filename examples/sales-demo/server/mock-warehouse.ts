@@ -5,7 +5,7 @@
 //   demo.ads_customer_segment_d  客群日汇总：同一批行，另按年龄段、性别、客户分层划分
 //   demo.ads_branch_fund_d       营业部资金日汇总：日 × 营业部 × 客户类型。权益、保证金是时点值；活跃客户数是算好的去重数；营业部和客户类型存的是编码
 //   demo.rt_trade_1m             实时成交（分钟）：最近两天，当天的数据到当前这一分钟
-//   demo.dim_branch              营业部维表；demo.ads_ready 数据就绪表
+//   demo.dim_branch              营业部维表
 import { DatabaseSync } from 'node:sqlite';
 import { fail, iso, type Column, type DataSource, type Dataset, type Row, type User } from '@anbi/core';
 import { createDataService, type DataServiceOptions, type DictSource, type QueryCtx } from '@anbi/server';
@@ -61,8 +61,7 @@ export const TABLES: Record<string, Column[]> = {
     C('fee_target', MONEY, '手续费目标（按交易日平摊）', { unit: '元' }), C('net_deposit', MONEY, '净入金（可能为负）', { unit: '元' }), C('new_clients', 'BIGINT', '新开户数', { unit: '户' }), C('active_clients', 'BIGINT', '活跃客户数（当日去重，已算好）', { unit: '户', additive: false })
   ],
   [TRADE_TABLE]: [C('stat_date', 'DATE', '交易日'), C('trade_time', 'DATETIME', '成交时间（到分钟）'), C('sector', TEXT, '品种板块'), C('exchange', TEXT, '交易所'), C('lots', 'BIGINT', '成交手数', { unit: '手' }), C('turnover', MONEY, '成交额', { unit: '元' }), C('fee', MONEY, '手续费', { unit: '元' })],
-  'demo.dim_branch': [C('branch_id', 'VARCHAR(8)', '营业部编码'), C('branch_name', 'VARCHAR(40)', '营业部名称'), C('company_id', 'VARCHAR(8)', '分公司编码'), C('company_name', 'VARCHAR(40)', '分公司名称')],
-  'demo.ads_ready': [C('table_name', 'VARCHAR(64)', '表名'), C('ready_date', 'DATE', '已跑完的最近一天'), C('ready_time', 'DATETIME', '跑完的时间')]
+  'demo.dim_branch': [C('branch_id', 'VARCHAR(8)', '营业部编码'), C('branch_name', 'VARCHAR(40)', '营业部名称'), C('company_id', 'VARCHAR(8)', '分公司编码'), C('company_name', 'VARCHAR(40)', '分公司名称')]
 };
 
 export interface MockOptions {
@@ -74,14 +73,31 @@ export interface MockOptions {
   latency?: number;
 }
 
+/** 一个空的内存库（库名 demo），补上 SQLite 没有的几个 StarRocks 函数。BITMAP、HLL 列存成 JSON 数组 */
+export function openDb(): DatabaseSync {
+  const db = new DatabaseSync(':memory:');
+  db.exec("ATTACH ':memory:' AS demo; PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;");
+  const fn = (name: string, f: (...a: any[]) => any) => db.function(name, { deterministic: true, varargs: true }, f), agg = (name: string, x: { start(): any; step(...a: any[]): any; result(s: any): any }) => db.aggregate(name, x as never);
+  fn('concat', (...a) => (a.some(x => x == null) ? null : a.join('')));
+  fn('year', d => (d == null ? null : +String(d).slice(0, 4)));
+  fn('month', d => (d == null ? null : +String(d).slice(5, 7)));
+  fn('quarter', d => (d == null ? null : Math.ceil(+String(d).slice(5, 7) / 3)));
+  fn('if', (c, a, b) => (c ? a : b));
+  fn('date_trunc', (g: string, d: string) => { if (d == null) return null; const s = String(d).slice(0, 10); if (g === 'month') return `${s.slice(0, 7)}-01`; if (g === 'year') return `${s.slice(0, 4)}-01-01`; if (g !== 'week') return s; const x = new Date(`${s}T00:00:00`); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return iso(x); });
+  // 取时间最晚、最早那一行的值
+  for (const [name, d] of [['max_by', 1], ['min_by', -1]] as const) agg(name, { start: () => '', step: (s: string, v, t) => { const o = s ? JSON.parse(s) : null; return t != null && v != null && (!o || (String(t) > o.t ? 1 : -1) === d) ? JSON.stringify({ v, t: String(t) }) : s; }, result: (s: string) => (s ? JSON.parse(s).v : null) });
+  for (const name of ['bitmap_union_count', 'hll_union_agg']) agg(name, { start: () => '[]', step: (s: string, v) => (v == null ? s : JSON.stringify([...new Set([...JSON.parse(s), ...JSON.parse(v)])])), result: (s: string) => JSON.parse(s).length });
+  for (const name of ['bitmap_count', 'hll_cardinality']) fn(name, v => (v == null ? 0 : JSON.parse(v).length));
+  return db;
+}
+
 /** 生成数据。同样的起止日期只生成一次，同一个进程里共用（只读） */
 const built = new Map<string, DatabaseSync>();
 function warehouse(o: MockOptions): DatabaseSync {
   const now = new Date(), start = o.start ?? new Date(2023, 11, 1), end = o.end ?? new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1), key = `${iso(start)}~${iso(end)}`, hit = built.get(key);
   if (hit) return hit;
-  const db = new DatabaseSync(':memory:');
+  const db = openDb();
   built.set(key, db);
-  db.exec("ATTACH ':memory:' AS demo; PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;");
   const NUM = /^(DECIMAL|BIGINT)/;
   for (const [t, cols] of Object.entries(TABLES)) db.exec(`CREATE TABLE ${t} (${cols.map(c => `"${c.name}" ${NUM.test(c.type) ? 'NUMERIC' : 'TEXT'}`).join(', ')})`);
   const put = (t: string) => { const s = db.prepare(`INSERT INTO ${t} VALUES (${TABLES[t].map(() => '?').join(', ')})`); return (...v: (string | number | null)[]) => { s.run(...v); }; };
@@ -145,17 +161,9 @@ function warehouse(o: MockOptions): DatabaseSync {
       for (const [sector, ex, w] of SECTORS) { const lots = Math.round(420 * w * hot * between(r5, 0.6, 1.5)), amt = lots * between(r5, 42000, 78000) * (0.8 + w * 0.3); trade(day, `${day} ${pad(Math.floor(h))}:${pad(m % 60)}:00`, sector, ex, lots, cent(amt), cent(amt * 4.2e-5)); }
     }
   }
-  const ready = put('demo.ads_ready'), last = iso(end);
-  for (const t of [TABLE, WECOM_TABLE, CUSTOMER_TABLE, FUND_TABLE]) { const max = (db.prepare(`SELECT MAX(stat_date) AS d FROM ${t}`).get() as { d: string }).d; ready(t, max ?? last, `${last} 06:30:00`); }
   db.exec('COMMIT');
   for (const [t, c] of [[TABLE, 'stat_date'], [WECOM_TABLE, 'stat_date'], [CUSTOMER_TABLE, 'stat_date'], [FUND_TABLE, 'stat_date'], [TRADE_TABLE, 'trade_time']]) db.exec(`CREATE INDEX demo.${t.slice(5)}_i ON ${t.slice(5)} (${c})`);
   const fn = (name: string, f: (...a: any[]) => any) => db.function(name, { deterministic: true, varargs: true }, f);
-  fn('concat', (...a) => (a.some(x => x == null) ? null : a.join('')));
-  fn('year', d => (d == null ? null : +String(d).slice(0, 4)));
-  fn('month', d => (d == null ? null : +String(d).slice(5, 7)));
-  fn('quarter', d => (d == null ? null : Math.ceil(+String(d).slice(5, 7) / 3)));
-  fn('if', (c, a, b) => (c ? a : b));
-  fn('date_trunc', (g: string, d: string) => { if (d == null) return null; const s = String(d).slice(0, 10); if (g === 'month') return `${s.slice(0, 7)}-01`; if (g === 'year') return `${s.slice(0, 4)}-01-01`; if (g !== 'week') return s; const x = new Date(`${s}T00:00:00`); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return iso(x); });
   return db;
 }
 /** StarRocks 的写法换成 SQLite 的：日期存成文字，取前几位就是格式化 */
@@ -163,6 +171,9 @@ const LEN: Record<string, number> = { '%Y-%m-%d': 10, '%Y-%m': 7, '%Y': 4, '%Y-%
 const translate = (sql: string) => sql
   .replace(/DATE_FORMAT\(DATE_TRUNC\('week', ([\w.`]+)\), '%Y-%m-%d'\)/gi, "date($1, 'weekday 0', '-6 days')")
   .replace(/DATE_FORMAT\(((?:MIN|MAX)\([\w.`]+\)|[\w.`]+), '([^']+)'\)/gi, (all, x: string, f: string) => (f === '%Y-%m-%d %H:00' ? `(substr(${x}, 1, 13) || ':00')` : f === '%H:%i' ? `substr(${x}, 12, 5)` : LEN[f] ? `substr(${x}, 1, ${LEN[f]})` : all));
+
+/** 执行一条 StarRocks 写法的查询 */
+export const runOn = (db: DatabaseSync, sql: string): Row[] => db.prepare(translate(sql)).all().map(r => ({ ...r }));
 
 /** 演示行权限：这些用户只能看自己范围里的行，效果和 StarRocks 的行策略一样 */
 export const ROW_SCOPE: Record<string, { label: string; tables: string[]; column: string; values: string[]; names: string[] }[]> = {
@@ -180,26 +191,20 @@ export function createMockExecute(o: MockOptions = {}) {
     if (o.latency) await new Promise(r => setTimeout(r, o.latency! * (0.6 + Math.random() * 0.8)));
     const show = /^\s*SHOW FULL COLUMNS FROM ([\w.`]+)/i.exec(sql);
     if (show) { const t = show[1].replace(/`/g, ''), cols = TABLES[t] ?? fail(`示例数仓里没有表 ${t}。可用：${Object.keys(TABLES).join('、')}`); return cols.map(c => ({ Field: c.name, Type: c.type, Comment: c.comment })); }
-    // 按打开人的行权限改写表名；平台账号不受限
-    let q = translate(sql);
+    // 按打开人的行权限改写表名；公共账号不受限
+    let q = sql;
     if (ctx?.as !== 'platform') for (const r of ROW_SCOPE[ctx?.user.id ?? ''] ?? []) for (const t of r.tables) q = q.replaceAll(t, `(SELECT * FROM ${t} WHERE ${r.column} IN (${r.values.map(v => `'${v}'`).join(', ')}))`);
-    try { return db.prepare(q).all().map(r => ({ ...r })); }
+    try { return runOn(db, q); }
     catch (e) {
       const m = (e as Error).message;
       return fail(/no such table/.test(m) ? `示例数仓里没有${m.replace(/.*no such table:?/, '表')}。可用：${Object.keys(TABLES).join('、')}` : /no such column/.test(m) ? `表里没有列${m.replace(/.*no such column:?/, '')}` : `查询失败：${m}（示例数仓用 SQLite 模拟，只支持常见写法）`);
     }
   };
 }
-/** 就绪表：几张表都跑完的最近一天 */
-export const mockReady = (exec: ReturnType<typeof createMockExecute>) => async (tables: string[]) => {
-  const rows = await exec(`SELECT table_name, ready_date FROM demo.ads_ready WHERE table_name IN (${tables.map(t => `'${t}'`).join(', ')})`);
-  return rows.length < tables.length ? null : (rows.map(r => r.ready_date as string).sort()[0] ?? null);
-};
-
 type Lookup = (id: string) => Dataset | undefined;
 /** 直接给引擎用的取数层（测试、图表画廊）：和服务端同一套代码，只是不经过 HTTP */
 export function createMockSource(datasets: Dataset | Record<string, Dataset> | Lookup, o: MockOptions & Partial<DataServiceOptions> & { user?: User } = {}): Required<DataSource> {
   const map = typeof datasets === 'function' ? new Proxy({}, { get: (_t, k) => datasets(String(k)), getOwnPropertyDescriptor: (_t, k) => { const v = datasets(String(k)); return v && { value: v, enumerable: true, configurable: true }; } }) : 'id' in datasets && typeof datasets.id === 'string' ? { [datasets.id]: datasets as Dataset } : (datasets as Record<string, Dataset>);
   const config = { menu: [], dashboards: {}, published: {}, datasets: map as Record<string, Dataset> }, execute = createMockExecute(o);
-  return createDataService({ load: async () => ({ config, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, ready: mockReady(execute), cacheTtl: 0, ...o }).forUser(o.user ?? { id: 'demo', name: '示例用户' });
+  return createDataService({ load: async () => ({ config, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, cacheTtl: 0, ...o }).forUser(o.user ?? { id: 'demo', name: '示例用户' });
 }

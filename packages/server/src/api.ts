@@ -9,6 +9,7 @@
 //   POST /shares、GET /shares/<id>             分享链接：保存；打开（过期 410），返回要显示的看板和数据集
 //   POST /data/date-range|values|tree|query|detail|scope           查询服务
 //   POST /data/tables|table|preview                                建数据集：找表、表详情、预览（要编辑权限）
+//   POST /data/access                          申请数据权限
 //   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-anbi-session）；format=anthropic|openai 直接给出函数调用格式
 //   GET  /openapi.json                         同一批命令的 OpenAPI 文档，Agent 平台一键导入
 //   POST /mcp                                  MCP（Streamable HTTP），给支持 MCP 的客户端用
@@ -230,7 +231,9 @@ export function createApi(o: ApiOptions) {
       return send(res, 200, resolveShare(s, (await r.load()).config));
     }
     if (m === 'POST' && path.startsWith('/data/')) {
-      const src = o.data.forUser(user), b = await body();
+      // 浏览器断开（页面关了、条件变了）就停掉还在跑的查询
+      const b = await body(), gone = new AbortController(), src = o.data.forUser(user, gone.signal);
+      res.on('close', () => { if (!res.writableFinished) gone.abort(); });
       switch (path) {
         case '/data/date-range': return send(res, 200, await src.dateRange(b.dataset, b.board));
         case '/data/values': return send(res, 200, { values: await src.values(b.dataset, b.field, b.within, b.board) });
@@ -238,6 +241,7 @@ export function createApi(o: ApiOptions) {
         case '/data/query': return send(res, 200, await src.query(b));
         case '/data/detail': return send(res, 200, await src.detail(b));
         case '/data/scope': return send(res, 200, await src.scope(b.dataset, b.board));
+        case '/data/access': return send(res, 200, await src.requestAccess(b));
         case '/data/tables': await need('edit'); return send(res, 200, { tables: await src.tables(b.q) });
         case '/data/table': await need('edit'); return send(res, 200, await src.table(b.name));
         case '/data/preview': await need('edit'); return send(res, 200, await src.preview({ table: b.table, sql: b.sql, dataset: b.dataset }, b.limit));

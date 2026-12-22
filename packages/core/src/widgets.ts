@@ -18,6 +18,8 @@ export interface DataCtx {
   having: QueryRequest['having'] | null;
   /** 组件的指标 */
   m: string[];
+  /** 界面不再需要这次结果时会取消 */
+  signal?: AbortSignal;
   /** 数据的最后一天：区间超过它时，最后一期还没过完 */
   last: string;
   /** 实时数据只看今天时，今天已经到几点几分：和昨天、去年比时只比到同一时刻 */
@@ -238,7 +240,7 @@ async function addRunning(c: DataCtx, rows: Row[], g: Grain): Promise<Col[]> {
 }
 /** 没有出数的指标和原因 */
 const notesOf = (c: DataCtx, dims: string[], rs: (QueryResult | null)[] = []): string[] =>
-  [...new Set([...rs.flatMap(r => Object.values(r?.notes ?? {})), ...c.m.map(k => blockedReason(c.ds, k, dims, c.filters)).filter((x): x is string => !!x)])];
+  [...new Set([...rs.flatMap(r => Object.values(r?.notes ?? {})), ...c.m.map(k => blockedReason(c.ds, k, dims, c.filters, { time: c.w.time?.[k], range: c.range })).filter((x): x is string => !!x)])];
 /** 趋势类图（线、面积）共用：按时间粒度查，可以拆系列 */
 async function overTime(c: DataCtx): Promise<WidgetData> {
   const { w, m } = c, g = c.grain(), dims = w.series ? [g, w.series] : [g], notes = notesOf(c, dims);
@@ -410,7 +412,7 @@ export const builtinWidgets: Record<string, WidgetType> = {
     check(w, { ds, at }) { if (!w.dims?.length && !w.measures?.length) fail(`${at}至少要有一个字段`); if (w.measures?.some(k => derived(ds.measures[k]))) fail(`${at}不能用比率和公式指标`); },
     async data(c) {
       const { st, ds, m } = c, dims = c.w.dims ?? [], size = st.pageSize || 20, page = st.page || 1;
-      const r = await c.engine.source.detail({ dataset: ds.id, range: c.range, filters: c.filters, ...(c.having && { having: c.having }), dims, measures: m, sort: st.sort ?? c.w.sort, offset: (page - 1) * size, limit: size, board: c.engine.state.dash, widget: c.w.id });
+      const r = await c.engine.source.detail({ dataset: ds.id, range: c.range, filters: c.filters, ...(c.having && { having: c.having }), dims, measures: m, sort: st.sort ?? c.w.sort, offset: (page - 1) * size, limit: size, board: c.engine.state.dash, widget: c.w.id }, c.signal);
       const key = ds.rowKey && !dims.includes(ds.rowKey.field) ? [{ key: ds.rowKey.field, label: ds.rowKey.label }] : [];
       return c.out([...key, ...dims.map(c.dcol), ...m.map(c.mcol)], r.rows, [r], { total: r.total, paged: true });
     }
@@ -502,7 +504,7 @@ async function crossData(c: DataCtx): Promise<WidgetData> {
   const leaf = rows.filter(r => !r._sub).length;
   return c.out(cols, rows, [...cur.results, ...(yo?.results ?? []), ...(po?.results ?? [])], {
     foot: cur.foot, heads, total: leaf, ...((yr || pr) && { compare: { ...(pr && { pop: pr }), ...(yr && { yoy: yr }) } }),
-    ...((notes.length || leaf >= 5000) && { notes: [...notes, ...(leaf >= 5000 ? ['数据超过 5000 行，只显示前 5000 行，合计是全部数据的合计'] : [])] })
+    ...(notes.length && { notes })
   });
 }
 const groupByKey = (rows: Row[], f: (r: Row) => string) => { const g = new Map<string, Row[]>(); for (const r of rows) { const k = f(r), x = g.get(k); x ? x.push(r) : g.set(k, [r]); } return g; };

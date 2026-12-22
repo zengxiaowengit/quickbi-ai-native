@@ -6,7 +6,7 @@ import { dirname } from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Settings, User } from '@anbi/core';
 import { createApi, createDataService, createRepo, openSqlite, type LlmProxy } from '@anbi/server';
-import { createMockExecute, mockDict, mockReady } from './mock-warehouse';
+import { createMockExecute, mockDict } from './mock-warehouse';
 import { seedConfig } from './seed';
 import { INSTRUCTIONS } from '../src/instructions';
 
@@ -37,7 +37,7 @@ export async function createDemoApp(o: { db?: string; latency?: number; llm?: Ll
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const repo = await createRepo(openSqlite(file));
   await repo.seed(seedConfig, '示例初始配置');
-  const execute = createMockExecute({ latency: o.latency }), data = createDataService(repo, { execute, dict: mockDict, ready: mockReady(execute) });
+  const execute = createMockExecute({ latency: o.latency }), data = createDataService(repo, { execute, dict: mockDict });
   const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-anbi-user'] ?? '')] ?? USERS.demo;
   const api = createApi({
     repo, data, settings,
