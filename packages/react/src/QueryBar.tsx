@@ -8,8 +8,9 @@ type Draft = { range: Range; f: Record<string, string[]> };
 const rangeText = (r: Range) => (r.preset ? PRESETS[r.preset] : `${r.from} 至 ${r.to}`);
 const valText = (v: string[]) => (!v.length ? '全部' : v.length === 1 ? v[0] : `${v[0]} 等 ${v.length} 项`);
 
-export function QueryBar() {
-  const e = useEngine(), ui = useUI(), s = e.state, controls = e.controls().filter(c => c.kind === 'date' || c.kind === 'select').map(c => (c.kind === 'date' ? 'date' : c.field!)), fields = controls.filter(c => c !== 'date');
+/** at：tab 只显示当前页签自己的条件（画布把它放在页签下面），其他只显示看板的 */
+export function QueryBar({ at = 'all' }: { at?: 'all' | 'board' | 'tab' }) {
+  const e = useEngine(), ui = useUI(), s = e.state, controls = e.controls(at === 'tab' ? e.tab() : null).filter(c => c.kind === 'date' || c.kind === 'select').map(c => (c.kind === 'date' ? 'date' : c.field!)), fields = controls.filter(c => c !== 'date');
   const fromState = (): Draft => ({ range: { ...s.range }, f: Object.fromEntries(fields.map(k => [k, [...(s.filters.find(x => x.field === k)?.values ?? [])]])) });
   const applied = JSON.stringify([s.dash, s.range, s.filters, controls]);
   const [draft, setDraft] = useState<Draft>(fromState);

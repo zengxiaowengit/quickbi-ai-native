@@ -12,7 +12,7 @@ export function starter(type: string, ds: Dataset, types: Record<string, WidgetT
   const unit = (k: string) => (M[k].format === 'percent' ? '%' : M[k].unit ?? ''), name = (k: string) => M[k]?.label ?? ds.dims[k]?.label ?? k;
   const main = sum[0] ?? base[0] ?? all[0], put = (title: string, o: Partial<WidgetDef>): Starter => ({ def: { type, title: title.slice(0, 40), w: WIDTH[t.place ?? 'half'], ...o } });
   const why = (s: string): Starter => ({ why: s });
-  if (type === 'text') return put('文字说明', { text: `## 标题\n在这里写说明。${main ? `当前条件下${name(main)}是 **{{${main}}}**。` : ''}` });
+  if (type === 'text') return put('文字说明', { style: { look: 'plain' }, text: `## 标题\n在这里写说明。${main ? `当前条件下${name(main)}是 **{{${main}}}**。` : ''}` });
   if (type === 'web') return why('填好网页地址再添加');
   if (!main) return why('这个数据集没有指标');
   if ((t.dims?.[0] ?? 0) > 0 && !dims.length && !t.time) return why('这个数据集没有维度');

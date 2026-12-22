@@ -2,14 +2,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Engine, ThemeMode } from '@anbi/core';
 import { docTitle, docOf } from '@anbi/core';
-import { EngineContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type ConnectOptions, type MenuEntry, type Panel, type ShareView, type UI } from './context';
+import { Board } from './canvas/Board';
+import { PhoneFrame, PreviewBar } from './canvas/Phone';
+import { SelectBar } from './canvas/SelectBar';
+import { Stage, StageContext } from './canvas/stage';
+import { EngineContext, SideContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type ConnectOptions, type MenuEntry, type Panel, type ShareView, type Side, type UI } from './context';
 import { WidgetDialog } from './Dialog';
 import { Confirm } from './edit/kit';
 import { Panels } from './edit/Panels';
 import { createHost, type Download } from './exporter';
+import { EditBar, Head } from './Head';
 import { Menu } from './Popover';
+import { PublishDialog } from './Publish';
 import { QueryBar } from './QueryBar';
-import { Chips, Empty, Grid, Head, Sidebar, TopBar } from './parts';
+import { Sidebar } from './Sidebar';
+import { Chips, Empty, Missing, Notice, TopBar } from './parts';
 import { useColors } from './theme';
 
 export interface AnbiProps {
@@ -59,6 +66,12 @@ function Shell(p: AnbiProps) {
   }, [e, act]);
   const onAsk = useCallback((fn: (q: string) => void) => { askers.current.add(fn); for (const q of queued.current.splice(0)) fn(q); return () => { askers.current.delete(fn); }; }, []);
   const connect = p.connect, share = p.share, ui = useMemo<UI>(() => ({ act, toast: showToast, menu: (anchor, items) => setMenu({ anchor, items }), panel: setPanel, confirm, root, colors, connect, share, ...(hasAI && { ask: askAI, onAsk }) }), [act, showToast, confirm, root, colors, connect, share, hasAI, askAI, onAsk]);
+  // 打开组件库时目录要展开着才看得见
+  const [side, putSide] = useState<Side['side']>('boards'), setSide = useCallback<Side['setSide']>(v => { putSide(v); if (v === 'library' && !e.state.layout.sidebar) void act('set_layout', { sidebar: true }); }, [e, act]);
+  const sides = useMemo(() => ({ side, setSide }), [side, setSide]), stage = useMemo(() => new Stage(e), [e]);
+  stage.ui = ui;
+  // 别人改了草稿的提示；地址里的看板打不开
+  const [notice, setNotice] = useState<{ dash: string; by: string } | null>(null), [missing, setMissing] = useState('');
   const embed = !!share?.embed, hash = p.hash !== false && !share;
 
   // 嵌入时把内容高度告诉宿主页面，宿主可以据此调整 iframe 高度
@@ -77,16 +90,20 @@ function Shell(p: AnbiProps) {
   useEffect(() => e.on((type, d) => {
     if (type === 'error') showToast(String(d));
     if (type === 'page' || type === 'query') setMenu(null);
-    if (type === 'edited') {
+    if (type === 'page' && d?.focus && stage.mute) d = undefined;
+    if (type === 'edited' && !stage.mute) {
       if (d.name === 'undo' || d.name === 'redo') showToast(d.name === 'undo' ? '已撤销' : '已重做');
       else if (d.by !== 'ai' || !e.state.layout.assistant) showToast(`${d.by === 'ai' ? 'AI ' : ''}已${d.text}`, d.undoable ? { label: '撤销', run: () => act('undo') } : undefined);
     }
     // 别人（或 AI 服务）刚保存的修改已经载入
     if (type === 'synced' && d.keys.length) {
+      const who = (d.by as string[]).join('、') || '其他人', mine = d.keys.includes(`dashboard:${e.state.dash}`);
+      // 看线上内容时草稿被人改了：不打断，在看板上方提示
+      if (mine && e.canEdit && !e.drafting && e.publishState() === 'changed') { setNotice({ dash: e.state.dash, by: who }); if (d.keys.length === 1) return; }
       const names = (d.keys as string[]).slice(0, 2).map(k => docTitle(k, docOf(e.conf, k))).join('、') + (d.keys.length > 2 ? ` 等 ${d.keys.length} 项` : '');
       // 改的是别的看板：给一个“打开”，方便跟着看
       const other = (d.keys as string[]).find(k => k.startsWith('dashboard:') && k.slice(10) !== e.state.dash && e.conf.dashboards[k.slice(10)]);
-      showToast(`${(d.by as string[]).join('、') || '其他人'} 修改了${names}，已载入最新内容`, other ? { label: '打开', run: () => act('open_dashboard', { dashboard: other.slice(10) }) } : undefined);
+      showToast(`${who} 修改了${names}，已载入最新内容`, other ? { label: '打开', run: () => act('open_dashboard', { dashboard: other.slice(10) }) } : undefined);
     }
     if (type === 'page' && d?.focus) requestAnimationFrame(() => {
       const el = document.getElementById(`anbi-w-${d.focus}`);
@@ -95,7 +112,18 @@ function Shell(p: AnbiProps) {
       el.classList.add('flash');
       setTimeout(() => el.classList.remove('flash'), 1800);
     });
-  }), [e, showToast, act]);
+  }), [e, stage, showToast, act]);
+
+  // 退出编辑时还有没发布的修改：说清楚看的人还看不到
+  const wasEdit = useRef(s.layout.edit);
+  useEffect(() => {
+    const was = wasEdit.current;
+    wasEdit.current = s.layout.edit;
+    if (s.layout.edit) { setNotice(null); return; }
+    if (!was || !e.hasBoard()) return;
+    const st = e.publishState();
+    if (st !== 'published') showToast(st === 'new' ? '这个看板还没发布，看的人看不到它' : '修改已经保存在草稿里，看的人还看不到', { label: '去发布', run: () => setPanel({ kind: 'publish' }) });
+  }, [e, s.layout.edit, showToast]);
 
   // 还有修改没保存到配置库时，关页面前提醒
   useEffect(() => {
@@ -107,15 +135,17 @@ function Shell(p: AnbiProps) {
   // 地址栏同步：#看板id
   useEffect(() => {
     if (!hash) return;
-    const sync = () => { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 非法编码忽略 */ } if (id && id !== e.state.dash && Object.hasOwn(e.conf.dashboards, id)) act('open_dashboard', { dashboard: id }); };
+    const sync = () => { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 非法编码忽略 */ } if (!id) return; const ok = Object.hasOwn(e.conf.dashboards, id); setMissing(ok ? '' : id); if (ok && id !== e.state.dash) act('open_dashboard', { dashboard: id }); };
     sync();
     addEventListener('hashchange', sync);
     return () => removeEventListener('hashchange', sync);
   }, [e, act, hash]);
   const first = useRef(true);
   useEffect(() => {
-    if (!hash) return;
-    if (!s.dash) return;
+    if (!hash || !s.dash) return;
+    // 链接里的看板打不开时先不改地址，方便把地址发给管理员；打开了别的看板再改
+    if (first.current && location.hash.length > 1) { first.current = false; let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 忽略 */ } if (id !== s.dash) return; }
+    setMissing('');
     const want = '#' + encodeURIComponent(s.dash);
     // 嵌在沙箱 iframe 里时改地址可能被拒，忽略即可
     try { if (location.hash !== want) first.current ? history.replaceState(null, '', want) : (location.hash = want); } catch { /* 忽略 */ }
@@ -136,32 +166,37 @@ function Shell(p: AnbiProps) {
     return () => { document.removeEventListener('fullscreenchange', fs); document.removeEventListener('keydown', key); };
   }, [e, act]);
 
-  const l = s.layout, ai = !!p.assistant;
+  const l = s.layout, ai = !!p.assistant, look = l.preview, has = e.hasBoard();
+  const board = !missing && has && <>
+    <Head />
+    {notice?.dash === s.dash && !l.edit && <Notice by={notice.by} onClose={() => setNotice(null)} />}
+    <QueryBar at="board" />
+    <Chips />
+    <Board />
+  </>;
   return (
-    <div ref={setRoot} className={`anbi${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}${share ? ' shared' : ''}${embed ? ' embed' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
-      <UIContext.Provider value={ui}>
-        {!embed && <TopBar brand={p.brand ?? 'ANBI'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} />}
+    <div ref={setRoot} className={`anbi${l.fullscreen ? ' focus' : ''}${l.edit && !look ? ' editing' : ''}${look ? ` previewing pv-${look}` : ''}${share ? ' shared' : ''}${embed ? ' embed' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
+      <UIContext.Provider value={ui}><StageContext.Provider value={stage}><SideContext.Provider value={sides}>
+        {look ? <PreviewBar /> : !embed && <TopBar brand={p.brand ?? 'ANBI'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} />}
+        {!missing && <EditBar />}
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
-          <Sidebar />
+          {!look && <Sidebar />}
           <div className="veil" onClick={() => act('set_layout', { sidebar: innerWidth > 900 && l.sidebar, assistant: innerWidth > 1180 && l.assistant })} />
-          <main>
-            {e.hasBoard() ? <>
-              <Head />
-              <QueryBar />
-              <Chips />
-              <Grid />
-            </> : <Empty />}
+          <main data-scroll={embed ? undefined : ''}>
+            {missing ? <Missing id={missing} onClose={() => setMissing('')} /> : look === 'phone' && board ? <PhoneFrame>{board}</PhoneFrame> : board || <Empty />}
           </main>
-          {ai && <aside className="aside" aria-label="AI 助手">{p.assistant}</aside>}
+          {ai && !look && <aside className="aside" aria-label="AI 助手">{p.assistant}</aside>}
         </div>
-        {e.hasBoard() && <WidgetDialog />}
+        <SelectBar />
+        {has && <WidgetDialog />}
         <Panels panel={panel} />
+        {panel?.kind === 'publish' && has && <PublishDialog onClose={() => setPanel(null)} />}
         {ask && <Confirm o={ask.o} done={ask.done} />}
         {menu && <Menu anchor={menu.anchor} items={menu.items} onClose={() => setMenu(null)} />}
         <div role="status" aria-live="polite">
-          {toast && <div className="toast" key={toast.n}><span>{toast.msg}</span>{toast.action && <button onClick={() => { setToast(null); toast.action!.run(); }}>{toast.action.label}</button>}</div>}
+          {toast && <div className={`toast${l.edit && !look && s.selected.length ? ' up' : ''}`} key={toast.n}><span>{toast.msg}</span>{toast.action && <button onClick={() => { setToast(null); toast.action!.run(); }}>{toast.action.label}</button>}</div>}
         </div>
-      </UIContext.Provider>
+      </SideContext.Provider></StageContext.Provider></UIContext.Provider>
     </div>
   );
 }

@@ -11,6 +11,23 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 export type Mode = 'phone' | 'narrow' | 'wide';
 export const modeOf = (width: number, editing: boolean): Mode => (width < 560 ? 'phone' : width < 840 && !editing ? 'narrow' : 'wide');
 
+/** 两列摆放时每个组件占几列：宽的占两列，窄的占一列；落单的窄组件也占满，不留空洞 */
+export function narrowSpans(ws: { id: string; w: number }[]): Map<string, 1 | 2> {
+  const out = new Map<string, 1 | 2>();
+  for (let i = 0; i < ws.length; i++) {
+    const pair = ws[i].w < 7 && ws[i + 1] && ws[i + 1].w < 7;
+    out.set(ws[i].id, pair ? 1 : 2);
+    if (pair) out.set(ws[++i].id, 1);
+  }
+  return out;
+}
+/** 单列、两列时的高度：图表不要太高也不要太扁，表格在框里滚动，指标卡和文字按内容（null） */
+export function flowHeight(kind: string | undefined, type: string, h: number, mode: 'phone' | 'narrow'): number | null {
+  if (type === 'text' || kind === 'tiles' || !kind) return null;
+  if (kind === 'table') return Math.min(h, 460);
+  return kind === 'list' ? Math.min(h, 460) : clamp(h, 240, mode === 'phone' ? 340 : 420);
+}
+
 /** 一栅格的宽度。组件右边的空隙算在格子里，最右边一列的空隙伸到画布外面 */
 export const colWidth = (width: number) => (width + GAP) / COLS;
 export const boxOf = (r: Rect, cw: number): Box => ({ left: r.x * cw, top: r.y, width: Math.max(0, r.w * cw - GAP), height: Math.max(0, r.h - GAP) });

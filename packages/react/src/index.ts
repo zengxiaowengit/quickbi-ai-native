@@ -1,5 +1,5 @@
 export { Anbi, type AnbiProps } from './Anbi';
-export { useEngine, useUI, EngineContext, type UI, type MenuEntry, type Anchor, type ConnectOptions, type ShareView } from './context';
+export { useEngine, useUI, useEditing, EngineContext, type UI, type MenuEntry, type Anchor, type ConnectOptions, type ShareView } from './context';
 export { connectSnippets } from './Connect';
 export { WidgetBody, WidgetCard, useWidgetData } from './Card';
 export { renderers, registerRenderer, chartRenderer, chartOption } from './widgets/registry';
@@ -10,4 +10,7 @@ export type { RenderProps, RendererDef } from './widgets/types';
 export { createHost, browserDownload, type Download } from './exporter';
 export { readColors, type Colors } from './theme';
 export { Popover, Menu } from './Popover';
+export { StartError } from './parts';
+export { forceRender } from './canvas/lazy';
+export { TypeIcon } from './canvas/TypeIcon';
 export { Icon } from './icons';
