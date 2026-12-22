@@ -4,6 +4,7 @@ import type { DateInfo, Engine } from '@anbi/core';
 import { addTab } from './canvas/Tabs';
 import { useStage } from './canvas/stage';
 import { useEditing, useEngine, useSide, useUI, type MenuEntry } from './context';
+import { setsOf } from './data';
 import { when } from './edit/kit';
 import { Icon } from './icons';
 import { Popover } from './Popover';
@@ -11,7 +12,7 @@ import { NoAccess, ScopeChip } from './scope';
 import { ShareNote } from './Share';
 
 /** 实时表显示到几点几分，其他显示表里最大的日期 */
-export const asOf = (i: DateInfo) => (i.time ? `${+i.time.slice(5, 7)}月${+i.time.slice(8, 10)}日 ${i.time.slice(11, 16)}` : i.to);
+const asOf = (i: DateInfo) => (i.time ? `${+i.time.slice(5, 7)}月${+i.time.slice(8, 10)}日 ${i.time.slice(11, 16)}` : i.to);
 
 export function Head() {
   const e = useEngine(), ui = useUI(), s = e.state, fav = s.favorites.includes(s.dash), d = e.board(), edit = useEditing(), look = !!s.layout.preview, share = !!e.store.createShare && !ui.share && !look;
@@ -57,9 +58,9 @@ function DraftTag() {
 
 /** 数据截至：用到几份数据、日期又不一样时，点开看每份的日期 */
 function DataDate() {
-  const e = useEngine(), d = e.board(), [el, setEl] = useState<HTMLElement | null>(null);
+  const e = useEngine(), [el, setEl] = useState<HTMLElement | null>(null);
   const info = (id: string) => { try { return e.dataRange(id) as DateInfo & { error?: string }; } catch { return null; } };
-  const ids = [...new Set([d.dataset, ...d.widgets.filter(w => !e.types[w.type]?.still).map(w => w.dataset ?? d.dataset)])], sets = ids.map(id => ({ id, i: info(id) })), good = sets.flatMap(s => (s.i && !s.i.error ? [s.i] : [])), main = good[0];
+  const sets = setsOf(e).map(id => ({ id, i: info(id) })), good = sets.flatMap(s => (s.i && !s.i.error ? [s.i] : [])), main = good[0];
   // 没有权限、读不到日期的数据不在这里说，标题下面有说明
   if (!main) return null;
   const mix = good.some(i => asOf(i) !== asOf(main)), text = `数据${main.time ? '到' : '截至'} ${asOf(main)}`;

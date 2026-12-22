@@ -2,6 +2,7 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import type { AccessResult, Engine, ScopeInfo } from '@anbi/core';
 import { useEngine, useUI } from './context';
+import { setsOf } from './data';
 import { Modal } from './edit/kit';
 import { Icon } from './icons';
 import { Popover } from './Popover';
@@ -11,14 +12,15 @@ const cache = new WeakMap<Engine, Map<string, { at: number; p: Promise<Scope[]> 
 const KEEP = 10 * 60_000;
 
 /** 当前看板的数据范围；还没拿到时为 null */
-export function useScope(want = true): Scope[] | null {
-  const e = useEngine(), key = `${e.state.dash}|${e.drafting}|${e.hasBoard() ? [e.board().dataset, ...e.board().widgets.map(w => w.dataset ?? '')].join() : ''}`, [s, setS] = useState<{ key: string; sets: Scope[] } | null>(null), ok = want && !!e.source.scope && e.hasBoard();
+export function useScope(): Scope[] | null {
+  const e = useEngine(), key = `${e.state.dash}|${e.drafting}|${e.hasBoard() ? setsOf(e).join() : ''}`, [s, setS] = useState<{ key: string; sets: Scope[] } | null>(null), ok = !!e.source.scope && e.hasBoard();
+  // 页面自己读的，不走命令，免得混进操作记录
   useEffect(() => {
     if (!ok) return;
     let live = true, m = cache.get(e);
     if (!m) cache.set(e, (m = new Map()));
     let hit = m.get(key);
-    if (!hit || Date.now() - hit.at > KEEP) m.set(key, (hit = { at: Date.now(), p: e.run('get_data_scope', {}, 'user').then(r => r.datasets as Scope[]) }));
+    if (!hit || Date.now() - hit.at > KEEP) m.set(key, (hit = { at: Date.now(), p: Promise.all(setsOf(e).map(async id => ({ dataset: id, title: e.dataset(id).title, ...(await e.source.scope!(id, e.state.dash)) }))) }));
     hit.p.then(sets => { if (live) setS({ key, sets }); }, () => { m.delete(key); if (live) setS({ key, sets: [] }); });
     return () => { live = false; };
   }, [e, key, ok]);

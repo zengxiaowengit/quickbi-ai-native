@@ -8,7 +8,8 @@ import { BIError, COLS, GAP, type Engine, type ExportResult, type Rect, type Wid
 import { readColors, type Colors } from '../theme';
 import { Blocks, MarkdownOptions } from '../text/Markdown';
 import { parse, type Block as TextBlock } from '../text/parse';
-import { asOf, boardConditions, count, fileName, loadAll, sections, setsOf, stamp, titleOf, watermarkText, type Got } from './content';
+import { asOf, boardConditions, count, fileName, loadAll, sections, stamp, titleOf, watermarkText, type Got } from './content';
+import { setsOf } from '../data';
 import { limitOf } from './files';
 import { breathe, type Job } from './job';
 import { bands, paginate, splitCols, type Block, type Item, type Piece } from './paginate';

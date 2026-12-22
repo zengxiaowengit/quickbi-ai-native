@@ -18,6 +18,9 @@ export function explain(err: unknown): Fail {
   return { title: '这个组件显示不出来', hint: msg || '原因不明，可以重试一次。', retry: true };
 }
 
+/** 看板用到的数据集，默认的在前 */
+export const setsOf = (e: Engine) => { const d = e.board(); return [...new Set([d.dataset, ...d.widgets.filter(w => !e.types[w.type]?.still).map(w => w.dataset ?? d.dataset)])]; };
+
 /** 这次的结果是不是空的。有行、但指标因为口径不能出数的，由组件自己显示“—”和原因 */
 export const isBlank = (e: Engine, w: WidgetDef, d: WidgetData) => {
   const t = e.types[w.type];
