@@ -65,6 +65,7 @@ function overTime({ e, w, d, sel, C, f }: ChartInput, area: boolean): ChartSpec 
   const shown = stacked ? total : all.flatMap(l => l.vals), near = !area && n > 1 ? nearAxis(extent(shown)) : null;
   const whole = (vals: Vals) => (partial && n > 1 ? vals.slice(0, -1) : vals), rv = pctMode ? null : refValue(w, whole(stacked ? total : cur[0].vals)), tick = pctMode ? pct0 : tickFmt(f, w, ds, m, shown);
   const lg = legendLayout(w, all.length > 1), marks = !!w.style?.marks && !stacked, grid = { ...lg.grid, top: lg.grid.top + (labels || marks ? 12 : 0), right: 20 }, valueW = axisWidth(tick, pctMode ? [1] : shown);
+  // 点多时不做动画。用时长 0，不用 animation: false：上一次动画还没放完就更新时，后者会留下旧的线（ECharts 6.1 的问题）
   const dash = !stacked && !!partial, big = n * all.length > 1500;
   const tipAt = (i: number) => tip(periodTitle(xs[i], g), [
     ...(stacked ? now : all).map((l): TipRow => ({ c: l.color, line: !stacked, n: l.name, v: f(l.vals[i], l.m), muted: l.prev, ...(stacked ? { x: share(l.vals[i], base[i]) } : l.yoy && { x: l.yoy[i] == null ? '' : `同比 ${diffText(ds, l.yoy[i], l.m)}`, cls: trendCls(e, l.yoy[i]) }) })),
@@ -81,7 +82,7 @@ function overTime({ e, w, d, sel, C, f }: ChartInput, area: boolean): ChartSpec 
   // 最后一段虚线是单独的一条同名线：图例一起控制，提示框按时间点取数，不会重复
   const owner: Line[] = [], series = all.flatMap((l, j) => {
     const cut = dash && !l.prev, vals = cut && n > 1 ? [...l.vals.slice(0, -1), null] : l.vals, width = l.prev ? 1.5 : stacked ? 1.5 : 2, fill = area ? (stacked ? 0.85 : 0.18) : cur.length === 1 && !l.prev && !l.extra && !near ? 0.08 : 0;
-    const common = { name: l.name, type: 'line', smooth, symbol: 'circle', symbolSize: 7, itemStyle: { color: l.color, borderColor: C.card, borderWidth: 1.5 }, ...(fill && { areaStyle: { color: l.color, opacity: stacked ? 0.75 : fill } }), ...(big && { animation: false }) };
+    const common = { name: l.name, type: 'line', smooth, symbol: 'circle', symbolSize: 7, itemStyle: { color: l.color, borderColor: C.card, borderWidth: 1.5 }, ...(fill && { areaStyle: { color: l.color, opacity: stacked ? 0.75 : fill } }), ...(big && { animationDuration: 0, animationDurationUpdate: 0 }) };
     const main = {
       ...common, ...(stacked && { stack: 'a', emphasis: { focus: 'series' } }), z: l.prev ? 1 : 3, showSymbol: labels || needSymbols(vals, 1) || (n <= 12 && !l.prev && !stacked), lineStyle: { width, color: stacked ? C.card : l.color },
       data: lonely(pctMode ? vals.map((v, i) => (v == null ? null : base[i] ? v / base[i] : 0)) : vals, l.color), label: valueLabel(C, labels && !l.prev, 'top', p => f(p.value, l.m)), labelLayout: { hideOverlap: true },

@@ -3,16 +3,16 @@ import { describe, expect, test } from 'vitest';
 import { builtinWidgets, createEngine, createMemoryStore, hasData, type DataSource, type Dataset, type Row, type WidgetDef } from '../src';
 
 const ds: Dataset = {
-  id: 'd', title: '数据', table: 'dw.d', dateField: 'dt',
+  id: 'd', title: '数据', table: 'dw.d', dateField: 'dt', timeField: 'tm',
   dims: { area: { label: '区域', values: ['华东', '华南', '华北'] } }, measures: { fee: { label: '手续费', unit: '元' }, cost: { label: '成本', unit: '元' } }
 };
-type Fact = { day: string; area: string; fee: number; cost: number };
-/** 按 facts 汇总，时间粒度只用到月 */
+type Fact = { day: string; time?: string; area: string; fee: number; cost: number };
+/** 按 facts 汇总，时间粒度只用到分钟、日和月 */
 const sourceOf = (facts: Fact[]): DataSource => ({
   async dateRange() { return { from: '2025-01-01', to: '2026-06-15' }; },
   async values() { return []; },
   async query(q) {
-    const by = new Map<string, Row>(), key = (f: Fact, k: string) => (k === 'month' ? f.day.slice(0, 7) : k === 'day' ? f.day : f.area);
+    const by = new Map<string, Row>(), key = (f: Fact, k: string) => (k === 'minute' ? `${f.day} ${f.time}` : k === 'month' ? f.day.slice(0, 7) : k === 'day' ? f.day : f.area);
     for (const f of facts.filter(f => f.day >= q.range.from && f.day <= q.range.to)) {
       const id = q.dims.map(k => key(f, k)).join(), r = by.get(id) ?? Object.fromEntries(q.dims.map(k => [k, key(f, k)]));
       for (const m of ['fee', 'cost'] as const) if (q.measures.includes(m)) r[m] = (r[m] ?? 0) + f[m];
@@ -46,6 +46,11 @@ describe('组件取数', () => {
   test('年累计从有数据的那个月开始，之前是空的；中间缺的月份保持上一个累计值', async () => {
     const d = await load([F('2026-02-03', '华东', 10), F('2026-04-03', '华东', 20)], { type: 'trend', measures: ['fee'], calc: [{ fn: 'ytd' }], grain: 'month' });
     expect(d.rows.map(r => r['fee:ytd'])).toEqual([null, 10, 10, 30, 30, 30]);
+  });
+  test('分钟走势跨很多天：每一天都在轴上，同一天内缺的分钟补成空点，两天之间只留一个空点', async () => {
+    const at = (day: string, time: string) => ({ ...F(day, '华东', 1), time }), d = await load([at('2026-01-05', '09:30'), at('2026-01-05', '09:33'), at('2026-01-06', '09:30'), at('2026-06-15', '23:59')], { type: 'trend', measures: ['fee'], grain: 'minute' });
+    expect(d.axis).toEqual(['2026-01-05 09:30', '2026-01-05 09:31', '2026-01-05 09:32', '2026-01-05 09:33', '2026-01-05 09:34', '2026-01-06 09:30', '2026-01-06 09:31', '2026-06-15 23:59']);
+    expect(d.rows.map(r => r.fee)).toEqual([1, null, null, 1, null, 1, null, 1]);
   });
   test('一行数据都没有：年累计趋势、多指标瀑布图也算没有数据，不画成 0', async () => {
     expect(hasData(await load([], { type: 'trend', measures: ['fee'], calc: [{ fn: 'ytd' }] }))).toBe(false);

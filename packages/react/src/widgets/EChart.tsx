@@ -34,7 +34,7 @@ const catOf = (o: Record<string, any>): { key: 'xAxisIndex' | 'yAxisIndex'; data
 
 /**
  * spec.fit：按图表实际尺寸补充配置（滚动条、标签宽度、格子大小等），首次绘制和每次改变大小时调用。
- * 入场动画只在第一次画的时候有；改变大小时只合并 fit 的结果，并且关掉动画，图形不会重新长出来。
+ * 入场动画只在第一次画的时候有；改变大小时只合并 fit 的结果，动画时长设为 0，图形不会重新长出来。
  * 键盘：图表可以用 Tab 选中，左右键逐个查看数值，回车等于点击。
  */
 export function EChart({ option, spec, onPick, label, regId }: { option: Record<string, any>; spec: ChartSpec; /** 不传表示图形不能点 */ onPick?(hit: NonNullable<Pick>, at: Anchor): void; label: string; regId?: string }) {
@@ -73,7 +73,7 @@ export function EChart({ option, spec, onPick, label, regId }: { option: Record<
       if (!b || s === size) return;
       size = s;
       c.resize({ silent: true });
-      c.setOption({ ...sized(c, b, true), animation: false }, { replaceMerge: ['dataZoom'] });
+      c.setOption({ ...sized(c, b, true), animationDurationUpdate: 0 }, { replaceMerge: ['dataZoom'] });
     });
     ro.observe(el);
     if (regId) chartInstances.set(regId, c);

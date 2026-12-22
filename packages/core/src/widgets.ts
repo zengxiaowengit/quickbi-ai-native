@@ -133,8 +133,15 @@ function addCalc(c: DataCtx, rows: Row[], foot: Row | null, keyOf: (r: Row) => s
 export const hasData = (d: WidgetData) => d.rows.some(r => d.cols.some(c => (c.m || c.self || c.pct) && !c.diff && r[c.key] != null)) || (!!d.text && !d.rows.length);
 /** 区间内的全部时间点，加上查询结果里多出来的点（数据源按别的规则切周时） */
 const timeAxis = (c: DataCtx, g: Grain, rows: Row[], range = c.range) => {
-  // 小时、分钟：只补到最后一个有数据的点，不画出还没到的时间
-  if (g === 'hour' || g === 'minute') { const xs = rows.map(r => r[g] as string).sort(); return xs.length ? periods({ from: xs[0].slice(0, 10), to: xs.at(-1)!.slice(0, 10) }, g, 4000).filter(x => x >= xs[0] && x <= xs.at(-1)!) : []; }
+  // 小时、分钟：从第一个有数据的点补到最后一个，不画出还没到的时间；跨天的空档（夜间、周末）只留一个空点，线在这里断开
+  if (g === 'hour' || g === 'minute') {
+    const xs = [...new Set(rows.map(r => r[g] as string))].sort();
+    return xs.flatMap((x, i) => {
+      const next = xs[i + 1], out = [x];
+      for (let v = next && shiftPeriod(x, g, 1); v < next; v = shiftPeriod(v, g, 1)) { out.push(v); if (next.slice(0, 10) !== x.slice(0, 10)) break; }
+      return out;
+    });
+  }
   return [...new Set([...periods(range, g), ...rows.map(r => r[g] as string)])].sort();
 };
 const needs = (c: DataCtx, fn: CalcFn) => calcList(c.w, c.ds, c.m).some(x => x.fn === fn);
