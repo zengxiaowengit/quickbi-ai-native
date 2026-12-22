@@ -14,8 +14,11 @@ export function Library() {
   const k = q.trim(), shown = list.filter(x => !k || x.label.includes(k) || x.group.includes(k)), other = dsId !== d.dataset ? { dataset: dsId } : {};
   const add = async (widget: object) => {
     const r = await ui.act('add_widget', { widget });
-    if (r) await ui.act('select_widgets', { widgets: [r.widget] });
-    return !!r;
+    if (!r) return false;
+    await ui.act('select_widgets', { widgets: [r.widget] });
+    // 焦点跟到新组件上：接着就能用方向键挪、Delete 删
+    requestAnimationFrame(() => stage.items.get(r.widget)?.focus({ preventScroll: true }));
+    return true;
   };
   const entry = (x: (typeof list)[number]): ReactNode => {
     const def = 'def' in x.s ? { ...x.s.def, ...other } : null, pick = () => (x.type === 'web' ? setWeb(true) : def && void add(def));

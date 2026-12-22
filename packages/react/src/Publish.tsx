@@ -1,12 +1,13 @@
 // 发布：先跑一遍检查，列出问题和这次改了什么，确认后看的人才看得到。没有发布权限的人看到说明。
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BoardCheck, Problem } from '@anbi/core';
 import { useEngine, useUI } from './context';
 import { Modal, when } from './edit/kit';
 import { Icon } from './icons';
 
 export function PublishDialog({ onClose }: { onClose(): void }) {
-  const e = useEngine(), ui = useUI(), id = e.state.dash, d = e.board(), first = e.publishState() === 'new', [check, setCheck] = useState<BoardCheck | null>(null), [bad, setBad] = useState(''), [diff, setDiff] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [n, setN] = useState(0);
+  const e = useEngine(), ui = useUI(), id = e.state.dash, d = e.board(), first = e.publishState() === 'new', [check, setCheck] = useState<BoardCheck | null>(null), [bad, setBad] = useState(''), [diff, setDiff] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [n, setN] = useState(0), input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.focus(), []);
   useEffect(() => {
     if (!e.canPublish) return;
     let live = true;
@@ -46,7 +47,7 @@ export function PublishDialog({ onClose }: { onClose(): void }) {
             {rest.length > 0 && <><p className="sub">{errors.length ? '另外' : '没有错误，'}有 {rest.length} 条建议，不影响发布。</p><ul className="pub-l">{rest.map(row)}</ul></>}
             {!check.problems.length && <p className="pub-ok"><Icon.check />{check.widgets.length} 个组件都正常</p>}
           </>}
-        <label className="pub-note"><span>这次改了什么（选填，写进发布记录）</span><input maxLength={200} value={note} onChange={ev => setNote(ev.target.value)} onKeyDown={ev => { if (ev.key === 'Enter' && !ev.nativeEvent.isComposing && check && !errors.length) void go(); }} /></label>
+        <label className="pub-note"><span>这次改了什么（选填，写进发布记录）</span><input ref={input} maxLength={200} value={note} onChange={ev => setNote(ev.target.value)} onKeyDown={ev => { if (ev.key === 'Enter' && !ev.nativeEvent.isComposing && check && !errors.length) void go(); }} /></label>
       </div>
     </Modal>
   );

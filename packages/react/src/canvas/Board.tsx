@@ -25,6 +25,16 @@ function useWidth(ref: RefObject<HTMLElement | null>) {
   return w;
 }
 
+/** 条件栏吸在顶上时，页签栏吸在它下面，不叠在一起 */
+function useStick(board: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = board.current!, q = el.parentElement!.querySelector<HTMLElement>(':scope>.query'), read = () => el.style.setProperty('--stick', `${q && getComputedStyle(q).position === 'sticky' ? q.offsetHeight : 0}px`), ro = new ResizeObserver(read);
+    read();
+    if (q) ro.observe(q);
+    return () => ro.disconnect();
+  });
+}
+
 /** 每个页签各自记住滚动到哪；没看过的页签从页签栏开始看 */
 const seen = new Map<string, number>();
 function useTabScroll(board: RefObject<HTMLElement | null>, dash: string, tab: string | null) {
@@ -35,7 +45,9 @@ function useTabScroll(board: RefObject<HTMLElement | null>, dash: string, tab: s
     cur.current = key;
     if (!was) return;
     if (was.split('/')[0] !== dash) { box.scrollTop = seen.get(key) ?? 0; return; }
-    const bar = board.current!.querySelector<HTMLElement>('.tb'), top = bar ? board.current!.offsetTop + bar.offsetTop : 0;
+    // 吸顶的元素量不出原来的位置，用它后面那块的顶边倒推
+    const bar = board.current!.querySelector<HTMLElement>('.tb'), next = bar?.nextElementSibling;
+    const top = bar && next ? box.scrollTop + next.getBoundingClientRect().top - box.getBoundingClientRect().top - bar.offsetHeight - 12 - parseFloat(getComputedStyle(bar).top) : 0;
     box.scrollTop = seen.get(key) ?? Math.min(box.scrollTop, top);
   });
   useEffect(() => {
@@ -49,6 +61,7 @@ function useTabScroll(board: RefObject<HTMLElement | null>, dash: string, tab: s
 
 export function Board() {
   const e = useEngine(), ui = useUI(), { setSide } = useSide(), stage = useStage()!, edit = useEditing(), d = e.board(), tab = e.tab(), ref = useRef<HTMLDivElement>(null), width = useWidth(ref), mode = modeOf(width, edit);
+  useStick(ref);
   useTabScroll(ref, e.state.dash, tab);
   useEffect(() => (edit ? stage.listen() : undefined), [edit, stage]);
   const pub = areaWidgets(d, null), mine = tab == null ? pub : areaWidgets(d, tab), arrange = edit && mode === 'wide', only = e.controls(tab).length > 0 && tab != null;

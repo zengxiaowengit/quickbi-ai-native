@@ -2,6 +2,8 @@
 .anbi .cv-board{padding-top:12px}
 .anbi .cv{position:relative}
 .anbi .cv:not(.flow)>.ci{position:absolute;left:0;top:0}
+/* 滚到某个组件时，上面让开吸顶的条件和页签，下面让开多选工具条 */
+.anbi .ci,.anbi .ci>.card{scroll-margin:calc(var(--stick,0px) + 56px) 0 88px}
 .anbi .cv.flow{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .anbi .phone .cv.flow{grid-template-columns:minmax(0,1fr);gap:10px}
 .anbi .cv.flow+.cv.flow{margin-top:12px}
@@ -80,7 +82,8 @@
 @keyframes anbi-pulse{50%{opacity:.45}}
 
 /* 编辑 */
-.anbi .arrange{padding-bottom:180px;min-height:calc(100vh - 240px)}
+/* 两边的透明边框伸进页边距：组件铺满时也有地方按下去框选 */
+.anbi .arrange{margin:0 -16px;border:solid transparent;border-width:0 16px;padding-bottom:180px;min-height:calc(100vh - 240px)}
 .anbi .arrange .cv{min-height:48px}
 .anbi .arrange .ci{transition:transform .18s ease,width .18s ease,height .18s ease;outline:0;user-select:none;-webkit-user-select:none}
 .anbi .arrange .cv[data-still] .ci,.anbi .arrange .ci[data-sizing]{transition:none}
@@ -136,7 +139,7 @@
 .anbi[data-dragging] .sb{display:none}
 
 /* 页签 */
-.anbi .tb{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:4px;margin:0 0 12px;background:var(--bg);border-bottom:1px solid var(--line)}
+.anbi .tb{position:sticky;top:var(--stick,0px);z-index:6;display:flex;align-items:center;gap:4px;margin:0 0 12px;background:var(--bg);border-bottom:1px solid var(--line)}
 .anbi .tb-list{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
 .anbi .tb-i{flex:none;display:flex;align-items:center;position:relative;border-bottom:2px solid transparent;margin-bottom:-1px}
 .anbi .tb-i.on{border-color:var(--pri)}
