@@ -13,7 +13,7 @@ export { parseServiceTokens } from './protect';
 export { bearerAuth, combineAuth, jwksKeys, pemKey, tokenOf } from './auth-token';
 export { createLoginSessions, createOidc } from './auth-login';
 export { createAsk, ASK_TOOL, type Asker, type AskResult } from './ask';
-export { handleMcp, mcpTool, MCP_VERSIONS } from './mcp';
+export { handleMcp, MCP_VERSIONS } from './mcp';
 export { createApi, type ApiOptions, type LlmProxy } from './api';
 export { createMenuAccess, httpMenu, memoryMenu, type MenuSource } from './menu';
 export { serve } from './serve';

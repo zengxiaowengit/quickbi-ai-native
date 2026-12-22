@@ -1,4 +1,5 @@
 // 修改类命令：改目录、看板、组件、数据集。改的都是草稿，发布后看的人才能看到；都能撤销，每一步都有历史版本。
+import { checkBoard, RULES, type Problem } from '../check';
 import { expandControl } from '../controls';
 import { docKey, DOC_NAMES, MENU_KEY, parseKey } from '../docs';
 import type { Engine } from '../engine';
@@ -10,7 +11,7 @@ import { fromTemplate, TEMPLATES, type TemplateId } from '../templates';
 import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, ID_RE, MAX_WIDGETS } from '../validate';
-import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newBoardId, newId, putInMenu, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDS, type CommandDef } from './shared';
+import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newBoardId, newId, putInMenu, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
 
 /** 当前看板的草稿。修改类命令都改草稿，和页面上正在看草稿还是已发布的内容无关 */
 const draft = (e: Engine, c: BIConfig = e.conf): Dashboard => c.dashboards[e.state.dash];
@@ -20,7 +21,8 @@ const pick = (a: { widget?: string; widgets?: string[] }): string[] => { const i
 const tabOf = (d: Dashboard, id: string): BoardTab => d.tabs?.find(t => t.id === id) ?? fail(`没有页签 ${id}。可用：${d.tabs?.map(t => `${t.id}（${t.title}）`).join('、') || '（看板没有页签，先用 add_tab 新建）'}`);
 /** 命令里的页签参数：空字符串是页签上方的公共区 */
 const place = (d: Dashboard, w: WidgetDef, tab: string | undefined) => { if (tab) { tabOf(d, tab); w.tab = tab; } else delete w.tab; };
-const TAB_ARG = S('页签 id；空字符串表示页签上方的公共区');
+const TAB_ARG = S('页签 id，空字符串是页签上方的公共区');
+const ACCESS_DESC = 'user 用打开人自己的账号查，按他的数据权限（默认）；menu 用公共账号查，能打开的人看到的数都一样（要有用公共账号查数的权限）';
 /** 控件所在的列表：看板自己的，或者某个页签的。看板没有写 controls 时先按默认值补上 */
 function controlList(e: Engine, d: Dashboard, tab: string | null): (string | Control)[] {
   if (tab) return (tabOf(d, tab).controls ??= []);
@@ -39,7 +41,7 @@ const setRects = (d: Dashboard, rs: Map<string, Rect>) => d.widgets.forEach(w =>
 export const editCommands: Record<string, CommandDef> = {
   // ———————————————— 目录 ————————————————
   create_folder: {
-    kind: 'edit', board: false, title: '新建目录', desc: '在左侧目录新建一个文件夹。index 为位置（从 0 开始），省略放最后。', params: O({ title: S('名称，1–20 字'), id: S('英文短 id，可省略'), index: I('位置', 0, 100) }, ['title']),
+    kind: 'edit', board: false, title: '新建目录', desc: '在目录里新建文件夹。', params: O({ title: S('名称，1–20 字'), id: S('英文短 id，可省略'), index: I('位置', 0, 100) }, ['title']),
     say: a => a.title,
     run(a: { title: string; id?: string; index?: number }, e) {
       const id = e.edit(c => {
@@ -54,7 +56,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   update_folder: {
-    kind: 'edit', board: false, title: '修改目录', desc: '重命名目录，或调整它在目录列表里的位置。', params: O({ folder: FID, title: S('新名称'), index: I('新位置', 0, 100) }, ['folder']),
+    kind: 'edit', rare: true, board: false, title: '修改目录', desc: '给文件夹改名，或调整顺序。', params: O({ folder: FID, title: S('新名称'), index: I('新位置', 0, 100) }, ['folder']),
     say: (a, e) => `${ftitle(e, a.folder)}${a.title ? ` → ${a.title}` : ''}`,
     run(a: { folder: string; title?: string; index?: number }, e) {
       e.edit(c => {
@@ -69,7 +71,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   delete_folder: {
-    kind: 'edit', board: false, title: '删除目录', desc: '删除目录。目录里还有看板时，需要用 moveTo 指定把它们移到哪个目录。', params: O({ folder: FID, moveTo: S('看板移到哪个目录') }, ['folder']),
+    kind: 'edit', rare: true, level: 'danger', board: false, title: '删除目录', desc: '删除文件夹。里面有看板时用 moveTo 写移到哪个。用户明确要求时才用。', params: O({ folder: FID, moveTo: S('看板移到哪个目录') }, ['folder']),
     say: (a, e) => ftitle(e, a.folder),
     run(a: { folder: string; moveTo?: string }, e) {
       e.edit(c => {
@@ -88,8 +90,8 @@ export const editCommands: Record<string, CommandDef> = {
   // ———————————————— 看板 ————————————————
   create_dashboard: {
     kind: 'edit', board: false, title: '新建看板',
-    desc: `新建看板并打开（草稿，发布后别人才看得到）。dataset 用 list_datasets 选；folder 省略时放在当前看板所在目录。三种写法：给 template，按数据集自动生成一个能用的看板再改（${Object.entries(TEMPLATES).map(([k, t]) => `${k} ${t.title}：${t.desc}`).join('；')}）；用 widgets 一次给全；先建空看板再 add_widget。内容多时用 tabs 分页签，widget.tab 写页签 id。`,
-    params: O({ id: S('英文短 id，可省略'), title: S('标题，1–30 字'), desc: S('看板说明'), dataset: S('默认数据集 id'), folder: FID, template: S('模板', { enum: Object.keys(TEMPLATES) }), controls: CONTROLS, tabs: A(TAB, '页签'), widgets: A(WIDGET), refresh: I('自动刷新间隔（秒）', 5, 86400), canvas: S('grid 自动对齐（默认）、free 自由摆放可叠放', { enum: ['grid', 'free'] }), access: S('权限方式：user 按打开人的数据权限（默认）、menu 能打开的人看到的数都一样', { enum: ['user', 'menu'] }) }, ['title']),
+    desc: '新建看板草稿并打开。template 按数据集自动生成一个能用的再改：overview 总览、topic 专题（分析、明细两个页签）、detail 明细查询；或用 widgets 一次给全；或先建空的再 add_widget。',
+    params: O({ id: S('英文短 id，可省略'), title: S('标题，1–30 字'), desc: S('说明'), dataset: S('默认数据集 id'), folder: FID, template: S('模板', { enum: Object.keys(TEMPLATES) }), controls: CONTROLS, tabs: A(TAB, '页签'), widgets: WIDGETS, refresh: I('自动刷新间隔（秒）', 5, 86400), canvas: S('grid 自动对齐（默认）、free 自由摆放', { enum: ['grid', 'free'] }), access: S(ACCESS_DESC, { enum: ['user', 'menu'] }) }, ['title']),
     say: a => a.title,
     async run(a: { id?: string; title: string; dataset?: string; folder?: string; template?: TemplateId; widgets?: WidgetDef[]; tabs?: BoardTab[] } & Partial<Pick<Dashboard, 'desc' | 'controls' | 'refresh' | 'canvas' | 'access'>>, e) {
       const ds = e.dataset(a.dataset ?? (e.hasBoard() ? e.board().dataset : fail(`请指定 dataset。可用：${list(Object.keys(e.conf.datasets))}`)));
@@ -102,7 +104,7 @@ export const editCommands: Record<string, CommandDef> = {
         if (Object.hasOwn(c.dashboards, id)) fail(`看板 id ${id} 已存在`);
         if (!c.menu.length) c.menu.push({ id: 'f1', title: '我的看板', items: [] });
         const fid = a.folder ?? e.folderOf(e.state.dash)?.id ?? c.menu[0].id, tabs = (a.tabs ?? t?.tabs)?.map((x, i) => ({ ...x, id: x.id || `t${i + 1}` })), controls = a.controls ?? t?.controls;
-        const d: Dashboard = c.dashboards[id] = { title: a.title.trim(), ...(a.desc && { desc: a.desc }), dataset: ds.id, ...(controls && { controls }), ...(tabs?.length && { tabs }), ...(a.canvas && { canvas: a.canvas }), ...(a.refresh && { refresh: a.refresh }), ...(a.access && { access: a.access }), widgets: [] };
+        const d: Dashboard = c.dashboards[id] = { title: a.title.trim(), ...(a.desc && { desc: a.desc }), dataset: ds.id, ...(controls && { controls }), ...(tabs?.length && { tabs }), ...(a.canvas && { canvas: a.canvas }), ...((a.refresh ?? t?.refresh) && { refresh: a.refresh ?? t?.refresh }), ...(a.access && { access: a.access }), widgets: [] };
         putInMenu(c, id, fid);
         (a.widgets ?? t?.widgets ?? []).forEach(w => e.addWidget(d.widgets, w, c, ds.id));
         return id;
@@ -113,11 +115,11 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   update_dashboard: {
-    kind: 'edit', title: '修改看板', desc: '修改看板标题、说明、默认数据集、自动刷新、权限方式、画布方式、手机显示，或移动到其他目录 / 位置（folder、index）。改 dataset 只换“默认”是哪个，现有组件看到的数据不变；要把组件一起换成新数据集用 swap_dataset。',
+    kind: 'edit', title: '修改看板', desc: '改看板的标题、说明、目录位置、自动刷新、权限方式、画布、手机显示。dataset 只换默认数据集，现有组件不变；要一起换用 swap_dataset。',
     params: O({
-      dashboard: DID, title: S('新标题'), desc: S('看板说明'), folder: FID, index: I('在目录里的位置', 0, 200), dataset: S('默认数据集 id'), controls: CONTROLS, refresh: I('自动刷新间隔（秒），0 表示关闭', 0, 86400),
-      access: S('user 按打开人的数据权限；menu 只按菜单，能打开的人看到的数都一样（用公共账号查，要有相应权限）', { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐；free 自由摆放，可以叠放', { enum: ['grid', 'free'] }),
-      mobile: O({ order: A(S('组件 id'), '手机上的组件顺序'), hidden: A(S('组件 id'), '手机上不显示的组件') }, [], '手机显示')
+      dashboard: DID, title: S('新标题'), desc: S('说明'), folder: FID, index: I('在目录里的位置', 0, 200), dataset: S('默认数据集 id'), controls: CONTROLS, refresh: I('自动刷新间隔（秒），0 表示关闭', 0, 86400),
+      access: S(ACCESS_DESC, { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐、free 自由摆放', { enum: ['grid', 'free'] }),
+      mobile: { ...O({ order: A(S('组件 id'), '手机上的组件顺序'), hidden: A(S('组件 id'), '手机上不显示的组件') }), brief: { type: 'object', description: '手机显示 { order?: 组件 id 顺序, hidden?: 不显示的组件 id }' } }
     }),
     say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}：${[a.title && '标题', a.desc != null && '说明', a.controls && '查询控件', (a.folder || a.index != null) && '位置', a.dataset && '默认数据集', a.refresh != null && '自动刷新', a.access && '权限方式', a.canvas && '画布方式', a.mobile && '手机显示'].filter(Boolean).join('、')}`,
     run(x: { dashboard?: string; folder?: string; index?: number } & Partial<Dashboard>, e) {
@@ -149,7 +151,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   copy_dashboard: {
-    kind: 'edit', title: '复制看板', desc: '复制一个看板（含全部组件），放在同一目录或指定目录，并打开副本。', params: O({ dashboard: DID, title: S('副本标题，默认“原标题 副本”'), folder: FID }, ['dashboard']),
+    kind: 'edit', rare: true, title: '复制看板', desc: '复制看板并打开副本。', params: O({ dashboard: DID, title: S('副本标题，默认“原标题 副本”'), folder: FID }, ['dashboard']),
     say: (a, e) => title(e, a.dashboard),
     async run(a: { dashboard: string; title?: string; folder?: string }, e) {
       const src = e.board(a.dashboard);
@@ -169,7 +171,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   delete_dashboard: {
-    kind: 'edit', title: '删除看板', desc: '删除看板（已发布的也一起下线），可用 undo 或 restore_version 恢复（回收站见 list_deleted）。仅在用户明确要求时使用。', params: O({ dashboard: DID }, ['dashboard']),
+    kind: 'edit', rare: true, level: 'danger', title: '删除看板', desc: '删除看板，已发布的一起下线。能用 undo 或 restore_version 找回。用户明确要求时才用。', params: O({ dashboard: DID }, ['dashboard']),
     say: (a, e) => title(e, a.dashboard),
     async run(a: { dashboard: string }, e) {
       e.board(a.dashboard);
@@ -183,7 +185,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   publish_dashboard: {
-    kind: 'edit', title: '发布看板', desc: '把看板的草稿发布出去，看的人从此看到这个版本。发布前先用 check_dashboard 检查；AI 搭好看板后先让用户确认，用户同意了再发布。', params: O({ dashboard: DID, note: S('这次改了什么') }),
+    kind: 'edit', level: 'danger', title: '发布看板', desc: '把草稿发布出去，看的人马上看到。先用 check_dashboard 检查，用户看过草稿并同意后才调用。', params: O({ dashboard: DID, note: S('这次改了什么') }),
     say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}${a.note ? `（${a.note}）` : ''}`,
     run(a: { dashboard?: string; note?: string }, e) {
       if (!e.canPublish) fail('当前用户没有发布权限，请让有权限的人发布');
@@ -198,7 +200,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   unpublish_dashboard: {
-    kind: 'edit', title: '下线看板', desc: '看的人不能再看到这个看板，草稿保留。仅在用户明确要求时使用。', params: O({ dashboard: DID }),
+    kind: 'edit', rare: true, level: 'danger', title: '下线看板', desc: '下线，看的人不能再看到，草稿保留。用户明确要求时才用。', params: O({ dashboard: DID }),
     say: (a, e) => title(e, a.dashboard ?? e.state.dash),
     run(a: { dashboard?: string }, e) {
       if (!e.canPublish) fail('当前用户没有发布权限');
@@ -209,7 +211,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   discard_draft: {
-    kind: 'edit', title: '放弃草稿', desc: '丢掉还没发布的修改，草稿恢复成线上的样子。可以撤销。', params: O({ dashboard: DID }),
+    kind: 'edit', rare: true, level: 'danger', title: '放弃草稿', desc: '丢掉没发布的修改，草稿恢复成线上的样子。', params: O({ dashboard: DID }),
     say: (a, e) => title(e, a.dashboard ?? e.state.dash),
     run(a: { dashboard?: string }, e) {
       const id = a.dashboard ?? e.state.dash;
@@ -219,7 +221,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   swap_dataset: {
-    kind: 'edit', title: '更换数据集', desc: '把当前看板里用到某个数据集的组件和查询条件，换成另一个数据集。字段按同名对应；名字不一样的在 map 里写 { 旧字段: 新字段 }。有对不上的字段时整体不生效，并说明是哪个组件的哪个字段。',
+    kind: 'edit', title: '更换数据集', desc: '把看板里用到某个数据集的组件和条件换成另一个数据集。字段按同名对应，名字不同的写 map。对不上时整体不生效，并列出缺哪些。',
     params: O({ from: S('原来的数据集 id，默认是看板的默认数据集'), to: S('新数据集 id'), map: { type: 'object', description: '字段对应：{ 旧字段: 新字段 }' } }, ['to']),
     say: (a, e) => `${e.conf.datasets[a.from ?? draft(e).dataset]?.title} → ${e.conf.datasets[a.to]?.title ?? a.to}`,
     run(a: { from?: string; to: string; map?: Record<string, string> }, e) {
@@ -232,7 +234,7 @@ export const editCommands: Record<string, CommandDef> = {
 
   // ———————————————— 查询控件、页签 ————————————————
   add_control: {
-    kind: 'edit', title: '添加查询控件', desc: "给看板（或某个页签）添加一个查询控件：日期、下拉、树形下拉、数值范围、文字包含。写 field 就是下拉；其他方式写 kind。", params: O({ control: { ...CONTROL, required: [] }, tab: S('页签 id，不写时加在整个看板上'), index: I('位置', 0, 20) }, ['control']),
+    kind: 'edit', title: '添加查询控件', desc: '给看板加一个查询条件。写 field 就是多选下拉，其他写 kind。只管一个页签的写 tab。', params: O({ control: { ...CONTROL, required: [] }, tab: S('页签 id，不写时加在整个看板上'), index: I('位置', 0, 20) }, ['control']),
     say: (a, e) => a.control.label ?? (a.control.kind === 'date' ? '日期' : e.label(a.control.field ?? a.control.levels?.[0] ?? '')),
     run(a: { control: Partial<Control>; tab?: string; index?: number }, e) {
       const id = e.edit(c => {
@@ -247,7 +249,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   update_control: {
-    kind: 'edit', title: '修改查询控件', desc: '修改查询控件，只传要改的属性，null 表示删除这个属性；index 调整位置，tab 移到别的页签（空字符串表示整个看板）。', params: O({ control: S('控件 id，见 get_state 的 controls'), patch: { type: 'object', description: '同查询控件定义的属性' }, index: I('新位置', 0, 20), tab: S('页签 id，空字符串表示整个看板') }, ['control']),
+    kind: 'edit', rare: true, title: '修改查询控件', desc: '改查询条件，只传要改的属性，null 表示去掉。', params: O({ control: S('控件 id，见 get_state'), patch: { type: 'object', description: '要改的属性，同 add_control 的 control' }, index: I('新位置', 0, 20), tab: S('移到哪个页签，空字符串是整个看板') }, ['control']),
     say: a => a.control,
     run(a: { control: string; patch?: Record<string, unknown>; index?: number; tab?: string }, e) {
       e.edit(c => {
@@ -263,7 +265,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   remove_control: {
-    kind: 'edit', title: '移除查询控件', desc: '移除一个查询控件，它的条件一起清掉。', params: O({ control: S('控件 id') }, ['control']),
+    kind: 'edit', rare: true, title: '移除查询控件', desc: '移除一个查询条件。', params: O({ control: S('控件 id') }, ['control']),
     say: a => a.control,
     run(a: { control: string }, e) {
       e.edit(c => {
@@ -277,7 +279,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   add_tab: {
-    kind: 'edit', title: '添加页签', desc: '给看板添加页签。看板第一次加页签时，现有组件都放进这个页签；widgets 可以指定把哪些组件移进来。没有放进任何页签的组件在页签上方，切换页签时一直显示（适合放指标卡）。',
+    kind: 'edit', title: '添加页签', desc: '加页签。第一次加时现有组件都放进来；widgets 指定只移哪些。没进页签的组件在页签上方一直显示（适合指标卡）。',
     params: O({ title: S('名称，1–20 字'), id: S('英文短 id，可省略'), index: I('位置', 0, 11), widgets: WIDS, controls: CONTROLS }, ['title']),
     say: a => a.title,
     run(a: { title: string; id?: string; index?: number; widgets?: string[]; controls?: (string | Control)[] }, e) {
@@ -294,7 +296,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   update_tab: {
-    kind: 'edit', title: '修改页签', desc: '重命名页签、调整顺序，或设置这个页签自己的查询控件。', params: O({ tab: S('页签 id'), title: S('新名称'), index: I('新位置', 0, 11), controls: CONTROLS }, ['tab']),
+    kind: 'edit', rare: true, title: '修改页签', desc: '页签改名、排序，或设置它自己的查询条件。', params: O({ tab: S('页签 id'), title: S('新名称'), index: I('新位置', 0, 11), controls: CONTROLS }, ['tab']),
     say: (a, e) => `${draft(e).tabs?.find(t => t.id === a.tab)?.title ?? a.tab}${a.title ? ` → ${a.title}` : ''}`,
     run(a: { tab: string; title?: string; index?: number; controls?: (string | Control)[] }, e) {
       e.edit(c => {
@@ -307,7 +309,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   remove_tab: {
-    kind: 'edit', title: '移除页签', desc: '移除页签。里面的组件默认一起删除；moveTo 写别的页签 id，或空字符串（页签上方的公共区），组件就移过去。', params: O({ tab: S('页签 id'), moveTo: TAB_ARG }, ['tab']),
+    kind: 'edit', rare: true, level: 'danger', title: '移除页签', desc: '移除页签，里面的组件一起删；写 moveTo 则移过去。', params: O({ tab: S('页签 id'), moveTo: TAB_ARG }, ['tab']),
     say: (a, e) => draft(e).tabs?.find(t => t.id === a.tab)?.title ?? a.tab,
     run(a: { tab: string; moveTo?: string }, e) {
       if (a.moveTo === a.tab) fail('moveTo 不能是要移除的页签');
@@ -325,7 +327,7 @@ export const editCommands: Record<string, CommandDef> = {
 
   // ———————————————— 组件 ————————————————
   add_widget: {
-    kind: 'edit', title: '添加组件', desc: '在当前看板添加一个组件。看板有页签时默认放进当前页签，widget.tab 可以指定（空字符串表示页签上方的公共区）。after 指定放在哪个组件后面，省略则放最后。', params: O({ widget: WIDGET, after: S('组件 id') }, ['widget']),
+    kind: 'edit', title: '添加组件', desc: '在当前看板加一个组件。字段用 describe_data 的 key。默认放进当前页签的最后。', params: O({ widget: WIDGET, after: S('组件 id') }, ['widget']),
     say: a => a.widget?.title,
     run(a: { widget: WidgetDef; after?: string }, e) {
       const id = e.edit(c => {
@@ -341,8 +343,8 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   update_widget: {
-    kind: 'edit', title: '修改组件', desc: '修改组件配置，只传要改的属性，没传的保持不变；值为 null 表示删除这个属性。style 按设置项合并：只传要改的设置，例如 {"style":{"ref":{"value":"avg"}}} 加平均线，已有的数据标签等设置不变；某项为 null 表示去掉这项设置；colors、formats、names 再按维度取值 / 字段合并。辅助线 ref、条件格式 rules、单个指标的格式整体替换；dims、measures、calc、filters、tips 等数组也整体替换，要在数组里追加，先用 get_state 读出原来的再一起传。返回的 updated 是修改后这些属性的完整值。只改 title、w、h、style 时保留下钻等查看状态。',
-    params: O({ widget: WID, patch: { type: 'object', description: '同组件定义的属性' } }, ['widget', 'patch']),
+    kind: 'edit', title: '修改组件', desc: '改组件，只传要改的属性，null 表示删除该属性。style 里的各项也只传要改的；数组（dims、measures、calc、filters、tips、rules）整体替换，要追加先用 get_state 读出原来的。返回改后的值。',
+    params: O({ widget: WID, patch: { type: 'object', description: '要改的属性，写法同 add_widget 的 widget' } }, ['widget', 'patch']),
     say: (a, e) => `${find(e, a.widget).title}：${Object.keys(a.patch ?? {}).map(k => FIELD_NAMES[k] ?? k).join('、')}`,
     run(a: { widget: string; patch: Record<string, unknown> }, e) {
       const n = patchAll(e, [{ widget: a.widget, patch: a.patch }])[0] as unknown as Record<string, unknown>;
@@ -350,7 +352,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   update_widgets: {
-    kind: 'edit', title: '批量修改组件', desc: '一次改多个组件，算一步，可以一起撤销。同样的修改用 widgets + patch；每个改得不一样用 items。patch 的规则同 update_widget。', params: O({ widgets: WIDS, patch: { type: 'object', description: '对 widgets 里每个组件做同样的修改' }, items: A(O({ widget: WID, patch: { type: 'object', description: '这个组件的修改' } }, ['widget', 'patch'])) }),
+    kind: 'edit', title: '批量修改组件', desc: '一次改多个组件，算一步。改法一样用 widgets + patch，不一样用 items。patch 规则同 update_widget。', params: O({ widgets: WIDS, patch: { type: 'object', description: '同样的修改' }, items: { ...A(O({ widget: WID, patch: { type: 'object', description: '这个组件的修改' } }, ['widget', 'patch'])), brief: { type: 'array', items: { type: 'object' }, description: '[{ widget, patch }]' } } }),
     say: (a, e) => { const ids = a.items?.map((x: { widget: string }) => x.widget) ?? a.widgets ?? []; return `${ids.length} 个（${names(e, ids)}）`; },
     run(a: { widgets?: string[]; patch?: Record<string, unknown>; items?: { widget: string; patch: Record<string, unknown> }[] }, e) {
       const items = a.items ?? (a.widgets?.length && a.patch ? a.widgets.map(widget => ({ widget, patch: a.patch! })) : fail('请给 widgets 和 patch，或 items'));
@@ -359,7 +361,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   copy_widget: {
-    kind: 'edit', title: '复制组件', desc: '复制一个或多个组件。默认放在原组件后面；tab 放到别的页签，dashboard 放到别的看板（不会切换过去）。', params: O({ widget: WID, widgets: WIDS, tab: TAB_ARG, dashboard: S('目标看板 id，默认当前看板') }),
+    kind: 'edit', rare: true, title: '复制组件', desc: '复制组件，可以放到别的页签或别的看板。', params: O({ widget: WID, widgets: WIDS, tab: TAB_ARG, dashboard: S('目标看板 id，默认当前看板') }),
     say: (a, e) => `${names(e, pick(a))}${a.dashboard ? ` 到 ${title(e, a.dashboard)}` : ''}`,
     run(a: { widget?: string; widgets?: string[]; tab?: string; dashboard?: string }, e) {
       const src = pick(a).map(id => find(e, id)), from = draft(e).dataset, other = a.dashboard != null && a.dashboard !== e.state.dash;
@@ -378,7 +380,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   move_widget: {
-    kind: 'edit', title: '移动组件', desc: '调整组件的顺序或页签。index 是在所在区域里的第几个（从 0 开始），整个区域按新顺序从左到右重新排；tab 移到别的页签；layer 调整自由摆放时的上下层。要精确摆放用 arrange_widgets。',
+    kind: 'edit', rare: true, title: '移动组件', desc: '调整组件顺序（index 从 0 开始）、移到别的页签（tab），或调上下层（layer）。',
     params: O({ widget: WID, widgets: WIDS, index: I('目标位置', 0, 100), tab: TAB_ARG, layer: S('front 最上层、back 最下层', { enum: ['front', 'back'] }) }),
     say: (a, e) => `${names(e, pick(a))}${a.index != null ? ` 到第 ${a.index + 1} 位` : a.tab != null ? ` 到${draft(e).tabs?.find(t => t.id === a.tab)?.title ?? '公共区'}` : a.layer === 'front' ? ' 到最上层' : a.layer ? ' 到最下层' : ''}`,
     run(a: { widget?: string; widgets?: string[]; index?: number; tab?: string; layer?: 'front' | 'back' }, e) {
@@ -400,7 +402,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   arrange_widgets: {
-    kind: 'edit', title: '摆放组件', desc: '精确设置组件的位置和大小，等同于在画布上拖动和拉伸：x、w 是 12 栅格（0.5 的倍数），y、h 是像素（8 的倍数，h 含标题），没写的保持不变。一次给多个时按给的位置放，互相重叠的（自由摆放除外）往下让。只想排整齐用 auto_layout。',
+    kind: 'edit', rare: true, title: '摆放组件', desc: '精确设置位置和大小，等于在画布上拖动。x、w 是 12 栅格，y、h 是像素（8 的倍数）；没写的不变，重叠的自动往下让。只想排整齐用 auto_layout。',
     params: O({ items: A(RECT) }, ['items']),
     say: (a, e) => names(e, a.items.map((x: { widget: string }) => x.widget)),
     run(a: { items: ({ widget: string } & Partial<Rect>)[] }, e) {
@@ -425,7 +427,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   auto_layout: {
-    kind: 'edit', title: '自动排版', desc: '重新排整齐：标题文字在最上，指标卡一行，走势配占比或排行，表格在最下面占满一行。搭完看板后用它，不用自己算位置。不传 tab 时排整个看板。', params: O({ tab: TAB_ARG }),
+    kind: 'edit', title: '自动排版', desc: '自动排整齐：标题在最上，指标卡一行，走势配占比或排行，表格在最下。不写 tab 排整个看板。', params: O({ tab: TAB_ARG }),
     say: (a, e) => (a.tab ? draft(e).tabs?.find(t => t.id === a.tab)?.title ?? a.tab : ''),
     run(a: { tab?: string }, e) {
       e.edit(c => {
@@ -435,8 +437,29 @@ export const editCommands: Record<string, CommandDef> = {
       return { page: 1, ...layoutOf(e) };
     }
   },
+  fix_dashboard: {
+    kind: 'edit', title: '修复检查出的问题', desc: '把 check_dashboard 里带 fix 的问题一次改完，算一步，能一次撤销。rules、widgets 只改这些规则、这些组件的。返回改了什么、还剩什么。',
+    params: O({ rules: A(S('规则名', { enum: Object.keys(RULES) }), '只改这些规则的问题'), widgets: WIDS }),
+    say: a => (a.rules ?? []).map((r: string) => RULES[r]).join('、'),
+    async run(a: { rules?: string[]; widgets?: string[] }, e) {
+      // 改的是草稿，检查的也要是草稿
+      if (!e.draft) e.state.layout.edit = true;
+      const done: { rule: string; text: string; fix: string }[] = [], mine = (p: Problem) => (!a.rules?.length || a.rules.includes(p.rule)) && (!a.widgets?.length || (!!p.widget && a.widgets.includes(p.widget)));
+      await e.asOne(`修复检查出的问题${a.rules?.length ? `：${a.rules.map(r => RULES[r]).join('、')}` : ''}`, async () => {
+        // 改一处可能带出新的问题（去掉重复的图后右边空了），所以多查几轮；排版放在每轮最后，改完大小再排
+        for (let i = 0; i < 3; i++) {
+          const ps = (await checkBoard(e)).problems.filter(p => p.fix && mine(p) && !done.some(x => x.text === p.text)).sort((x, y) => Number(x.fix!.command === 'auto_layout') - Number(y.fix!.command === 'auto_layout'));
+          if (!ps.length) break;
+          for (const p of ps) try { await e.commands[p.fix!.command].run(p.fix!.args, e); done.push({ rule: p.rule, text: p.text, fix: p.fix!.label }); } catch { /* 前面的修改已经让它不再需要，或改不了，留到结果里 */ }
+          await e.ready();
+        }
+      });
+      const left = (await checkBoard(e)).problems;
+      return { page: 1, fixed: done, left: left.map(({ rule, level, text, how, widget }) => ({ rule, level, text, how, ...(widget && { widget }) })), ...(!done.length && { note: '没有能自动改的问题' }) };
+    }
+  },
   remove_widget: {
-    kind: 'edit', title: '移除组件', desc: '从当前看板移除一个或多个组件，可用 undo 恢复。', params: O({ widget: WID, widgets: WIDS }),
+    kind: 'edit', title: '移除组件', desc: '移除组件，可以 undo。', params: O({ widget: WID, widgets: WIDS }),
     say: (a, e) => names(e, pick(a)),
     run(a: { widget?: string; widgets?: string[] }, e) {
       const ids = pick(a); ids.forEach(id => find(e, id));
@@ -448,7 +471,7 @@ export const editCommands: Record<string, CommandDef> = {
   // ———————————————— 数据集 ————————————————
   save_dataset: {
     kind: 'edit', board: false, title: '保存数据集',
-    desc: '新建或整体替换一个数据集（业务口径：来源表或 SQL、日期列、维度、指标）。先用 search_tables 找现成的结果表、describe_table 看字段，再用 preview_data 看前几行，确认没问题再保存。修改会校验所有用到它的看板（包括已发布的），删掉被组件使用的字段会失败并列出组件。改了马上对用到它的看板生效。',
+    desc: '新建或整体替换数据集。先 describe_table 看字段、preview_data 看数据再存。会校验所有用到它的看板；改了马上对它们生效。',
     params: O({ dataset: DATASET }, ['dataset']),
     say: a => a.dataset?.title ?? a.dataset?.id,
     async run(a: { dataset: Dataset }, e) {
@@ -459,7 +482,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   delete_dataset: {
-    kind: 'edit', board: false, title: '删除数据集', desc: '删除没有被任何看板使用的数据集，可撤销。', params: O({ dataset: S('数据集 id') }, ['dataset']),
+    kind: 'edit', rare: true, level: 'danger', board: false, title: '删除数据集', desc: '删除没有看板在用的数据集。用户明确要求时才用。', params: O({ dataset: S('数据集 id') }, ['dataset']),
     say: (a, e) => e.conf.datasets[a.dataset]?.title ?? a.dataset,
     run(a: { dataset: string }, e) {
       e.dataset(a.dataset);
@@ -473,7 +496,7 @@ export const editCommands: Record<string, CommandDef> = {
   // ———————————————— 版本 ————————————————
   restore_version: {
     kind: 'edit', board: false, title: '恢复历史版本',
-    desc: '把看板草稿、数据集或目录恢复到某个历史版本（恢复本身也是一个新版本，可以撤销）。kind 为 published 时直接把线上内容换回以前发布的版本，草稿不变，用于发布出错后马上回退。version 省略时恢复最近一个未删除的版本，用于从回收站找回。看板不在目录里时放进 folder 或第一个目录。',
+    desc: '把看板草稿、数据集、目录恢复到某个历史版本；published 直接换回以前发布的内容。version 不写时取最近一个没删除的版本（从回收站找回）。',
     params: O({ kind: KIND, id: S('看板或数据集 id；目录省略'), version: I('版本号', 1), folder: FID }),
     say: (a, e) => `${a.kind === 'menu' ? '目录' : a.kind === 'dataset' ? e.conf.datasets[a.id]?.title ?? a.id : title(e, a.id ?? e.state.dash)}${a.kind === 'published' ? '的线上内容' : ''}${a.version ? ` 到版本 ${a.version}` : ''}`,
     async run(a: { kind?: DocKind; id?: string; version?: number; folder?: string }, e) {
@@ -493,7 +516,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   create_release: {
-    kind: 'edit', board: false, undoable: false, title: '打发布标签', desc: '给当前全部配置打一个标签（快照），之后可以用 restore_release 整体回到这个状态。大改之前建议先打标签。', params: O({ name: S('名称，1–40 字，如“v1.2 上线前”'), note: S('说明') }, ['name']),
+    kind: 'edit', rare: true, board: false, undoable: false, title: '打发布标签', desc: '给全部配置打一个标签（快照），大改前用。', params: O({ name: S('名称，1–40 字，如“v1.2 上线前”'), note: S('说明') }, ['name']),
     say: a => a.name,
     async run(a: { name: string; note?: string }, e) {
       await e.whenSaved();
@@ -503,7 +526,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   restore_release: {
-    kind: 'edit', board: false, title: '回到发布标签', desc: '把全部配置（看板、发布的内容、数据集、目录）恢复到某个发布标签时的状态；标签之后新建的会被删除（可在回收站找回）。整体是一次修改，可以撤销。', params: O({ release: I('标签编号，见 list_releases', 1) }, ['release']),
+    kind: 'edit', rare: true, level: 'danger', board: false, title: '回到发布标签', desc: '把全部看板、数据集、目录回到某个标签时的状态，之后新建的会被删除。用户明确要求时才用。', params: O({ release: I('标签编号，见 list_releases', 1) }, ['release']),
     say: a => `#${a.release}`,
     async run(a: { release: number }, e) {
       if (!e.canPublish) fail('当前用户没有发布权限');
@@ -518,11 +541,11 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   undo: {
-    kind: 'edit', board: false, title: '撤销', desc: '撤销上一次配置修改（只能撤销自己在本次会话里的修改）。', params: O(),
+    kind: 'edit', board: false, title: '撤销', desc: '撤销自己上一次修改。', params: O(),
     run: (_a, e) => travel(e, true)
   },
   redo: {
-    kind: 'edit', board: false, title: '重做', desc: '恢复刚撤销的修改。', params: O(),
+    kind: 'edit', rare: true, board: false, title: '重做', desc: '恢复刚撤销的修改。', params: O(),
     run: (_a, e) => travel(e, false)
   }
 };

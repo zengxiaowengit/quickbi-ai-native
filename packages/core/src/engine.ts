@@ -5,7 +5,7 @@
 // - edit() 改完立即生效，随后在后台把改动过的文档提交给配置库（带上基于的版本，冲突时整体不生效）。
 // - 撤销记录的是“文档改动前后的内容”，撤销本身也是一次提交，配置库里每一步都有历史版本。
 // - 别人（或 AI 服务）提交后，配置库推送变更，引擎重新载入，并丢掉涉及这些文档的撤销记录。
-import { builtinCommands, type CommandDef } from './commands';
+import { builtinCommands, levelOf, type CommandDef, type ToolLevel } from './commands';
 import { changedKeys, docKey, docOf, docsOf, MENU_KEY, parseKey, putDoc, docTitle } from './docs';
 import { boardControls, controlLabel, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 import { areaWidgets, layoutRects, type Rects } from './layout';
@@ -60,7 +60,17 @@ export type PublishState = 'new' | 'changed' | 'published';
 /** 组件实际生效的条件 */
 export interface Conditions { range: Range; filters: Filter[]; having: QueryRequest['having'] | null; /** 对这个组件不起作用的条件名称 */ skipped: string[] }
 
-export interface Tool { name: string; description: string; inputSchema: Schema }
+export interface Tool {
+  name: string;
+  /** 中文名，给人看 */
+  title: string;
+  description: string;
+  inputSchema: Schema;
+  /** 只读、修改、危险，外部 AI 平台据此决定要不要先问人 */
+  level: ToolLevel;
+  /** 用得少：MCP 不直接列出，通过 run_command 调用 */
+  rare?: boolean;
+}
 /** 一次修改涉及的文档改动前后的内容，用于撤销 / 重做 */
 export interface Patch { text: string; docs: Record<DocKey, { before: unknown | null; after: unknown | null }> }
 export type SaveState = 'idle' | 'saving' | 'error';
@@ -128,7 +138,7 @@ export class Engine {
     this.types = { ...builtinWidgets, ...o.widgetTypes };
     this.store = o.store ?? createMemoryStore(o.config, { types: this.types, user: o.user });
     this.user = o.user ?? { id: 'anonymous', name: '访客' };
-    this.settings = { trendColor: 'cn', defaultRange: 'year', controls: ['date'], ...o.settings };
+    this.settings = { trendColor: 'cn', defaultRange: 'year', controls: ['date'], exportLimit: 50_000, watermark: true, ...o.settings };
     this.commands = { ...builtinCommands, ...o.commands };
     this.maxUndo = o.maxUndo ?? 50;
     this.canEdit = o.canEdit ?? true;
@@ -496,18 +506,18 @@ export class Engine {
 
   // ———————————————————— 状态变更（只给命令用） ————————————————————
 
-  /** 打开看板，清掉联动、组件查看状态和弹窗，套用看板的默认条件。同一个数据集之间切换时保留时间和筛选。调用前要 await prepare */
+  /** 打开看板，清掉联动、组件查看状态和弹窗，套用看板的默认条件。同一个数据集之间切换时保留时间和筛选；从实时看板出来时不带走“今天”。调用前要 await prepare */
   open(id: string, tab?: string) {
     const s = this.state, prev = s.dash && this.conf.dashboards[s.dash]?.dataset, same = id === s.dash;
     s.dash = id;
-    const d = this.board(id), ds = this.dataset(d.dataset), all = this.allControls(), main = this.mainDate();
+    const d = this.board(id), ds = this.dataset(d.dataset), all = this.allControls(), main = this.mainDate(), daily = !!prev && !!this.conf.datasets[prev]?.realtime;
     Object.assign(s, { tab: tab ?? (same ? s.tab : '') , ranges: {}, link: null, widgets: {}, dialog: null, selected: [] });
     if (tab && !d.tabs?.some(t => t.id === tab)) fail(`看板「${d.title}」没有页签 ${tab}。可用：${(d.tabs ?? []).map(t => `${t.id}（${t.title}）`).join('、') || '（没有页签）'}`);
     s.tab = this.tab() ?? '';
     if (prev !== d.dataset || !s.range.from || main?.default?.preset) {
       s.filters = s.filters.filter(f => f.op !== 'tree' && Object.hasOwn(ds.dims, f.field));
       const r = s.range;
-      try { s.range = main?.default?.preset || !r.from || ds.realtime ? this.defaultRange(main) : r.preset ? this.presetRange(r.preset) : this.checkRange(r); }
+      try { s.range = main?.default?.preset || !r.from || ds.realtime || daily ? this.defaultRange(main) : r.preset ? this.presetRange(r.preset) : this.checkRange(r); }
       catch { s.range = this.defaultRange(main); }
     }
     // 上一个看板的控件条件：这个看板有同字段的控件就接上，没有就变成临时条件；再补上这个看板的默认条件
@@ -591,6 +601,16 @@ export class Engine {
     this.settle();
     this.queueSave(meta);
     return out;
+  }
+  /** 把 fn 里的几次修改合成一条撤销记录：一次撤销全部退回 */
+  async asOne<T>(text: string, fn: () => Promise<T>): Promise<T> {
+    const top = this.undoStack.at(-1);
+    try { return await fn(); }
+    finally {
+      const steps = this.undoStack.splice(top ? this.undoStack.lastIndexOf(top) + 1 : 0), docs: Patch['docs'] = {};
+      for (const s of steps) for (const [k, d] of Object.entries(s.docs)) docs[k] = { before: k in docs ? docs[k].before : d.before, after: d.after };
+      if (steps.length) this.pushUndo(this.undoStack, { text, docs });
+    }
   }
   /** 配置变化后，去掉已经不存在的选中组件、弹窗、页签 */
   private settle() {
@@ -792,8 +812,8 @@ export class Engine {
   }
   /** 标准工具定义（name / description / inputSchema），可直接用于函数调用或 MCP Server。headless 为 true 时去掉只在界面上有意义的命令 */
   tools(o: { headless?: boolean } = {}): Tool[] {
-    // 无界面时去掉只对界面有意义的命令；没有编辑权限时不给修改类命令，AI 不会白白尝试
-    return Object.entries(this.commands).filter(([, c]) => !(o.headless && c.ui) && (this.canEdit || c.kind !== 'edit')).map(([name, c]) => ({ name, description: c.desc, inputSchema: compact(c.params) }));
+    // 无界面时去掉只对界面有意义的命令；没有编辑、导出权限时不给对应的命令，AI 不会白白尝试
+    return Object.entries(this.commands).filter(([k, c]) => !(o.headless && c.ui) && (this.canEdit || c.kind !== 'edit') && (this.canExport || !k.startsWith('export_'))).map(([name, c]) => ({ name, title: c.title, description: c.desc, inputSchema: compact(c.params), level: levelOf(c), ...(c.rare && { rare: true }) }));
   }
 
   /** 当前看板的完整描述，给 AI 用 */

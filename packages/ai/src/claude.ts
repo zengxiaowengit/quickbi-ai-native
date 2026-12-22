@@ -3,7 +3,7 @@
 // 部署：浏览器不保存 API Key。baseURL 指向公司的模型网关，由网关校验登录态并注入 Key。
 import Anthropic from '@anthropic-ai/sdk';
 import type { Engine } from '@anbi/core';
-import { engineToolset, SYSTEM_PROMPT, turnContext, type Agent, type SendOptions } from './agent';
+import { engineToolset, MAX_HISTORY, recap, SYSTEM_PROMPT, tooLong, turnContext, type Agent, type Memory, type SendOptions, type Turn } from './agent';
 
 type Message = Anthropic.Beta.BetaMessageParam;
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -32,6 +32,10 @@ export interface ClaudeAgentOptions {
   system?: string;
   /** 服务端用：去掉只在界面上有意义的命令 */
   headless?: boolean;
+  /** 接着之前的对话 */
+  memory?: Memory;
+  /** 对话超过这么多字符时换新的一段，只带文字摘要 */
+  maxHistory?: number;
 }
 
 export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): Agent {
@@ -45,18 +49,18 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
   });
   const model = o.model ?? 'claude-opus-5-5', toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
   const system = (o.system ?? SYSTEM_PROMPT) + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
-  let history: Message[] = [];
+  let history = (o.memory?.messages ?? []) as Message[], turns: Turn[] = [...(o.memory?.turns ?? [])];
 
   return {
     label: model,
-    reset() { history = []; },
-    history: () => history,
-    restore(h) { history = h as Message[]; },
+    reset() { history = []; turns = []; },
+    memory: () => ({ messages: history, turns: turns.slice(-20) }),
     async send(text: string, ev: SendOptions = {}) {
-      const before = history, start = history.length;
+      if (JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
+      const before = history, start = history.length, ask = (): Anthropic.Beta.BetaContentBlockParam[] => [{ type: 'text', text: `${history.length ? '' : recap(turns)}${turnContext(engine)}` }, { type: 'text', text }];
       history = [...history];
       // 上一轮在工具执行后被停止时，历史以 tool_result 结尾：新问题并进同一条用户消息
-      const last = history.at(-1), turn: Anthropic.Beta.BetaContentBlockParam[] = [{ type: 'text', text: turnContext(engine) }, { type: 'text', text }];
+      const last = history.at(-1), turn = ask();
       // 本轮出错或中止时退回到本轮开始前，保证历史只追加、始终合法
       const rollback = () => { history = before; };
       if (last?.role === 'user' && Array.isArray(last.content)) history[start - 1] = { role: 'user', content: [...last.content, ...turn] };
@@ -64,7 +68,7 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
       const tools: Anthropic.Beta.BetaTool[] = toolset.tools().map(t => ({
         name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema, eager_input_streaming: true
       }));
-      let retries = 0;
+      let retries = 0, shrunk = false;
       try {
         for (let step = 0; step < maxSteps; step++) {
           const stream = client.beta.messages.stream({
@@ -81,6 +85,8 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
             msg = await stream.finalMessage();
             retries = 0;
           } catch (err) {
+            // 之前的对话太长放不下：只带文字摘要，从头开始这一轮
+            if (err instanceof Anthropic.APIError && tooLong(err.message) && before.length && step === 0 && !shrunk) { shrunk = true; history = []; history = [{ role: 'user', content: ask() }]; step--; continue; }
             // 工具参数没能解析、或连接中断：重发这一步；API 错误和用户中止直接抛出
             if (err instanceof Anthropic.APIError || ev.signal?.aborted || retries++ >= 2) throw err;
             continue;
@@ -89,16 +95,16 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
           if (msg.stop_reason === 'pause_turn') { history.push({ role: 'assistant', content: msg.content }); continue; }
           const uses = msg.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
           const answer = msg.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('');
-          if (!uses.length) { history.push({ role: 'assistant', content: msg.content }); return answer; }
-          // 参数在 max_tokens 处被截断时不能执行
-          if (msg.stop_reason === 'max_tokens') { rollback(); throw new Error('回答过长被截断，请把任务拆小一些'); }
+          if (!uses.length) { history.push({ role: 'assistant', content: msg.content }); turns.push({ q: text, a: answer }); return answer; }
+          // 参数在 max_tokens 或上下文上限处被截断时不能执行
+          if (msg.stop_reason !== 'tool_use') { rollback(); throw new Error('回答过长被截断，请把任务拆小一些'); }
           history.push({ role: 'assistant', content: msg.content });
           // 按顺序执行（看板状态有先后依赖），结果放在同一条消息里返回
           const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
           for (const u of uses) {
             // 每个 tool_use 都要有对应的 tool_result；用户中途停止时其余的标记为未执行
             if (ev.signal?.aborted) { results.push({ type: 'tool_result', tool_use_id: u.id, content: '用户已停止，未执行', is_error: true }); continue; }
-            const r = await toolset.run(u.name, u.input);
+            const r = await toolset.run(u.name, u.input, ev.onStart);
             ev.onStep?.(r.step);
             results.push({ type: 'tool_result', tool_use_id: u.id, content: r.content, ...(r.isError && { is_error: true }) });
           }
@@ -112,6 +118,7 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
         if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) throw new Error('模型服务认证失败，请检查网关配置或重新登录');
         if (err instanceof Anthropic.RateLimitError) throw new Error('模型服务繁忙，请稍后再试');
         if (err instanceof Anthropic.APIConnectionError || (err instanceof Anthropic.APIError && [502, 503, 504].includes(err.status ?? 0))) throw new Error('连不上模型服务，请检查网络或网关地址');
+        if (err instanceof Anthropic.APIError && tooLong(err.message)) throw new Error('内容太多，模型放不下。请把问题问得具体一些，或新开一个对话');
         if (err instanceof Anthropic.APIError) throw new Error(`模型服务出错（${err.status ?? '未知'}）：${err.message}`);
         throw err;
       }

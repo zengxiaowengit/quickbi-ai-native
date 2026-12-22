@@ -497,7 +497,7 @@ export interface ConfigStore {
   /** 记录浏览器里的操作（打开看板、导出），服务端写进审计。失败不影响使用 */
   track?(e: TrackEvent): void;
 }
-export interface TrackEvent { type: 'open' | 'export'; board: string; widget?: string; format?: string }
+export interface TrackEvent { type: 'open' | 'export'; board: string; widget?: string; format?: string; /** 导出了多少行 */ rows?: number }
 
 // ———————————————————— 分享 ————————————————————
 
@@ -535,6 +535,10 @@ export interface Settings {
   controls: string[];
   /** 网页组件和外部跳转允许的网站，如 ['oa.example.com', '*.example.com']。不填时都不允许 */
   embedHosts?: string[];
+  /** 一次最多导出多少行明细，默认 5 万。超过时只导出前面这些行，并在文件和提示里写明 */
+  exportLimit?: number;
+  /** 打印和图片上的淡水印，默认显示“导出人 导出时间”。false 不加；写文字时用这段文字，{user}、{time} 换成导出人和时间 */
+  watermark?: boolean | string;
 }
 
 // ———————————————————— 运行时状态 ————————————————————
@@ -658,9 +662,14 @@ export interface LogEntry {
 export type EngineEvent = 'page' | 'query' | 'widget' | 'dialog' | 'chrome' | 'edited' | 'log' | 'error' | 'synced' | 'saving';
 export type Listener = (type: EngineEvent, detail?: any) => void;
 
+/** 点数字看明细时的那一格，以及要看的字段、排序：导出这些明细行用 */
+export interface RowsQuery { filters?: Filter[]; range?: Range; fields?: string[]; sort?: SortSpec }
+/** 导出的结果：文件名、导出的行数、没有导全或有组件没导出来时的说明 */
+export interface ExportResult { file: string; rows?: number; note?: string }
 /** 界面层提供的能力，内核通过它触发下载等浏览器操作 */
 export interface Host {
-  save(widget: WidgetDef, format: 'csv' | 'xlsx' | 'png'): Promise<void>;
-  /** 导出整个看板：xlsx 每个组件一个工作表；pdf 打开打印页，由浏览器存成 PDF */
-  saveBoard(format: 'xlsx' | 'pdf'): Promise<void>;
+  /** 导出一个组件。给了 rows 时导出的是它背后的明细行（csv、xlsx），不是组件自己的数据 */
+  save(widget: WidgetDef, format: 'csv' | 'xlsx' | 'png', rows?: RowsQuery): Promise<ExportResult | void>;
+  /** 导出整个看板：xlsx 每个组件一个工作表；pdf 排好版后打开浏览器的打印窗口，由浏览器存成 PDF。portrait 为 true 时纸张竖放 */
+  saveBoard(format: 'xlsx' | 'pdf', o?: { portrait?: boolean }): Promise<ExportResult | void>;
 }

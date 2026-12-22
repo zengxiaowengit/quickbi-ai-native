@@ -258,10 +258,10 @@ describe('HTTP 接口', () => {
 
     const list = (await rpc('tools/list', {}, { sid })).rpc.result.tools as { name: string; annotations: Record<string, boolean> }[];
     const names = list.map(t => t.name);
-    expect(names).toEqual(expect.arrayContaining(['list_datasets', 'describe_data', 'create_folder', 'create_dashboard', 'add_widget', 'update_widget', 'check_dashboard', 'save_dataset', 'list_versions', 'restore_version', 'create_release']));
+    expect(names).toEqual(expect.arrayContaining(['list_datasets', 'describe_data', 'describe_widget', 'create_folder', 'create_dashboard', 'add_widget', 'update_widget', 'check_dashboard', 'fix_dashboard', 'reconcile', 'save_dataset', 'restore_version', 'run_command']));
     expect(names.some(n => ['show_widget', 'export_widget', 'set_layout'].includes(n))).toBe(false);
     expect(list.find(t => t.name === 'query_data')!.annotations).toMatchObject({ readOnlyHint: true });
-    expect(list.find(t => t.name === 'delete_dashboard')!.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
+    expect(list.find(t => t.name === 'publish_dashboard')!.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
 
     expect((await tool('list_datasets', {}, { sid })).text).toMatch(/sales/);
     const f = await tool('create_folder', { id: 'ops', title: '运营专题' }, { sid });

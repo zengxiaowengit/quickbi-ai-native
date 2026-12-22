@@ -186,6 +186,7 @@ export function checkWidget(w: WidgetDef, cat: Catalog, dsId: string): WidgetDef
     const y = m.filter(f => !Object.hasOwn(ds.measures, f)); if (y.length) fail(`${at}的指标 ${y.join('、')} 不存在。可用：${list(Object.keys(ds.measures))}`);
     if (new Set(d).size < d.length || new Set(m).size < m.length) fail(`${at}的维度或指标有重复`);
     const [a, b] = t.dims ?? [0, 0];
+    if (!b && d.length) fail(`${at}（${w.type}）不用写 dims${t.grain ? '，横轴就是时间；要按月看写 grain: month' : ''}`);
     if (d.length < a || d.length > b) fail(`${at}（${w.type}）需要 ${a === b ? a : `${a}–${b}`} 个维度`);
     if (m.length < t.measures[0] || m.length > t.measures[1]) fail(`${at}（${w.type}）需要 ${t.measures[0] === t.measures[1] ? t.measures[0] : t.measures.join('–')} 个指标`);
     if ((t.series || (t.split && e.series)) && !series.includes(e.series!)) fail(`${at}需要 series，可用：${series.join('、') || '（数据集没有声明固定取值的维度）'}`);

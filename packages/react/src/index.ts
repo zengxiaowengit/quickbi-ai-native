@@ -8,6 +8,8 @@ export { measureColors, valueColors, measureVar } from './widgets/palette';
 export { chartInstances } from './widgets/EChart';
 export type { RenderProps, RendererDef } from './widgets/types';
 export { createHost, browserDownload, type Download } from './exporter';
+export { printing } from './export/print';
+export { Markdown, type MarkdownProps } from './text/Markdown';
 export { readColors, type Colors } from './theme';
 export { Popover, Menu } from './Popover';
 export { Icon } from './icons';

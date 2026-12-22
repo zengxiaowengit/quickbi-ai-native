@@ -93,6 +93,8 @@ async function main() {
     user: me.user, canEdit: me.canEdit, canPublish: me.canPublish, canExport: me.canExport, canSharedAccount: me.canSharedAccount, settings: me.settings,
     layout: { sidebar: innerWidth > 900, assistant: innerWidth > 1280 }
   }, dash);
+  // 草稿链接（AI 建完看板给的）：?draft=1#<看板 id>，有编辑权限的人打开后直接看草稿
+  if (params.get('draft') === '1' && engine.canEdit && engine.hasBoard()) await engine.run('set_layout', { preview: 'desktop' });
   // 浏览器里的自动化入口：浏览器类智能体或调试时可直接 anbi.run('set_query', {...}, 'ai')
   Object.assign(window, { anbi: engine });
   const assistant = (

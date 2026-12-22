@@ -35,7 +35,11 @@ export interface SessionOptions {
   lease?: number;
 }
 /** 一次调用里的会话。data 由调用方自己用（问数的对话记录），和会话一起存 */
-export interface Session extends ShareContext { id: string; user: User; engine: Engine; shared: (ShareLink & { title: string })[]; data: unknown }
+export interface Session extends ShareContext {
+  id: string; user: User; engine: Engine; shared: (ShareLink & { title: string })[]; data: unknown;
+  /** 执行一条命令。修改类命令等保存进配置库后才返回 */
+  run(name: string, args?: Record<string, unknown>, by?: string): Promise<unknown>;
+}
 export interface OpenOptions {
   /** 只读会话：不给修改类命令（服务端问数用） */
   readonly?: boolean;
@@ -45,6 +49,8 @@ export interface OpenOptions {
   shareDays?: number | null;
   /** 会话属于别人时的提示 */
   taken?: string;
+  /** 空闲多久后作废，默认同 ttl */
+  keep?: number;
 }
 
 /** 存进数据库的会话内容 */
@@ -93,6 +99,7 @@ export function createSessions(o: SessionOptions) {
     e.undoStack.push(...(saved.undo ?? []).filter(same));
     e.redoStack.push(...(saved.redo ?? []).filter(same));
     quiet = false;
+    s.run = (name, args = {}, by = 'ai') => exec(s, name, args, by);
     l.session = s;
     return l;
   }
@@ -114,13 +121,13 @@ export function createSessions(o: SessionOptions) {
     for (const until = Date.now() + WAIT; ;) {
       const [r] = await db.all<Row>('SELECT user_id, body, seq, lock_id, lock_until, expires_at FROM anbi_ai_session WHERE id = ?', [id]), now = iso();
       if (!r) {
-        try { await db.run('INSERT INTO anbi_ai_session (id, user_id, body, seq, lock_id, lock_until, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, user.id, '{}', 1, lock, iso(lease), iso(ttl)]); return { body: '{}', seq: 1 }; }
+        try { await db.run('INSERT INTO anbi_ai_session (id, user_id, body, seq, lock_id, lock_until, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, user.id, '{}', 1, lock, iso(lease), iso(oo.keep ?? ttl)]); return { body: '{}', seq: 1 }; }
         catch (e) { if (!isRace(e)) throw e; }
       } else {
         const old = r.expires_at < now, held = r.lock_id && r.lock_until! > now;
         if (!old && r.user_id !== user.id) throw new BIError(oo.taken ?? TAKEN, 403);
         // 只在没人占用、内容还是刚才读到的那一版时才占得到
-        if (!held && (await db.run('UPDATE anbi_ai_session SET user_id = ?, body = ?, seq = ?, lock_id = ?, lock_until = ?, expires_at = ? WHERE id = ? AND seq = ? AND (lock_id IS NULL OR lock_until <= ?)', [user.id, old ? '{}' : r.body, Number(r.seq) + 1, lock, iso(lease), iso(ttl), id, Number(r.seq), now])).changes === 1) return { body: old ? '{}' : r.body, seq: Number(r.seq) + 1 };
+        if (!held && (await db.run('UPDATE anbi_ai_session SET user_id = ?, body = ?, seq = ?, lock_id = ?, lock_until = ?, expires_at = ? WHERE id = ? AND seq = ? AND (lock_id IS NULL OR lock_until <= ?)', [user.id, old ? '{}' : r.body, Number(r.seq) + 1, lock, iso(lease), iso(oo.keep ?? ttl), id, Number(r.seq), now])).changes === 1) return { body: old ? '{}' : r.body, seq: Number(r.seq) + 1 };
       }
       if (Date.now() > until) throw new BIError('这个会话还在处理上一个请求，请稍后再试', 409);
       await sleep(50 + Math.random() * 150);
@@ -157,7 +164,7 @@ export function createSessions(o: SessionOptions) {
         if (got) {
           // 执行出错时状态也可能变了一部分，照样存；没建起来、或者中途作废了，就只归还
           const body = ok && l && live.get(id) === l ? dump(l.session) : null;
-          const done = await db.run(`UPDATE anbi_ai_session SET ${body ? 'body = ?, ' : ''}lock_id = NULL, lock_until = NULL, expires_at = ? WHERE id = ? AND lock_id = ?`, [...(body ? [body] : []), iso(ttl), id, lock]).catch(e => { o.onError?.(e); return { changes: 0 }; });
+          const done = await db.run(`UPDATE anbi_ai_session SET ${body ? 'body = ?, ' : ''}lock_id = NULL, lock_until = NULL, expires_at = ? WHERE id = ? AND lock_id = ?`, [...(body ? [body] : []), iso(oo.keep ?? ttl), id, lock]).catch(e => { o.onError?.(e); return { changes: 0 }; });
           if (done.changes === 1 && body) l!.seq = got.seq; else drop(id);
         }
       }
@@ -165,24 +172,21 @@ export function createSessions(o: SessionOptions) {
     const tail = job.then(() => {}, () => {});
     queues.set(id, tail);
     void tail.then(() => { if (queues.get(id) === tail) queues.delete(id); });
-    return job;
+    return job.catch(e => { throw explain(e); });
   }
 
-  /** 在会话里执行一条命令。修改类命令等保存进配置库后才返回 */
-  async function call(id: string, user: User, name: string, args: Record<string, unknown>, by = 'ai', oo: OpenOptions = {}): Promise<unknown> {
-    return use(id, user, oo, async ({ engine: e }) => {
-      const errors: string[] = [], off = e.on((t, d) => { if (t === 'error') errors.push(String(d)); });
-      try {
-        const r = await e.run(name, args, by);
-        if (e.commands[name]?.kind === 'edit') {
-          await e.whenSaved();
-          // 这里没有人盯着页面等重试：没存进去就算没做，下次从库里的内容重新开始
-          if (e.saveState === 'error') { const why = e.saveError; drop(id); throw new BIError(`没有保存，这次修改不生效：${why}`, 503); }
-          if (errors.length) throw new BIError(errors.join('；'), 409);
-        }
-        return r;
-      } catch (err) { throw explain(err); } finally { off(); }
-    });
+  async function exec({ id, engine: e }: Session, name: string, args: Record<string, unknown>, by: string): Promise<unknown> {
+    const errors: string[] = [], off = e.on((t, d) => { if (t === 'error') errors.push(String(d)); });
+    try {
+      const r = await e.run(name, args, by);
+      if (e.commands[name]?.kind === 'edit') {
+        await e.whenSaved();
+        // 这里没有人盯着页面等重试：没存进去就算没做，下次从库里的内容重新开始
+        if (e.saveState === 'error') { const why = e.saveError; drop(id); throw new BIError(`没有保存，这次修改不生效：${why}`, 503); }
+        if (errors.length) throw new BIError(errors.join('；'), 409);
+      }
+      return r;
+    } catch (err) { throw explain(err); } finally { off(); }
   }
   /** 给 AI 的错误只留它看得懂、用得上的；内部错误换成通用提示 */
   function explain(e: unknown): Error {
@@ -192,7 +196,9 @@ export function createSessions(o: SessionOptions) {
   }
 
   return {
-    call, use, explain,
+    use,
+    /** 只执行一条命令 */
+    call: (id: string, user: User, name: string, args: Record<string, unknown>, by = 'ai', oo: OpenOptions = {}) => use(id, user, oo, s => s.run(name, args, by)),
     /** 结束会话。只能结束自己的 */
     async end(id: string, user: User) { if ((await db.run('DELETE FROM anbi_ai_session WHERE id = ? AND user_id = ?', [id, user.id])).changes) drop(id); },
     /** 这个人能用的命令。只看权限，不用打开看板 */
