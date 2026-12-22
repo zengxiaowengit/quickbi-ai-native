@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react';
 import { areaWidgets, defaultHeight, fitGap, layoutHeight, layoutRects, moveRects, type Engine, type Rect, type Rects, type WidgetDef } from '@anbi/core';
 import { copyText } from '../clipboard';
 import type { UI } from '../context';
-import { chartInstances } from '../widgets/EChart';
+import { chartInstances } from '../widgets/instances';
 import { autoScroll, boxOf, colWidth, grow, guides, inBox, keyCommand, nudge, resizeRect, shiftRects, slide, type Arrow, type Box, type Dir } from './geometry';
 
 interface Area { el: HTMLElement; /** 占位框、对齐线、框选框画在这一层 */ over: HTMLElement }

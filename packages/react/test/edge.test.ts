@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
+import '../src/widgets/EChart';
 import { hasData, num, periods, type Engine, type WidgetData, type WidgetDef } from '@anbi/core';
 import { charts, clip, textWidth, type Box, type ChartSpec } from '../src/widgets/charts';
 import { chartOption, renderers } from '../src/widgets/registry';

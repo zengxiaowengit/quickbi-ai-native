@@ -6,7 +6,7 @@ import { createEngine, type Engine, type Row, type WidgetData, type WidgetDef } 
 import { charts, legendHeight, nearAxis, timeTicks, wrap, type ChartSpec } from '../src/widgets/charts';
 import { dualTicks } from '../src/widgets/cartesian';
 import { axisParts, periodText, periodTitle, popText, rangeText, weekOf } from '../src/widgets/dates';
-import { keepZoom } from '../src/widgets/EChart';
+import { keepZoom } from '../src/widgets/instances';
 import { kpiCols } from '../src/widgets/kpi';
 import { chartOption, renderers } from '../src/widgets/registry';
 import { openRows } from '../src/widgets/rows';

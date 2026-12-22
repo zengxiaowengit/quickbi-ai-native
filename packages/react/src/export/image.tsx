@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { BIError, type Engine, type ExportResult, type WidgetDef } from '@anbi/core';
 import type { Download } from '../exporter';
 import { readColors, type Colors } from '../theme';
-import { chartInstances } from '../widgets/EChart';
+import { chartInstances } from '../widgets/instances';
 import { asOf, fileName, load, stamp, titleOf, watermarkText, widgetConditions, type Got } from './content';
 import { breathe, type Job } from './job';
 import { Watermark } from './pages';

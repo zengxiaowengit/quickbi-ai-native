@@ -7,6 +7,7 @@ import { EngineContext, UIContext, type UI } from '../context';
 import type { Colors } from '../theme';
 import { LEGEND_GAP, legendHeight, widest } from '../widgets/base';
 import { cellText, Diff, exactText, Glyph, toneOf } from '../widgets/bits';
+import '../widgets/EChart'; // 登记用到的图表类型
 import { measureVar } from '../widgets/palette';
 import { chartOption, renderers } from '../widgets/registry';
 import { barMeasure, barsOf, dimText, isNum } from '../widgets/rows';

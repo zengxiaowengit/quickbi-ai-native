@@ -1,16 +1,20 @@
 // 渲染注册表：组件类型 → React 组件。接入方可用 registerRenderer 新增或替换。
-import { useMemo } from 'react';
+import { Suspense, useMemo } from 'react';
 import { hasData } from '@anbi/core';
 import { baseOption, charts, deepMerge, sizedText, type Box, type ChartInput, type ChartSpec } from './charts';
 import { Notes } from './bits';
-import { EChart } from './EChart';
 import { Kpi } from './kpi';
 import { Goal, Rank } from './lists';
 import { Cross, Detail } from './tables';
+import { later } from '../load';
 import type { Colors } from '../theme';
 import type { RenderProps, RendererDef } from './types';
 import { Text } from './text';
 import { Web } from './web';
+
+// ECharts 占下载量的一半：马上开始取，但不挡着外框和指标卡先显示
+const part = import('./EChart'), EChart = later(() => part.then(m => m.EChart), () => <div className="none">图表没有加载出来，请刷新页面</div>);
+part.catch(() => {});
 
 /** 图表的完整配置：公共样式 + 图表配置，给了尺寸时再合并按尺寸计算的部分。测试和导出用它得到和页面上一样的配置 */
 export function chartOption(spec: ChartSpec, C: Colors, box?: Box) {
@@ -34,10 +38,10 @@ export function chartRenderer(build: (x: ChartInput) => ChartSpec): RendererDef 
     // 指标不能出数时，原因比“没有数据”有用
     if (spec.empty || (p.d.notes?.length && !hasData(p.d))) return <div className="none">{p.d.notes?.length ? p.d.notes.join('；') : spec.empty}</div>;
     const chart = (
-      <EChart
+      <Suspense fallback={<div className="plot" />}><EChart
         option={option} spec={spec} regId={p.inDialog ? 'dlg' : p.w.id} label={`${p.w.title}。${spec.nav ? '按左右方向键逐个查看，' : ''}在“更多”菜单里可以查看数据`}
         onPick={p.clickable ? (hit, at) => p.pick(hit.field, hit.value, at, hit) : undefined}
-      />
+      /></Suspense>
     );
     return p.d.notes?.length ? <div className="noted"><div>{chart}</div><Notes d={p.d} /></div> : chart;
   }

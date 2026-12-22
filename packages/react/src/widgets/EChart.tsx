@@ -5,26 +5,14 @@ import { DataZoomInsideComponent, DataZoomSliderComponent, GraphicComponent, Gri
 import { LabelLayout } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { Anchor } from '../context';
-import { deepMerge, finite, sizedText, type Box, type ChartSpec, type Pick } from './base';
+import { deepMerge, sizedText, type Box, type ChartSpec, type Pick } from './base';
+import { chartInstances, keepZoom, type Zoom } from './instances';
 
 echarts.use([
   BarChart, CustomChart, GaugeChart, HeatmapChart, LineChart, PieChart, RadarChart, SankeyChart, ScatterChart, TreemapChart,
   DataZoomInsideComponent, DataZoomSliderComponent, GraphicComponent, GridComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent, RadarComponent, TitleComponent, TooltipComponent, VisualMapComponent, LabelLayout, CanvasRenderer
 ]);
 
-/** 页面上的图表实例，按组件 id 登记，导出图片时使用 */
-export const chartInstances = new Map<string, echarts.ECharts>();
-
-interface Zoom { xAxisIndex?: unknown; startValue: number; endValue: number; zoomLock?: boolean }
-/** 滚动、缩放过的位置保留下来：改变大小、刷新数据后不跳回开头。停在最后的，仍然停在最后。xn、yn 是横轴、纵轴的类别数 */
-export function keepZoom(next: Zoom[], old: Zoom[], xn: number, yn: number): Zoom[] {
-  return next.map(z => {
-    const cur = old.find(o => (o.xAxisIndex == null) === (z.xAxisIndex == null)), n = z.xAxisIndex == null ? yn : xn;
-    if (!cur || !finite(cur.startValue) || !finite(cur.endValue)) return z;
-    const size = z.zoomLock ? z.endValue - z.startValue : Math.min(n - 1, cur.endValue - cur.startValue), from = cur.endValue >= n - 1 ? n - 1 - size : Math.max(0, Math.min(cur.startValue, n - 1 - size));
-    return { ...z, startValue: from, endValue: from + size };
-  });
-}
 /** 类别轴：竖向柱是横轴，横向柱是纵轴 */
 const catOf = (o: Record<string, any>): { key: 'xAxisIndex' | 'yAxisIndex'; data: unknown[] } | null => {
   for (const [k, key] of [['xAxis', 'xAxisIndex'], ['yAxis', 'yAxisIndex']] as const) if (o[k]?.type === 'category') return { key, data: o[k].data };

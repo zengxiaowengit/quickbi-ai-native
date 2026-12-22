@@ -13,7 +13,8 @@ function Stale({ onClose }: { onClose?(): void }) {
   const ui = useUI(), close = onClose ?? (() => ui.panel(null));
   return <Modal title="请刷新页面" size="sm" onClose={close} foot={<><span className="gap" /><button className="btn" onClick={close}>取消</button><button className="btn pri" autoFocus onClick={() => location.reload()}>刷新</button></>}>系统刚更新过。改过的内容已经保存，刷新后接着用。</Modal>;
 }
-const later = <P extends object>(part: () => Promise<ComponentType<P>>) => lazy(() => part().then(c => ({ default: c }), () => ({ default: Stale as ComponentType<P> })));
+/** 用到时再加载的组件；加载不了时显示 lost */
+export const later = <P extends object>(part: () => Promise<ComponentType<P>>, lost: ComponentType<never> = Stale) => lazy(() => part().then(c => ({ default: c }), () => ({ default: lost as unknown as ComponentType<P> })));
 
 const panels = () => import('./edit/Panels'), controls = () => import('./edit/ControlSettings');
 export const Panels = later(() => panels().then(m => m.Panels));
