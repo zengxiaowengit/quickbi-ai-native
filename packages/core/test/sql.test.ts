@@ -15,7 +15,7 @@ describe('SQL 生成', () => {
     expect(sql).toContain("DATE_FORMAT(dt, '%Y-%m') AS `month`");
     expect(sql).toContain('(1.0 * SUM(gmv) / NULLIF(COUNT(order_id), 0)) AS aov');
     expect(sql).toContain("shop IN ('A', 'B')");
-    expect(sql).toMatch(/GROUP BY region_name, DATE_FORMAT\(dt, '%Y-%m'\)\nORDER BY gmv DESC\nLIMIT 10;$/);
+    expect(sql).toMatch(/GROUP BY region_name, DATE_FORMAT\(dt, '%Y-%m'\)\nORDER BY gmv DESC, region, `month`\nLIMIT 10;$/);
   });
 
   test('取值转义，防止注入', () => {

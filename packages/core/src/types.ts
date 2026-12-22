@@ -28,6 +28,8 @@ export interface DimDef {
   codes?: Record<string, string>;
   /** 上级维度，如营业部的上级是分公司。树形筛选和默认下钻路径用 */
   parent?: string;
+  /** 列里除了 NULL 还有空字符串：两种合并成一个（空）。查询服务发现空字符串时会自动按这个处理，一般不用写 */
+  blank?: boolean;
   desc?: string;
 }
 
@@ -42,6 +44,8 @@ export interface MeasureDef {
   column?: string;
   /** 同一天内多行怎么合并，默认 sum。distinct 去重计数按整段时间去重 */
   agg?: 'sum' | 'count' | 'distinct' | 'max' | 'min' | 'avg';
+  /** 去重计数的列在底表里存成 BITMAP 或 HLL 时写明，查询用对应的函数合并。不写时查询服务按列类型自动判断 */
+  sketch?: 'bitmap' | 'hll';
   /** 数值性质，默认 flow。决定多天怎么合并：发生额求和，时点值和比率取期末 */
   nature?: Nature;
   /** 多天的合并方式，不填按数值性质 */
@@ -291,7 +295,7 @@ export interface Dashboard {
   refresh?: number;
   /**
    * 权限方式。user 按数据权限（默认）：用打开人自己的账号查，部门等行权限生效；
-   * menu 只按菜单：用平台账号查，能打开的人看到的数都一样
+   * menu 只按菜单：用公共账号查，能打开的人看到的数都一样
    */
   access?: 'user' | 'menu';
   /** 手机上的显示：order 组件顺序（没列出的按位置排在后面），hidden 不显示的组件 */
@@ -371,12 +375,10 @@ export interface QueryResult {
 export interface DetailRequest extends QueryRequest { offset: number; limit: number }
 export interface DetailResult { rows: Row[]; total: number; sql?: string }
 
-/** 数据集的日期范围。to 是最近一个跑完的数据日 */
+/** 数据集的日期范围：表里日期列的最小值和最大值。当天的数据有没有跑完由数据平台负责，表里有什么就显示什么 */
 export interface DateInfo {
   from: string;
   to: string;
-  /** ok 按就绪表判断；unknown 没有就绪记录，按表里最大日期；stale 就绪表暂时读不到，用的是上一次的结果 */
-  ready?: 'ok' | 'unknown' | 'stale';
   /** 实时表：最新一条数据的时间 YYYY-MM-DD HH:MM。和昨天比时只比到同一时刻 */
   time?: string;
 }
@@ -388,8 +390,16 @@ export interface TableInfo {
   desc?: string;
   /** authoritative 权威表；normal 普通；deprecated 不建议用 */
   status?: 'authoritative' | 'normal' | 'deprecated';
-  /** 当前用户能不能查 */
+  /** 当前用户能不能查；不能查的可以申请（request_access） */
   access?: boolean;
+  /** 负责人 */
+  owner?: string;
+  /** 一行代表什么（文字说明） */
+  grain?: string;
+  /** 找表时，是表里的哪些字段、指标对上了 */
+  matched?: string[];
+  /** 数据网关暂时连不上，这是什么时候读到的说明（ISO 时间） */
+  asOf?: string;
 }
 export interface Column {
   name: string;
@@ -409,13 +419,12 @@ export interface Column {
 }
 /** 表详情：来自数据网关登记的元数据，没有登记的退回表结构 */
 export interface TableMeta extends TableInfo {
-  owner?: string;
-  /** 一行代表什么（文字说明） */
-  grain?: string;
   /** 确定一行的列 */
   keys?: string[];
   dateField?: string;
   timeField?: string;
+  /** 分区列：按它过滤才不会全表扫描 */
+  partitions?: string[];
   freshness?: string;
   realtime?: boolean;
   columns: Column[];
@@ -428,17 +437,40 @@ export interface Preview { columns: Column[]; rows: Row[]; sql: string; /** 保�
 
 /** 当前生效的数据权限，给人和 AI 解释“为什么我看到的是这些数” */
 export interface ScopeInfo {
-  /** 用谁的账号查：self 打开人自己；platform 平台账号 */
+  /** 用谁的账号查：self 打开人自己的账号；platform 给 ANBI 的公共账号 */
   by: 'self' | 'platform';
   account: string;
   /** 每张表按哪个维度过滤、能看哪些值；values 为 'all' 表示全部，空数组表示一个都看不到 */
   rules: { table: string; dim: string; label: string; values: 'all' | string[]; expires?: string; pending?: boolean }[];
   /** 被脱敏的字段 */
   masked?: string[];
+  /** 一句话说明：为什么看到的是这些数、为什么是 0 行 */
+  summary?: string;
   /** 读不到权限说明时的原因 */
   error?: string;
   /** 申请权限的入口 */
   applyUrl?: string;
+}
+
+/** 申请看一张表，或者多看一些行 */
+export interface AccessRequest {
+  table: string;
+  /** 用途，审批人据此判断 */
+  purpose: string;
+  /** 要多少天，0 是长期 */
+  days: number;
+  /** 申请多看一些行时：按哪个维度、要哪些值 */
+  dim?: string;
+  values?: string[];
+}
+export interface AccessResult {
+  /** pending 已提交，等审批；not_needed 已经有这个权限 */
+  status: 'pending' | 'not_needed';
+  message: string;
+  id?: string;
+  /** 谁来审批 */
+  approver?: string;
+  url?: string;
 }
 
 /** 取数层。只有前四个是必须的；其余给建数据集和权限说明用，没有时相应的命令会提示不支持。board 决定用谁的账号查 */
@@ -447,9 +479,10 @@ export interface DataSource {
   dateRange(dataset: string, board?: string): Promise<DateInfo>;
   /** 维度的全部取值（用于筛选下拉和校验）。within：只要这些条件下有的取值（级联） */
   values(dataset: string, field: string, within?: Filter[], board?: string): Promise<string[]>;
-  query(req: QueryRequest): Promise<QueryResult>;
+  /** signal：不要结果了（页面关了、条件变了），查询服务据此停掉还在跑的查询 */
+  query(req: QueryRequest, signal?: AbortSignal): Promise<QueryResult>;
   /** 明细查询，服务端分页 */
-  detail(req: DetailRequest): Promise<DetailResult>;
+  detail(req: DetailRequest, signal?: AbortSignal): Promise<DetailResult>;
   /** 树形筛选：各级取值的组合，如 [['华东', '浙江'], …] */
   tree?(dataset: string, levels: string[], board?: string): Promise<string[][]>;
   /** 按名称、含义找表 */
@@ -460,6 +493,8 @@ export interface DataSource {
   preview?(o: { table?: string; sql?: string; dataset?: Dataset }, limit?: number): Promise<Preview>;
   /** 数据集当前生效的权限；board 决定用谁的账号 */
   scope?(dataset: string, board?: string): Promise<ScopeInfo>;
+  /** 申请数据权限 */
+  requestAccess?(r: AccessRequest): Promise<AccessResult>;
 }
 
 // ———————————————————— 存储与接入方信息 ————————————————————

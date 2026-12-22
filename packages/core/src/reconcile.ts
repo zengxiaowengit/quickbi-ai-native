@@ -3,7 +3,7 @@
 //   2. 数据网关登记在表上的指标口径（表详情里的 metrics），和看板用同样的条件算一遍
 //   3. 都没有时，查各分组加起来和总数是否一致：不能相加却加了、关联重复、条件不一致时会对不上
 import type { Engine } from './engine';
-import { additive, derived, fillDerived, timeAggOf } from './measure';
+import { additive, derived, expandMeasures, fillDerived, timeAggOf } from './measure';
 import { NULL_LABEL, sourceSql, whereSql } from './sql';
 import { tablesOf } from './sql-check';
 import type { Dataset, Range, Row, WidgetDef } from './types';
@@ -123,18 +123,22 @@ interface SelfItem { widget: string; title: string; ok: boolean; by: '登记的�
 async function selfCheck(e: Engine, w: WidgetDef, tol: number): Promise<SelfItem> {
   const ds = e.dsOf(w), c = e.conditions(w), ms = w.measures ?? [], dims = groupOf(e, w).filter(k => !isTime(k)), base = { widget: w.id, title: w.title }, diffs: NonNullable<SelfItem['diffs']> = [];
   try {
-    const table = ds.table && e.source.table && e.source.preview && !c.having ? await e.source.table(tablesOf(ds)[0]).catch(() => null) : null, total = (await query(e, w, ds, [], ms))[0] ?? {};
+    // 参考 SQL 用自己的账号算。公共账号的看板，只有自己也能看全部时两边才是同一批数据
+    const mine = e.board().access === 'menu' ? await e.source.scope?.(ds.id).catch(() => null) : null, same = e.board().access !== 'menu' || (!!mine && !mine.error && mine.rules.every(r => r.values === 'all'));
+    const table = same && ds.table && e.source.table && e.source.preview && !c.having ? await e.source.table(tablesOf(ds)[0]).catch(() => null) : null, total = (await query(e, w, ds, [], ms))[0] ?? {};
     let used = 0;
     for (const m of ms) {
-      const def = ds.measures[m], reg = table?.metrics?.find(x => x.sql && (x.name === def.label || x.name === m)), agg = timeAggOf(def, w.time?.[m]);
-      // 登记的口径只有一个算式时，套上组件的条件算；时点值看最后一天。日均、最大这类多天合并登记里没有，不比
+      const def = ds.measures[m], reg = table?.metrics?.find(x => x.sql && (x.name === def.label || x.name === m)), aggs = new Set(expandMeasures(ds, [m]).filter(k => !derived(ds.measures[k])).map(k => timeAggOf(ds.measures[k], w.time?.[k]))), agg = aggs.size === 1 ? [...aggs][0] : null;
+      // 登记的口径只有一个算式时，套上组件的条件算；时点值看最后一天，比率看分子分母怎么合并。日均、最大这类多天合并登记里没有，不比
       if (!reg || !(agg === 'sum' || agg === 'end' || spanDays(c.range) === 1)) continue;
       const range = agg === 'end' ? { from: c.range.to, to: c.range.to } : c.range, whole = /^\s*(select|with)\b/i.test(reg.sql!);
       if (whole && (!/:from\b|:to\b/.test(reg.sql!) || c.filters.length)) continue;
       const r = await e.source.preview!({ sql: whole ? fill(reg.sql!, range) : `SELECT ${reg.sql} AS v\nFROM ${sourceSql(ds)}\nWHERE ${whereSql(ds, { range, filters: c.filters })}` }, 2);
       if (r.rows.length !== 1) continue;
-      used++;
       const x = num(total[m]), y = num(Object.values(r.rows[0])[0]);
+      // 时点值取的那天正好没有数据（周末、节假日），比不了
+      if (y == null && agg === 'end') continue;
+      used++;
       if (!near(x, y, tol)) diffs.push({ measure: e.label(m, ds), board: x, ref: y, sql: r.sql });
     }
     if (used) return { ...base, ok: !diffs.length, by: '登记的口径', ...(diffs.length && { diffs }) };

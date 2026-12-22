@@ -80,8 +80,8 @@ export function SlotBox({ s, w, ds, set }: { s: SlotDef; w: WidgetDef; ds: Datas
 }
 
 const unitOf = (ds: Dataset, k: string) => (ds.measures[k]?.format === 'percent' ? '%' : ds.measures[k]?.unit ?? '');
-/** 组合图没有指定时，和第一个指标单位不同的画成线、放右轴（和取数、渲染的规则一致） */
-const isLine = (w: WidgetDef, ds: Dataset, k: string) => (w.lines ? w.lines.includes(k) : unitOf(ds, k) !== unitOf(ds, w.measures![0]));
+/** 组合图没有指定时：单位和第一个指标不同的画成线、放右轴；单位都相同时除第一个外都画成线（和 widgets 里 combo 的画法一致） */
+const isLine = (w: WidgetDef, ds: Dataset, k: string) => { const ms = w.measures!, other = ms.filter(m => unitOf(ds, m) !== unitOf(ds, ms[0])); return (w.lines ?? (other.length ? other : ms.slice(1))).includes(k); };
 const isRight = (w: WidgetDef, ds: Dataset, k: string) => (w.right ? w.right.includes(k) : unitOf(ds, k) !== unitOf(ds, w.measures![0]));
 
 /** 一个字段在这个组件里的设置：显示名、小数和单位、多天怎么合并、画成柱还是线、排序 */
