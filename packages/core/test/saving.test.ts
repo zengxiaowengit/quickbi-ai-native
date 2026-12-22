@@ -47,9 +47,9 @@ describe('保存', () => {
       }
     };
     const e = await boot(merging, { live: false });
-    await e.run('create_dashboard', { title: '四', dataset: 'a' });
+    const { dashboard } = await e.run('create_dashboard', { title: '四', dataset: 'a' });
     await settle(e);
-    expect(e.conf.menu[0].items).toEqual(['one', 'two', 'board1', 'three']);
+    expect(e.conf.menu[0].items).toEqual(['one', 'two', dashboard, 'three']);
     expect(e.undoStack).toHaveLength(0);
     expect(e.dirty()).toBe(false);
   });
@@ -78,11 +78,10 @@ describe('保存', () => {
     e.dispose();
   });
 
-  test('看不到全部看板的人新建看板：自动起的 id 不会撞上他看不到的看板', async () => {
-    const s = memory(), e = await boot({ ...s, load: async () => ({ ...(await s.load()), partial: true }) }, { live: false });
-    const r = await e.run('create_dashboard', { title: '新的', dataset: 'a' });
-    expect(r.dashboard).toMatch(/^board_\w+_1$/);
-    expect((await (await boot(memory())).run('create_dashboard', { title: '新的', dataset: 'a' })).dashboard).toBe('board1');
+  test('自动起的看板 id 是随机的：两个人同时新建、或者有他看不到的看板时都不会撞', async () => {
+    const ids = await Promise.all([1, 2].map(async () => (await (await boot(memory(), { live: false })).run('create_dashboard', { title: '新的', dataset: 'a' })).dashboard as string));
+    expect(ids[0]).toMatch(/^board_\w{4,6}$/);
+    expect(ids[0]).not.toBe(ids[1]);
   });
   test('组件跳到他看不到的看板时照常能改；新写的跳转目标仍然要存在', async () => {
     const s = memory(), boss = await boot(s);

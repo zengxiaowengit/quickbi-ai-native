@@ -90,8 +90,8 @@ describe('版本历史、回收站、发布标签', () => {
     const e = await boot();
     const r = await e.run('create_release', { name: 'v1 上线' });
     const before = clone(e.conf);
-    await e.run('create_folder', { title: '实验' });
-    await e.run('create_dashboard', { title: '临时看板', folder: 'f1', widgets: [{ type: 'bar', title: '渠道', dims: ['channel'], measures: ['amount'] }] });
+    const { folder } = await e.run('create_folder', { title: '实验' });
+    const { dashboard } = await e.run('create_dashboard', { title: '临时看板', folder, widgets: [{ type: 'bar', title: '渠道', dims: ['channel'], measures: ['amount'] }] });
     await e.run('open_dashboard', { dashboard: 'overview' });
     await e.run('remove_widget', { widget: 'cross' });
     await saved(e);
@@ -102,7 +102,7 @@ describe('版本历史、回收站、发布标签', () => {
     expect((await e.run('list_deleted', {})).items.map((x: { title: string }) => x.title)).toEqual(['临时看板']);
     await e.run('undo');
     await saved(e);
-    expect(e.conf.dashboards.board1?.title).toBe('临时看板');
+    expect(e.conf.dashboards[dashboard]?.title).toBe('临时看板');
   });
 });
 
@@ -186,10 +186,10 @@ describe('空系统和权限', () => {
     expect(e.hasBoard()).toBe(false);
     expect((await e.run('get_state', {})).dashboard).toBeNull();
     await expect(e.run('add_widget', { widget: { type: 'kpi', title: 'x', measures: ['amount'] } })).rejects.toThrow(/create_dashboard/);
-    await e.run('create_dashboard', { title: '第一个看板', dataset: 'sales' });
-    expect(e.conf.menu).toEqual([{ id: 'f1', title: '我的看板', items: ['board1'] }]);
+    const { dashboard } = await e.run('create_dashboard', { title: '第一个看板', dataset: 'sales' });
+    expect(e.conf.menu).toEqual([{ id: 'f1', title: '我的看板', items: [dashboard] }]);
     await e.run('add_widget', { widget: { type: 'kpi', title: '核心指标', w: 12, measures: ['amount'] } });
-    await e.run('delete_dashboard', { dashboard: 'board1' });
+    await e.run('delete_dashboard', { dashboard });
     expect(e.hasBoard()).toBe(false);
     await saved(e);
   });

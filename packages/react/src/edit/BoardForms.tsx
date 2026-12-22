@@ -80,7 +80,7 @@ export function BoardForm({ id, folder, dataset, onClose, onDelete }: { id?: str
         <Line label="标题"><TextBox label="标题" max={30} placeholder={!orig && ds ? `${ds.title}${tpl ? ` ${TEMPLATES[tpl].title}` : ''}` : '如：渠道经营分析'} value={title} onChange={setTitle} /></Line>
         {!orig && <>
           <Line label="用哪份数据">{dss.length ? pick : <span className="sub">还没有数据集</span>}<button type="button" className="link" onClick={() => setDsOpen('')}>{dss.length ? '新建' : '新建数据集'}</button></Line>
-          <Field label="从哪开始"><div className="bf-tpl"><Choice label="模板" cur={tpl} onPick={setTpl} items={[...(Object.keys(TEMPLATES) as TemplateId[]).map(k => ({ value: k as TemplateId | '', title: TEMPLATES[k].title, desc: TEMPLATES[k].desc, icon: <Mini k={k} /> })), { value: '', title: '空白', desc: '从零开始，自己加组件', icon: <Mini k="" /> }]} /></div></Field>
+          <div className="fld"><span className="fl">从哪开始</span><div className="bf-tpl"><Choice label="模板" cur={tpl} onPick={setTpl} items={[...(Object.keys(TEMPLATES) as TemplateId[]).map(k => ({ value: k as TemplateId | '', title: TEMPLATES[k].title, desc: TEMPLATES[k].desc, icon: <Mini k={k} /> })), { value: '', title: '空白', desc: '从零开始，自己加组件', icon: <Mini k="" /> }]} /></div></div>
           <Section title="更多设置" open={false} brief="目录、说明、权限、画布、自动刷新">{place}{settings}</Section>
         </>}
         {orig && <>

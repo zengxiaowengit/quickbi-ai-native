@@ -25,6 +25,9 @@ export const overlaps = (a: Rect, b: Rect) => overlapX(a, b) && a.y < b.y + b.h 
 export function defaultHeight(w: WidgetDef, types: Record<string, WidgetType>): number {
   return snapY(types[w.type]?.size?.(w) ?? 336);
 }
+/** 组件没写 w 时的宽度：指标卡、表格、文字占一行，走势 8，排行和占比 4，其余 6 */
+export const defaultWidth = (type: string, types: Record<string, WidgetType>): number => WIDTH[types[type]?.place ?? 'half'];
+const WIDTH = { text: 12, top: 12, table: 12, wide: 8, half: 6, side: 4 } as const;
 /** 某个区域里的组件：tab 为 null 是页签上方的公共区；看板没有页签时所有组件都在公共区 */
 export const areaWidgets = (d: Pick<Dashboard, 'tabs' | 'widgets'>, tab: string | null) =>
   d.widgets.filter(w => (d.tabs?.length ? w.tab ?? null : null) === tab);
@@ -85,6 +88,21 @@ export function moveRects(rs: Rects, to: ReadonlyMap<string, Partial<Rect>>, can
 }
 /** 移动或缩放一个组件之后的整体位置 */
 export const moveRect = (rs: Rects, id: string, to: Partial<Rect>, canvas: Dashboard['canvas'] = 'grid'): Rects => (rs.has(id) ? moveRects(rs, new Map([[id, to]]), canvas) : rs);
+
+/**
+ * 新组件放进 at 那一行的空位：空位和它本来的宽度差得不多就正好补满，高度和旁边的对齐。at 上已经有组件、空位太窄时返回 null
+ */
+export function fitGap(rs: Rects, at: { x: number; y: number }, size: { w: number; h: number }): Rect | null {
+  const row = [...rs.values()].filter(o => o.y <= at.y && at.y < o.y + o.h);
+  if (!row.length || row.some(o => o.x <= at.x && at.x < o.x + o.w)) return null;
+  const left = Math.max(0, ...row.filter(o => o.x <= at.x).map(o => o.x + o.w)), right = Math.min(COLS, ...row.filter(o => o.x > at.x).map(o => o.x)), gap = right - left;
+  if (gap < Math.max(2, size.w / 2)) return null;
+  const w = gap <= size.w * 1.5 ? gap : size.w, x = Math.max(left, Math.min(right - w, snapX(at.x - w / 3)));
+  const near = row.find(o => o.x + o.w === left) ?? row.find(o => o.x === right)!;
+  // 这几列里、指针上方已经有的组件：接在它们下面
+  const y = Math.max(near.y, ...[...rs.values()].filter(o => overlapX(o, { x, y: 0, w, h: 0 }) && o.y + o.h <= at.y).map(o => o.y + o.h)), rest = near.y + near.h - y;
+  return { x, y, w, h: rest >= size.h * 0.6 && rest <= size.h * 1.6 ? rest : size.h };
+}
 
 /** 手机上的顺序：按 mobile.order，其余按电脑上从上到下、从左到右；去掉隐藏的 */
 export function mobileOrder(d: Dashboard, widgets: WidgetDef[], rs: Rects): WidgetDef[] {

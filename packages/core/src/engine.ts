@@ -791,7 +791,7 @@ export class Engine {
     const snap = await this.store.load();
     if (snap.revision <= this.revision || this.dirty()) return;
     const keys = new Set([...Object.keys(snap.meta), ...Object.keys(this.meta)].filter(k => snap.meta[k]?.version !== this.meta[k]?.version));
-    const dash = this.state.dash, before = this.conf.dashboards[dash]?.widgets ?? [];
+    const dash = this.state.dash, open = this.conf.dashboards[dash], before = open?.widgets ?? [];
     this.adopt(snap);
     // 涉及这些文档的撤销记录作废：撤销它们会覆盖别人的修改
     for (const st of [this.undoStack, this.redoStack]) for (let i = st.length - 1; i >= 0; i--) if (Object.keys(st[i].docs).some(k => keys.has(k))) st.splice(i, 1);
@@ -803,7 +803,9 @@ export class Engine {
     const by = [...new Set([...keys].map(k => this.meta[k] && (this.meta[k].actor === 'ai' ? `AI（${this.meta[k].by}）` : this.meta[k].by)).filter(Boolean))];
     const old = new Map(before.map(w => [w.id, JSON.stringify(w)]));
     const widgets = this.drafting && keys.has(`dashboard:${dash}`) && dash === this.state.dash ? (this.conf.dashboards[dash]?.widgets ?? []).filter(w => old.get(w.id) !== JSON.stringify(w)).map(w => w.id) : [];
-    this.emit('synced', { keys: [...keys], by, widgets });
+    // 正在看的看板被删了：单独说明，其他被删的不用提
+    const gone = open && !this.conf.dashboards[dash] ? open.title : undefined;
+    this.emit('synced', { keys: [...keys].filter(k => docOf(this.conf, k) != null), by, widgets, gone });
     this.emit('page', widgets.length ? { focus: widgets.at(-1) } : undefined);
   }
 

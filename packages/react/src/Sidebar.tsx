@@ -78,9 +78,9 @@ function Boards({ lost }: { lost?: boolean }) {
   return (
     <>
       <input type="search" placeholder="搜索看板" aria-label="搜索看板" value={q} onChange={ev => setQ(ev.target.value)} />
-      {edit && <div className="side-new">
-        <button className="btn" onClick={() => ui.panel({ kind: 'board' })}>+ 看板</button>
-        <button className="btn" onClick={() => ui.panel({ kind: 'folder' })}>+ 目录</button>
+      {e.canEdit && <div className="side-new">
+        <button className="btn" onClick={() => ui.panel({ kind: 'board' })}>{edit ? '+ 看板' : '+ 新建看板'}</button>
+        {edit && <button className="btn" onClick={() => ui.panel({ kind: 'folder' })}>+ 目录</button>}
       </div>}
       <div className={`side-list${drop ? ' dragging' : ''}`} ref={box}>
         {shown.map(g => {

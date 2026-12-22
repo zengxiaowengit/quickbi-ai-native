@@ -5,7 +5,7 @@ export { patchWidget, widgetPatch } from './patch';
 export { renameWidget, swapDataset, changeDefault } from './remap';
 export { fromTemplate, sampleWidget, TEMPLATES, type TemplateId } from './templates';
 export { checkBoard, RULES, type BoardCheck, type Fix, type Problem } from './check';
-export { COLS, GAP, ROW, MIN_W, MIN_H, MAX_H, snapX, snapY, overlaps, areaWidgets, autoLayout, defaultHeight, layoutHeight, layoutRects, mobileOrder, moveRect, moveRects, type Rect, type Rects } from './layout';
+export { COLS, GAP, ROW, MIN_W, MIN_H, MAX_H, snapX, snapY, overlaps, areaWidgets, autoLayout, defaultHeight, defaultWidth, fitGap, layoutHeight, layoutRects, mobileOrder, moveRect, moveRects, type Rect, type Rects } from './layout';
 export { boardControls, controlLabel, expandControl, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 export { evalExpr, exprRefs, exprSql, parseExpr, type Expr } from './formula';
 export { additive, AGG_NAME, blockedReason, derived, expandMeasures, fillDerived, NATURE_NAME, refsOf, sumRows, TIME_AGG_NAME, timeAggOf } from './measure';

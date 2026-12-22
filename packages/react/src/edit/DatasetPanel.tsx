@@ -10,8 +10,8 @@ import { dimOpts, fieldName, measureOpts } from './fields';
 import { Combo, Field, Line, Modal, Notice, Picker, Seg, Switch, Tabs, TextBox, useRead, useRun } from './kit';
 
 type Tab = 'fields' | 'calc' | 'data' | 'base' | 'uses' | 'json';
-/** onSaved：从新建看板里打开时，建好后回到看板 */
-export function DatasetPanel({ id, onClose, onSaved }: { id?: string; onClose(): void; onSaved?(id: string): void }) {
+/** onSaved：从新建看板里打开时，建好后回到看板。onUse：单独打开时，下一步可以直接用它建看板 */
+export function DatasetPanel({ id, onClose, onSaved, onUse }: { id?: string; onClose(): void; onSaved?(id: string): void; onUse?(id: string): void }) {
   const e = useEngine(), list = Object.values(e.conf.datasets), [cur, setCur] = useState<string>(id ?? list[0]?.id ?? ''), [q, setQ] = useState(''), dirty = useRef(false), ui = useUI();
   const go = async (to: string) => { if (to === cur) return; if (dirty.current && !(await ui.confirm({ title: '还有没保存的修改', text: '离开后这些修改就没有了。', ok: '不保存，离开', danger: true }))) return; dirty.current = false; setCur(to); };
   const close = async () => { if (!dirty.current || (await ui.confirm({ title: '还有没保存的修改', text: '关闭后这些修改就没有了。', ok: '不保存，关闭', danger: true }))) onClose(); };
@@ -24,13 +24,13 @@ export function DatasetPanel({ id, onClose, onSaved }: { id?: string; onClose():
           {list.length > 8 && <input type="search" className="inp" placeholder="搜索" aria-label="搜索数据集" value={q} onChange={ev => setQ(ev.target.value)} />}
           {list.filter(d => !k || `${d.title} ${d.table ?? ''} ${d.desc ?? ''}`.toLowerCase().includes(k)).map(d => <button type="button" key={d.id} aria-current={cur === d.id || undefined} onClick={() => void go(d.id)}><b>{d.title}</b><small>{used(d.id) ? `${used(d.id)} 个看板在用` : '没有看板在用'} · {d.table ?? 'SQL'}</small></button>)}
         </nav>
-        <DatasetForm key={cur || '_new'} id={cur || undefined} dirty={v => { dirty.current = v; }} onSaved={x => { setCur(x); onSaved?.(x); }} onDeleted={() => setCur(Object.keys(e.conf.datasets)[0] ?? '')} />
+        <DatasetForm key={cur || '_new'} id={cur || undefined} dirty={v => { dirty.current = v; }} onSaved={x => { setCur(x); onSaved?.(x); }} onDeleted={() => setCur(Object.keys(e.conf.datasets)[0] ?? '')} onUse={onUse} />
       </div>
     </Modal>
   );
 }
 
-function DatasetForm({ id, dirty, onSaved, onDeleted }: { id?: string; dirty(v: boolean): void; onSaved(id: string): void; onDeleted(): void }) {
+function DatasetForm({ id, dirty, onSaved, onDeleted, onUse }: { id?: string; dirty(v: boolean): void; onSaved(id: string): void; onDeleted(): void; onUse?(id: string): void }) {
   const e = useEngine(), ui = useUI(), orig = id ? e.conf.datasets[id] : undefined, { run, busy, err } = useRun(), [ds, setDs] = useState<Dataset | null>(orig ? clone(orig) : null), [tab, setTab] = useState<Tab>('fields'), [notes, setNotes] = useState<string[]>([]), [cols, setCols] = useState<Column[]>([]), [rows, setRows] = useState<Preview | null>(null);
   const uses = useRead<Lineage>('list_lineage', { dataset: id }, [id, orig]), boards = useMemo(() => (id ? boardsOf(uses.data) : []), [uses.data, id]);
   const checked = useMemo(() => { if (!ds) return ''; try { checkDataset(clone(ds)); return ''; } catch (x) { return (x as Error).message.replace(/^数据集 \S+?的?(?=[\u4e00-\u9fff])/, ''); } }, [ds]), changed = !!ds && JSON.stringify(ds) !== JSON.stringify(orig ?? null);
@@ -69,7 +69,8 @@ function DatasetForm({ id, dirty, onSaved, onDeleted }: { id?: string; dirty(v: 
         {orig && <button type="button" className="btn danger-text" disabled={busy || boards.length > 0} title={boards.length ? '还有看板在用，不能删' : undefined} onClick={async () => { if (await ui.confirm({ title: `删除数据集「${orig.title}」`, text: '没有看板在用它。删除后可以撤销，也能在历史里恢复。', ok: '删除', danger: true })) if (await run('delete_dataset', { dataset: id })) { dirty(false); onDeleted(); } }}>删除</button>}
         <p className="err" role="alert">{err || checked}</p>
         {changed && orig && <button type="button" className="btn" onClick={() => setDs(clone(orig))}>还原</button>}
-        <button type="button" className="btn pri" disabled={busy || !!checked || !changed} onClick={save}>{orig ? '保存' : '创建数据集'}</button>
+        {orig && !changed && onUse ? <button type="button" className="btn pri" onClick={() => onUse(orig.id)}>用它新建看板</button>
+          : <button type="button" className="btn pri" disabled={busy || !!checked || !changed} onClick={save}>{orig ? '保存' : '创建数据集'}</button>}
       </div>
     </div>
   );

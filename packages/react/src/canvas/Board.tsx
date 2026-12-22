@@ -78,7 +78,7 @@ export function Board() {
           {only && <QueryBar at="tab" />}
         </>}
         {area(tab ?? '', mine)}
-        {!mine.length && <Blank tab={tab != null} />}
+        {!mine.length && <Blank key={`${e.state.dash}/${tab}`} tab={tab != null} open={arrange} />}
         {arrange && mine.length > 0 && <button className="cv-add" onClick={() => setSide('library')}><Icon.plus />加组件</button>}
       </>}
     </div>
@@ -144,8 +144,10 @@ class Guard extends Component<{ title: string; children: ReactNode }, { err: unk
   }
 }
 
-function Blank({ tab }: { tab: boolean }) {
+function Blank({ tab, open }: { tab: boolean; open: boolean }) {
   const e = useEngine(), ui = useUI(), { setSide } = useSide(), edit = useEditing(), what = tab ? '这个页签' : '这个看板';
+  // 空着的时候下一步就是加组件，直接把组件库打开
+  useEffect(() => { if (open) setSide('library'); }, [open, setSide]);
   if (!e.canEdit || e.state.layout.preview) return <div className="blank"><p>{what}还没有内容。</p><p className="sub">请联系看板负责人添加。</p></div>;
   return (
     <div className="blank cv-blank">

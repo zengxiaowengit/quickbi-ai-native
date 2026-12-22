@@ -21,7 +21,7 @@ export function Library() {
     return true;
   };
   const entry = (x: (typeof list)[number]): ReactNode => {
-    const def = 'def' in x.s ? { ...x.s.def, ...other } : null, pick = () => (x.type === 'web' ? setWeb(true) : def && void add(def));
+    const def = 'def' in x.s ? { ...x.s.def, ...other } : null, pick = () => (x.type === 'web' ? setWeb(true) : def && void add({ ...def, w: undefined }));
     return (
       <button key={x.type} className="lib-i" aria-disabled={!def && x.type !== 'web'} title={def ? x.hint : (x.s as { why: string }).why}
         onPointerDown={def ? ev => { ev.preventDefault(); ev.currentTarget.focus(); stage.create(ev.nativeEvent, def, x.label, pick); } : undefined}

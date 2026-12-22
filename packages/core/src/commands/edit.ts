@@ -3,7 +3,7 @@ import { checkBoard, RULES, type Problem } from '../check';
 import { expandControl } from '../controls';
 import { docKey, DOC_NAMES, MENU_KEY, parseKey } from '../docs';
 import type { Engine } from '../engine';
-import { areaWidgets, autoLayout, defaultHeight, layoutHeight, layoutRects, moveRects, type Rect } from '../layout';
+import { areaWidgets, autoLayout, defaultHeight, fitGap, layoutHeight, layoutRects, moveRects, type Rect } from '../layout';
 import { patchWidget } from '../patch';
 import { changeDefault, swapDataset } from '../remap';
 import { A, I, N, O, S, type Schema } from '../schema';
@@ -11,7 +11,7 @@ import { fromTemplate, TEMPLATES, type TemplateId } from '../templates';
 import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, ID_RE, MAX_WIDGETS } from '../validate';
-import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newBoardId, newId, putInMenu, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
+import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newId, putInMenu, randomId, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
 
 /** 当前看板的草稿。修改类命令都改草稿，和页面上正在看草稿还是已发布的内容无关 */
 const draft = (e: Engine, c: BIConfig = e.conf): Dashboard => c.dashboards[e.state.dash];
@@ -55,7 +55,7 @@ export const editCommands: Record<string, CommandDef> = {
     say: a => a.title,
     run(a: { title: string; id?: string; index?: number }, e) {
       const id = e.edit(c => {
-        const id = a.id ?? newId('f', x => c.menu.some(g => g.id === x));
+        const id = a.id ?? randomId('folder', Object.fromEntries(c.menu.map(g => [g.id, 1])));
         if (!ID_RE.test(id)) fail('目录 id 只能用字母开头的英文、数字、下划线、短横线');
         if (c.menu.some(g => g.id === id)) fail(`目录 id ${id} 已存在`);
         if (c.menu.some(g => g.title === a.title.trim())) fail(`已经有名为「${a.title.trim()}」的目录`);
@@ -109,7 +109,7 @@ export const editCommands: Record<string, CommandDef> = {
       if (a.access === 'menu') needSharedAccount(e, '新建用公共账号查数的看板');
       const t = a.template ? fromTemplate(a.template, ds) : null;
       const id = e.edit(c => {
-        const id = a.id ?? newBoardId(e, c);
+        const id = a.id ?? randomId('board', c.dashboards);
         if (!ID_RE.test(id)) fail('id 只能用字母开头的英文、数字、下划线、短横线');
         if (Object.hasOwn(c.dashboards, id)) fail(`看板 id ${id} 已存在`);
         if (!c.menu.length) c.menu.push({ id: 'f1', title: '我的看板', items: [] });
@@ -166,7 +166,7 @@ export const editCommands: Record<string, CommandDef> = {
     async run(a: { dashboard: string; title?: string; folder?: string }, e) {
       const src = e.board(a.dashboard);
       const id = e.edit(c => {
-        const id = newBoardId(e, c), copy: Dashboard = { ...clone(src), title: (a.title ?? `${src.title} 副本`).slice(0, 30) };
+        const id = randomId('board', c.dashboards), copy: Dashboard = { ...clone(src), title: (a.title ?? `${src.title} 副本`).slice(0, 30) };
         // 没有这个权限的人复制出来的，按打开人的数据权限查
         if (!e.canSharedAccount) delete copy.access;
         // 组件跳转到原看板自身的，副本里也跳到副本
@@ -342,16 +342,24 @@ export const editCommands: Record<string, CommandDef> = {
 
   // ———————————————— 组件 ————————————————
   add_widget: {
-    kind: 'edit', title: '添加组件', desc: '在当前看板加一个组件。字段用 describe_data 的 key。默认放进当前页签的最后；写了 x、y 就放到那里，别的让开。', params: O({ widget: WIDGET, after: S('组件 id') }, ['widget']),
+    kind: 'edit', title: '添加组件', desc: '在当前看板加一个组件。字段用 describe_data 的 key。默认放进当前页签的最后，不写 w 时最后一行有空位就补满；写了 x、y 就放到那里，别的让开。', params: O({ widget: WIDGET, after: S('组件 id') }, ['widget']),
     say: a => a.widget?.title,
     run(a: { widget: WidgetDef; after?: string }, e) {
       const id = e.edit(c => {
         const d = draft(e, c), l = d.widgets, i = a.after ? l.findIndex(w => w.id === a.after) : l.length - 1, w = clone(a.widget);
         if (i < 0 && a.after) fail(`没有组件 ${a.after}`);
         place(d, w, w.tab ?? (a.after ? l[i].tab : e.tab() ?? undefined));
-        const id = e.addWidget(l, w, c, d.dataset, i + 1), p = a.after ? l[i] : null, n = l[i + 1];
-        // 前一个组件有固定位置：新组件放在它正下方，后面的往下让
-        if (p?.x != null && n.x == null) Object.assign(n, { x: Math.min(p.x, 12 - n.w), y: p.y! + (p.h ?? 336) });
+        const id = e.addWidget(l, w, c, d.dataset, i + 1), n = l[i + 1];
+        if (n.x == null) {
+          const rs = layoutRects(areaWidgets(d, areaOf(d, n)).filter(x => x !== n), e.types, d.canvas);
+          // 接在谁后面：指定的那个，或者最下面一行最右边的
+          const p = a.after ? l[i] : l.filter(x => rs.has(x.id)).reduce<WidgetDef | null>((m, x) => { const o = rs.get(x.id)!, q = m && rs.get(m.id)!; return !q || o.y > q.y || (o.y === q.y && o.x > q.x) ? x : m; }, null), r = p && rs.get(p.id);
+          // 没写宽度：那一行右边还空着就补满
+          const gap = r && a.widget.w == null && n.w < 12 ? fitGap(rs, { x: r.x + r.w, y: r.y }, { w: n.w, h: n.h ?? defaultHeight(n, e.types) }) : null;
+          if (gap) n.w = gap.w;
+          // 那一个有固定位置时也写上位置：右边的空位，或者它正下方
+          if (r && p?.x != null && (gap || a.after)) Object.assign(n, gap ? { x: gap.x, y: gap.y, h: n.h ?? gap.h } : { x: Math.min(r.x, 12 - n.w), y: r.y + r.h });
+        }
         insertAt(e, d, [id]);
         return id;
       });

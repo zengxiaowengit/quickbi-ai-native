@@ -1,8 +1,7 @@
 // 从组件库加一个组件时的默认内容：按数据集的字段挑维度和指标，拖上去就能看到真实的图，再按需要改。
-import { additive, derived, isTime, seriesDims, type Dataset, type WidgetDef, type WidgetType } from '@anbi/core';
+import { additive, defaultWidth, derived, isTime, seriesDims, type Dataset, type WidgetDef, type WidgetType } from '@anbi/core';
 
 type Starter = { def: Omit<WidgetDef, 'id'> } | { why: string };
-const WIDTH: Record<string, number> = { text: 12, top: 12, wide: 8, side: 4, half: 6, table: 12 };
 
 /** 返回能直接保存的组件定义；这个数据集做不出这种图时说明原因 */
 export function starter(type: string, ds: Dataset, types: Record<string, WidgetType>): Starter {
@@ -10,7 +9,7 @@ export function starter(type: string, ds: Dataset, types: Record<string, WidgetT
   const dims = Object.keys(ds.dims), series = seriesDims(ds), few = dims.find(k => !ds.dims[k].parent && series.includes(k)) ?? series[0], many = dims.find(k => !series.includes(k)) ?? dims.at(-1);
   const top = dims.find(k => !ds.dims[k].parent && dims.some(x => ds.dims[x].parent === k)) ?? few ?? dims[0], child = dims.find(k => ds.dims[k].parent === top);
   const unit = (k: string) => (M[k].format === 'percent' ? '%' : M[k].unit ?? ''), name = (k: string) => M[k]?.label ?? ds.dims[k]?.label ?? k;
-  const main = sum[0] ?? base[0] ?? all[0], put = (title: string, o: Partial<WidgetDef>): Starter => ({ def: { type, title: title.slice(0, 40), w: WIDTH[t.place ?? 'half'], ...o } });
+  const main = sum[0] ?? base[0] ?? all[0], put = (title: string, o: Partial<WidgetDef>): Starter => ({ def: { type, title: title.slice(0, 40), w: defaultWidth(type, types), ...o } });
   const why = (s: string): Starter => ({ why: s });
   if (type === 'text') return put('文字说明', { style: { look: 'plain' }, text: `## 标题\n在这里写说明。${main ? `当前条件下${name(main)}是 **{{${main}}}**。` : ''}` });
   if (type === 'web') return why('填好网页地址再添加');

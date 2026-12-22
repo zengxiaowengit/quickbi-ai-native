@@ -92,15 +92,21 @@ function Shell(p: AnbiProps) {
     if (type === 'error') showToast(String(d));
     if (type === 'page' || type === 'query') setMenu(null);
     if (type === 'page' && d?.focus && stage.mute) d = undefined;
-    if (type === 'edited' && !stage.mute) {
+    // 拖动自己看得见结果，不再提示；上一条提示的“撤销”已经对不上了，收掉
+    if (type === 'edited' && stage.mute) setToast(null);
+    else if (type === 'edited') {
       if (d.name === 'undo' || d.name === 'redo') showToast(d.name === 'undo' ? '已撤销' : '已重做');
       else if (d.by !== 'ai' || !e.state.layout.assistant) showToast(`${d.by === 'ai' ? 'AI ' : ''}已${d.text}`, d.undoable ? { label: '撤销', run: () => act('undo') } : undefined);
     }
     // 别人（或 AI 服务）刚保存的修改已经载入
+    if (type === 'synced' && d.gone) return showToast(`${(d.by as string[]).join('、') || '其他人'} 删除了看板「${d.gone}」，已换到别的看板`);
     if (type === 'synced' && d.keys.length) {
       const who = (d.by as string[]).join('、') || '其他人', mine = d.keys.includes(`dashboard:${e.state.dash}`);
       // 看线上内容时草稿被人改了：不打断，在看板上方提示
       if (mine && e.canEdit && !e.drafting && e.publishState() === 'changed') { setNotice({ dash: e.state.dash, by: who }); if (d.keys.length === 1) return; }
+      // 和我正在看的无关的，悄悄载入就好；我自己（或替我干活的 AI）在别处改的看板照样说一声，方便点开看
+      const uses = e.hasBoard() ? new Set([`dashboard:${e.state.dash}`, `dataset:${e.board().dataset}`, ...e.board().widgets.map(w => `dataset:${e.dsOf(w).id}`)]) : new Set<string>();
+      if (!(d.keys as string[]).some(k => uses.has(k) || (k.startsWith('dashboard:') && d.by.includes(e.user.name)))) return;
       const names = (d.keys as string[]).slice(0, 2).map(k => docTitle(k, docOf(e.conf, k))).join('、') + (d.keys.length > 2 ? ` 等 ${d.keys.length} 项` : '');
       // 改的是别的看板：给一个“打开”，方便跟着看
       const other = (d.keys as string[]).find(k => k.startsWith('dashboard:') && k.slice(10) !== e.state.dash && e.conf.dashboards[k.slice(10)]);
@@ -188,7 +194,7 @@ function Shell(p: AnbiProps) {
           </main>
           {ai && !look && <aside className="aside" aria-label="AI 助手">{p.assistant}</aside>}
         </div>
-        <SelectBar />
+        {has && <SelectBar />}
         {has && <WidgetDialog />}
         <Panels panel={panel} />
         {panel?.kind === 'publish' && has && <PublishDialog onClose={() => setPanel(null)} />}

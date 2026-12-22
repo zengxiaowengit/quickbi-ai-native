@@ -36,6 +36,8 @@ export function check(s: Schema, v: unknown, at = '参数'): void {
     const o = v as Record<string, unknown>;
     for (const k of s.required ?? []) if (o[k] == null) fail(`缺少参数 ${k}`);
     for (const k in o) {
+      // 界面里写成 undefined 的等于没写
+      if (o[k] === undefined) continue;
       if (s.properties && Object.hasOwn(s.properties, k)) check(s.properties[k], o[k], k);
       else if (s.additionalProperties === false) fail(`不支持的参数 ${k}${s.properties ? `。可用：${Object.keys(s.properties).join('、')}` : ''}`);
     }

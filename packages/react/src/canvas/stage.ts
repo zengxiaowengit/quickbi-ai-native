@@ -1,7 +1,7 @@
 // 画布上的指针和键盘操作：移动、拉大小、框选、从组件库拖入、方向键、复制粘贴。
 // 拖动过程只改 DOM 的 transform，不经过 React，也不重画图表；松手才发一条命令。预览和命令用同一套 moveRects，松手后不会跳。
 import { createContext, useContext } from 'react';
-import { areaWidgets, defaultHeight, layoutHeight, layoutRects, moveRects, type Engine, type Rect, type Rects, type WidgetDef } from '@anbi/core';
+import { areaWidgets, defaultHeight, fitGap, layoutHeight, layoutRects, moveRects, type Engine, type Rect, type Rects, type WidgetDef } from '@anbi/core';
 import { copyText } from '../clipboard';
 import type { UI } from '../context';
 import { chartInstances } from '../widgets/EChart';
@@ -173,8 +173,8 @@ export class Stage {
     a.over.replaceChildren(...out);
   }
 
-  /** 把一组组件放到指针所在的地方。from 是原来的位置（换算到同一个坐标系），grab 是指针抓住的那一点 */
-  private carry(from: Map<string, Rect>, lead: string, grab: { x: number; y: number }, ghost: HTMLElement, need: boolean, done: (at: { button?: string; tab?: string; to?: Map<string, Rect> }) => void): Session {
+  /** 把一组组件放到指针所在的地方。from 是原来的位置（换算到同一个坐标系），grab 是指针抓住的那一点；fresh 是从组件库来的新组件：放进空位时大小跟着空位，拖出画布就是不加 */
+  private carry(from: Map<string, Rect>, lead: string, grab: { x: number; y: number }, ghost: HTMLElement, fresh: boolean, done: (at: { button?: string; tab?: string; to?: Map<string, Rect> }) => void): Session {
     const ids = [...from.keys()], skip = new Set(ids), base = from.get(lead)!, root = this.ui!.root!;
     let key = '', at: { button?: string; tab?: string; to?: Map<string, Rect> } = {}, last = [0, 0];
     root.append(ghost);
@@ -196,14 +196,15 @@ export class Stage {
         ghost.style.transform = `translate(${x - o.left - grab.x}px,${y - o.top - grab.y}px)`;
         const u = this.under(x, y), m = root.querySelector('main')!.getBoundingClientRect();
         this.overTab(u.button ?? '');
-        if (need && (x < m.left || x > m.right || y < m.top || y > m.bottom)) at = {};
+        if (fresh && (x < m.left || x > m.right || y < m.top || y > m.bottom)) at = {};
         else if (u.button) at = u;
         else {
           const a = this.areas.get(u.tab!)?.el.getBoundingClientRect();
           if (!a) return;
-          at = { tab: u.tab, to: slide(this.rects(u.tab!), shiftRects(from, (x - grab.x - a.left) / this.cw(u.tab!) - base.x, y - grab.y - a.top - base.y), this.canvas()) };
+          const gap = fresh && this.canvas() !== 'free' ? fitGap(this.rects(u.tab!), { x: (x - a.left) / this.cw(u.tab!), y: y - a.top }, base) : null;
+          at = { tab: u.tab, to: gap ? new Map([[lead, gap]]) : slide(this.rects(u.tab!), shiftRects(from, (x - grab.x - a.left) / this.cw(u.tab!) - base.x, y - grab.y - a.top - base.y), this.canvas()) };
         }
-        const k = `${at.button}|${at.tab}|${at.to && [...at.to.values()].map(r => `${r.x},${r.y}`).join()}`;
+        const k = `${at.button}|${at.tab}|${at.to && [...at.to.values()].map(r => `${r.x},${r.y},${r.w}`).join()}`;
         if (k !== key) { key = k; paint(); }
       },
       end: ok => {
@@ -261,12 +262,13 @@ export class Stage {
       if (!this.areas.size) return null;
       const h = def.h ?? defaultHeight({ ...def, id: NEW }, this.e.types), ghost = div('cv-ghost');
       ghost.append(div('cv-chip', label));
-      const s = this.carry(new Map([[NEW, { x: 0, y: 0, w: def.w, h }]]), NEW, { x: 0, y: 0 }, ghost, true, at => {
-        const to = at.to?.get(NEW);
-        void this.commit('add_widget', { widget: { ...def, ...(to && { ...to }), tab: at.button ?? at.tab ?? '' } }, r => [r.widget]);
-      }), cw = this.cw(this.e.tab() ?? '');
       // 指针对着新组件上边靠左的地方
-      return { ...s, move: (x, y) => { s.move(x - Math.min(120, (def.w * cw) / 3), y - 20); ghost.style.transform = `translate(${x - this.ui!.root!.getBoundingClientRect().left + 10}px,${y - this.ui!.root!.getBoundingClientRect().top + 10}px)`; } };
+      const grab = { x: Math.min(120, (def.w * this.cw(this.e.tab() ?? '')) / 3), y: 20 }, o = this.ui!.root!.getBoundingClientRect();
+      const s = this.carry(new Map([[NEW, { x: 0, y: 0, w: def.w, h }]]), NEW, grab, ghost, true, at => {
+        const to = at.to?.get(NEW);
+        void this.commit('add_widget', { widget: { ...def, w: undefined, ...to, tab: at.button ?? at.tab ?? '' } }, r => [r.widget]);
+      });
+      return { ...s, move: (x, y) => { s.move(x, y); ghost.style.transform = `translate(${x - o.left + 10}px,${y - o.top + 10}px)`; } };
     }, add);
   }
 

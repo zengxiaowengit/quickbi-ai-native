@@ -1,7 +1,7 @@
 // 配置校验：浏览器里的引擎和配置服务用同一份规则。服务端在每次提交前校验完整配置，不信任客户端。
 // 错误信息会列出可用的取值，人能看懂，AI 也能据此自我修正。
 import { expandControl, inScope, type PlacedControl } from './controls';
-import { MAX_H, MIN_H } from './layout';
+import { defaultWidth, MAX_H, MIN_H } from './layout';
 import { additive, additiveOverTime, derived, NATURE_NAME, refsOf, TIME_AGG_NAME } from './measure';
 import { checkSql } from './sql-check';
 import type { BIConfig, CalcFn, Control, Dashboard, Dataset, Filter, Grain, MeasureDef, MenuGroup, TimeAgg, WidgetDef } from './types';
@@ -170,7 +170,7 @@ export function checkWidget(w: WidgetDef, cat: Catalog, dsId: string): WidgetDef
   const bad = Object.keys(w).filter(k => !(WIDGET_KEYS as readonly string[]).includes(k));
   if (bad.length) fail(`${at}有不支持的属性：${bad.join('、')}。可用：${WIDGET_KEYS.join('、')}`);
   if (!text(w.title, 40)) fail(`${at}需要 1–40 字的 title`);
-  w.w = Math.round((w.w || 6) * 2) / 2;
+  w.w = Math.round((w.w || defaultWidth(w.type, types)) * 2) / 2;
   if (!(w.w >= 1 && w.w <= 12)) fail(`${at}的 w 必须在 1–12（12 栅格，可以是 0.5 的倍数）`);
   if (w.h != null) { w.h = Math.round(w.h / 8) * 8; if (!(w.h >= MIN_H && w.h <= MAX_H)) fail(`${at}的 h（像素高度，含标题）必须在 ${MIN_H}–${MAX_H}`); }
   if ((w.x == null) !== (w.y == null)) fail(`${at}的 x、y 要一起给；都不给就自动排`);

@@ -80,7 +80,7 @@ export const WIDGET: Schema = {
   type: 'object', description: '组件定义',
   properties: {
     id: S('可省略，自动生成'), type: S('组件类型'), title: S('标题，1–40 字，写对象和指标，不用写单位'), dataset: S('数据集 id，不写用看板的默认数据集'), tab: S('放在哪个页签'),
-    w: N('宽度，12 栅格，可以是 0.5 的倍数；同一行相加为 12'), h: I('高度（像素，含标题），不写用默认高度', 48, 4000), x: N('左边位置（栅格）。x、y 一般不写，按顺序自动排'), y: I('上边位置（像素）', 0, 100000),
+    w: N('宽度，12 栅格，可以是 0.5 的倍数，同一行相加为 12；不写按类型取'), h: I('高度（像素，含标题），不写用默认高度', 48, 4000), x: N('左边位置（栅格）。x、y 一般不写，按顺序自动排'), y: I('上边位置（像素）', 0, 100000),
     dims: A(S('维度字段'), '维度；按时间看写 day / week / month / quarter / year'), measures: A(S('指标字段'), '指标'),
     series: S('系列维度，见 describe_data 的 seriesDims'), cols: S('列维度：seriesDims 里的字段，或时间'),
     drill: A(S('维度字段'), '下钻层级，首项等于 dims[0]，如 ["area", "province"]'), link: B('点击后联动本看板其他组件'), jump: S('点击后带条件跳到哪个看板（id）'), href: S('点击后打开的外部页面，{字段} 换成点中的取值'),
@@ -114,7 +114,7 @@ export const WIDGET: Schema = {
     description: '组件定义。type 有 kpi 指标卡、gauge 仪表盘、trend 趋势、area 面积、bar 柱图、combo 组合图、stack 堆积、pie 环图、treemap 矩形树图、rank 排行榜、funnel 漏斗、waterfall 瀑布、scatter 散点、radar 雷达、sankey 桑基、heat 热力、goal 目标完成率、cross 交叉表、detail 明细表、text 文字、web 网页。这里只列常用属性，其他（series、drill、top、calc、filters、style 等）和例子先用 describe_widget 查',
     properties: {
       type: { type: 'string' }, title: { type: 'string', description: '1–40 字' }, dims: { type: 'array', items: { type: 'string' }, description: '维度字段；时间写 day、week、month、quarter、year。trend、area 不写，横轴就是时间' }, measures: { type: 'array', items: { type: 'string' }, description: '指标字段' },
-      w: { type: 'number', description: '宽度，12 栅格，同一行合计 12' }, tab: { type: 'string', description: '页签 id' }
+      w: { type: 'number', description: '宽度，12 栅格，同一行合计 12；不写按类型取' }, tab: { type: 'string', description: '页签 id' }
     },
     required: ['type', 'title']
   }
@@ -154,8 +154,8 @@ export const layoutOf = (e: Engine) => {
 /** 看板用到的全部数据集 id */
 export const usedSets = (d: Dashboard) => [...new Set([d.dataset, ...d.widgets.map(w => w.dataset ?? d.dataset)])];
 export const boardsUsing = (c: BIConfig, ds: string) => Object.entries(c.dashboards).filter(([id, d]) => usedSets(d).includes(ds) || (c.published[id] && usedSets(c.published[id]).includes(ds)));
-/** 自动起看板 id。看不到全部看板的人用随机的，免得撞上他看不到的看板 */
-export const newBoardId = (e: Engine, c: BIConfig) => newId(e.partial ? `board_${Math.random().toString(36).slice(2, 8)}_` : 'board', x => Object.hasOwn(c.dashboards, x));
+/** 看板和目录的 id 用随机的：两个人同时新建、或者撞上他看不到的看板时都不会重 */
+export const randomId = (prefix: string, taken: object): string => { const id = `${prefix}_${Math.random().toString(36).slice(2, 8)}`; return Object.hasOwn(taken, id) ? randomId(prefix, taken) : id; };
 /** 看板用公共账号查数时，能打开的人看到的都是公共账号能看的数：设置和发布都要有这个权限 */
 export const needSharedAccount = (e: Engine, what: string) => { if (!e.canSharedAccount) fail(`你没有“用公共账号查数”的权限，不能${what}：这样能打开看板的人看到的都是公共账号能看的数。请让有权限的人来做`); };
 export const newId = (prefix: string, taken: (id: string) => boolean) => { let i = 1; while (taken(`${prefix}${i}`)) i++; return `${prefix}${i}`; };
