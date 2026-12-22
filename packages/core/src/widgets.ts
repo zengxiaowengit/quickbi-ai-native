@@ -419,18 +419,21 @@ export const builtinWidgets: Record<string, WidgetType> = {
     label: '文字', group: '内容', place: 'text', still: true, measures: [0, 0], hint: '标题、说明、结论。text 写 Markdown（标题、加粗、列表、链接、图片、表格）；{{指标key}} 换成当前条件下的数值，{{指标key:yoy}}、{{指标key:pop}} 是同比、环比，{{日期}} 是当前时间范围。style.look 用 banner 做通栏标题、note 做提示条',
     size: w => { const ls = (w.text ?? '').split('\n').filter(x => x.trim()); return w.style?.look === 'banner' ? 72 + Math.max(0, ls.length - 1) * 24 : Math.min(400, 48 + ls.reduce((n, l) => n + (/^#/.test(l) ? 36 : 24 * Math.ceil(l.length / (w.w * 9))), 0)); },
     async data(c) {
-      const src = c.w.text ?? '', keys = [...new Set([...src.matchAll(/\{\{\s*([A-Za-z_]\w*)(?::(yoy|pop))?\s*\}\}/g)].map(x => x[1]))].filter(k => Object.hasOwn(c.ds.measures, k));
+      const src = (c.w.text ?? '').replace(/\{\{\s*日期\s*\}\}/g, c.range.from === c.range.to ? c.range.from : `${c.range.from} 至 ${c.range.to}`);
+      const keys = [...new Set([...src.matchAll(/\{\{\s*([A-Za-z_]\w*)(?::(yoy|pop))?\s*\}\}/g)].map(x => x[1]))].filter(k => Object.hasOwn(c.ds.measures, k));
       if (!keys.length) return c.out([], [], [], { text: src });
       const use = (f: string) => new RegExp(`:${f}\\s*\\}\\}`).test(src), pr = use('pop') ? c.shifted('pop') : null, yr = use('yoy') ? c.shifted('yoy') : null;
-      const [cur, a, b] = await Promise.all([c.q({ measures: keys }), pr && c.q({ measures: keys, range: pr }), yr && c.q({ measures: keys, range: yr })]);
-      const f = c.engine.formatter(c.w), row = cur.rows[0];
+      // 数查不出来时文字照常显示，数值写成 --，原因放进提示
+      let why = '';
+      const [cur, a, b] = await Promise.all([c.q({ measures: keys }), pr && c.q({ measures: keys, range: pr }), yr && c.q({ measures: keys, range: yr })]).catch(e => { why = (e as Error).message; return [null, null, null]; });
+      const f = c.engine.formatter(c.w), row = cur?.rows[0], notes = why ? [why] : notesOf(c, [], [cur]);
       const text = src.replace(/\{\{\s*([A-Za-z_]\w*)(?::(yoy|pop))?\s*\}\}/g, (all, k: string, fn?: string) => {
         if (!keys.includes(k)) return all;
         if (!fn) return f(row?.[k], k);
         const d = delta(row?.[k], (fn === 'pop' ? a : b)?.rows[0]?.[k], isPp(c.ds, k));
         return d == null ? '--' : `${d > 0 ? '+' : ''}${(d * 100).toFixed(1)}${isPp(c.ds, k) ? 'pp' : '%'}`;
       });
-      return c.out(keys.map(c.mcol), row ? [row] : [], [cur, a, b], { text });
+      return c.out(keys.map(c.mcol), row ? [row] : [], [cur, a, b], { text, ...(notes.length && { notes }) });
     }
   },
   web: {

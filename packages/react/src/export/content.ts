@@ -1,0 +1,104 @@
+// 导出和打印共用的内容：看板分成几段（公共区、各页签）、每个组件的数据、查询条件和数据范围的说法。
+import { areaWidgets, BIError, isActive, layoutRects, PRESETS, type Engine, type ExportResult, type Filter, type PlacedControl, type Range, type Rect, type RowsQuery, type WidgetData, type WidgetDef } from '@anbi/core';
+import { orCancel, pool, type Job } from './job';
+
+export interface Section { tab: string | null; title: string; /** 从上到下、从左到右 */ widgets: { w: WidgetDef; r: Rect }[] }
+/** 看板的各段：公共区在前，后面是每个页签。没有组件的段不要 */
+export function sections(e: Engine): Section[] {
+  const d = e.board(), areas: [string | null, string][] = [[null, ''], ...(d.tabs ?? []).map(t => [t.id, t.title] as [string, string])];
+  return areas.map(([tab, title]) => {
+    const ws = areaWidgets(d, tab), rs = layoutRects(ws, e.types, d.canvas);
+    return { tab, title, widgets: ws.map(w => ({ w, r: rs.get(w.id)! })).sort((a, b) => (d.canvas === 'free' ? 0 : a.r.y - b.r.y || a.r.x - b.r.x)) };
+  }).filter(s => s.widgets.length);
+}
+/** 组件标题；有切换项时带上现在看的是哪一项 */
+export const titleOf = (e: Engine, w: WidgetDef) => { const v = w.variants?.[e.vs(w.id).variant ?? 0]; return v ? `${w.title} · ${v.name}` : w.title; };
+
+const pad = (n: number) => String(n).padStart(2, '0');
+export const stamp = (t: Date) => `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+/** 文件名：去掉系统不允许的字符，带上日期 */
+export const fileName = (title: string, ext: string, t = new Date()) => `${title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 80).trim() || '导出'}-${stamp(t).slice(0, 10).replace(/-/g, '')}.${ext}`;
+export const count = (n: number) => n.toLocaleString('zh-CN');
+
+/** 水印文字；关掉时为空 */
+export function watermarkText(e: Engine, t: Date): string {
+  const m = e.settings.watermark;
+  return !m ? '' : (m === true ? '{user} {time}' : m).replace(/\{user\}/g, e.user.name).replace(/\{time\}/g, stamp(t));
+}
+
+// ———————————————————— 条件的说法 ————————————————————
+
+export const rangeText = (r: Range) => { const d = r.from === r.to ? r.from : `${r.from} 至 ${r.to}`; return r.preset ? `${PRESETS[r.preset]}（${d}）` : d; };
+const some = (xs: string[], n = 20) => (xs.length > n ? `${xs.slice(0, n).join('、')} 等 ${xs.length} 项` : xs.join('、'));
+/** 条件的取值部分：华东、华南；不是华东；100 至 200 */
+export function filterText(f: Filter): string {
+  if (!isActive(f)) return '全部';
+  if (f.op === 'tree') return some((f.paths ?? []).map(p => p.join(' / ')));
+  if (f.op === 'range') return f.min != null && f.max != null ? `${f.min} 至 ${f.max}` : f.min != null ? `不小于 ${f.min}` : `不大于 ${f.max}`;
+  return `${f.op === 'not' ? '不是 ' : f.op === 'contains' ? '包含 ' : ''}${some(f.values)}`;
+}
+/** 看板（tab 为 null）或某个页签自己的查询条件：[名称, 取值]。没选的控件写“全部”，看的人知道有这个条件、没有限制 */
+export function boardConditions(e: Engine, tab: string | null): [string, string][] {
+  const s = e.state, cs = e.controls(tab), of = (c: PlacedControl) => s.filters.find(f => f.control === c.id);
+  const out: [string, string][] = cs.map(c => { const f = c.kind === 'date' ? undefined : of(c); return [e.controlLabel(c), c.kind === 'date' ? rangeText(e.rangeOf(c)) : f ? filterText(f) : '全部']; });
+  if (tab == null) {
+    if (!cs.some(c => c.kind === 'date') && !e.allControls().some(c => c.kind === 'date')) out.unshift(['日期', rangeText(s.range)]);
+    for (const f of s.filters) if (!f.control && isActive(f)) out.push([e.label(f.op === 'tree' ? f.levels?.[0] ?? f.field : f.field), filterText(f)]);
+    if (s.link) out.push([`联动 · ${linkLabel(e)}`, s.link.value]);
+  }
+  return out;
+}
+const linkLabel = (e: Engine) => { const l = e.state.link!, w = e.board().widgets.find(x => x.id === l.widget); return e.label(l.field, e.dsOf(w)); };
+/** 组件实际生效的条件，一行文字：控件、组件自己的、联动、下钻都算在内 */
+export function widgetConditions(e: Engine, w: WidgetDef): string {
+  const c = e.conditions(e.eff(w)), ds = e.dsOf(w);
+  return [rangeText(c.range), ...[...c.filters, ...(c.having?.filters ?? [])].map(f => `${e.label(f.op === 'tree' ? f.levels?.[0] ?? f.field : f.field, ds)}：${filterText(f)}`)].join('；');
+}
+/** 数据截至哪天 */
+export function asOf(e: Engine, dsId: string): string {
+  const d = e.dataRange(dsId);
+  return `${d.time ?? d.to}${d.ready === 'unknown' ? '（按表里最大的日期）' : d.ready === 'stale' ? '（就绪状态暂时读不到，是上一次的结果）' : ''}`;
+}
+/** 看板用到的数据集，默认的在前 */
+export const setsOf = (e: Engine) => { const d = e.board(); return [...new Set([d.dataset, ...d.widgets.filter(w => !e.types[w.type]?.still).map(w => w.dataset ?? d.dataset)])]; };
+/** 数据范围：用谁的账号查、按什么过滤，让拿到文件的人知道这些数为什么是这些数 */
+export async function scopeText(e: Engine, ids: string[], j?: Job): Promise<string> {
+  const menu = e.board().access === 'menu', by = menu ? '用平台账号查，能打开这个看板的人看到的数都一样' : `按 ${e.user.name} 自己的数据权限查`;
+  if (!e.source.scope) return by;
+  const wait = new Promise<null>(r => setTimeout(r, 5000, null));
+  const all = await orCancel(Promise.all(ids.map(id => Promise.race([e.source.scope!(id, e.state.dash), wait]).catch(() => null))), j), rules = new Map<string, string>();
+  for (const s of all) for (const r of s?.rules ?? []) rules.set(r.label, r.values === 'all' ? '全部' : r.values.length ? some(r.values, 10) : '没有可看的');
+  return rules.size ? `${by}。${[...rules].map(([l, v]) => `${l}：${v}`).join('；')}` : by;
+}
+
+// ———————————————————— 数据 ————————————————————
+
+export interface Got { w: WidgetDef; /** 套用切换项后的定义 */ x: WidgetDef; d: WidgetData; /** 明细没导全：共多少条 */ total?: number; error?: string }
+/** 一次请求最多要多少行，和查询服务的上限一致 */
+const BATCH = 50_000;
+/**
+ * 取一个组件的数据。明细表要全部行（最多 limit 行），不是当前页；q 有值时取的是它背后的明细行。
+ * 5 万行以内一次拿全：排序里有并列时，分几次查会漏行或重复。上限调得更大时才分批。
+ */
+export async function load(e: Engine, w: WidgetDef, limit: number, j?: Job, q?: RowsQuery): Promise<Got> {
+  const x = e.eff(w), st = e.vs(w.id);
+  if (!q && x.type !== 'detail') return { w, x, d: await orCancel(e.widgetData(w), j) };
+  const hidden = new Set(q ? [] : st.hidden), sort = q ? q.sort : st.sort ?? x.sort, fields = q ? q.fields : [...(x.dims ?? []), ...(x.measures ?? []).filter(k => !hidden.has(k))];
+  const more = (offset: number) => orCancel(e.detailRows({ widget: w.id, filters: q?.filters, range: q?.range, fields, sort: sort && (!fields || fields.includes(sort.key)) ? sort : undefined, offset, limit: Math.min(BATCH, limit - offset) }), j);
+  const d = await more(0), want = Math.min(limit, d.total ?? 0);
+  while (d.rows.length < want) { const r = await more(d.rows.length); if (!r.rows.length) break; d.rows = d.rows.concat(r.rows); }
+  const names = x.style?.names ?? {};
+  d.cols = d.cols.map(c => (names[c.key] ? { ...c, label: names[c.key] } : c));
+  return { w, x, d, ...((d.total ?? 0) > d.rows.length && { total: d.total }) };
+}
+/** 取多个组件的数据，出错的单独记下原因，不影响别的 */
+export const loadAll = (e: Engine, ws: WidgetDef[], limit: (w: WidgetDef) => number, j: Job): Promise<Got[]> => {
+  let done = 0;
+  return pool(ws, 5, async w => {
+    const g = await load(e, w, limit(w), j).catch((err: Error): Got => { if (j.signal.aborted) throw new BIError('已取消导出'); return { w, x: e.eff(w), d: { cols: [], rows: [], sql: '' }, error: err.message }; });
+    j.step(++done, ws.length, `正在取数：${done} / ${ws.length} 个组件`);
+    return g;
+  });
+};
+export const joinNotes = (xs: (string | number | undefined | false | null)[]) => xs.filter(x => !!x).join('；');
+export type { ExportResult };
