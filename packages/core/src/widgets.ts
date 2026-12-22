@@ -231,7 +231,8 @@ async function addRunning(c: DataCtx, rows: Row[], g: Grain): Promise<Col[]> {
     all.forEach((r, i) => {
       const day = periodRange(r[g], g).from, from = fn === 'ytd' ? day.slice(0, 4) : day.slice(0, 7);
       const part = fn === 'roll' ? (i + 1 < k! ? [] : all.slice(i + 1 - k!, i + 1)) : all.slice(0, i + 1).filter(x => (x[g] as string).startsWith(from));
-      if (rows.includes(r)) r[key] = part.length ? part.reduce((s, x) => s + (x[m] ?? 0), 0) : null;
+      // 一条数据都还没有时留空，不写成 0
+      if (rows.includes(r)) r[key] = part.some(x => x[m] != null) ? part.reduce((s, x) => s + (x[m] ?? 0), 0) : null;
     });
     return { key, label: calcName(fn, c.mcol(m).label, k), name: calcName(fn, c.mcol(m).label, k), ref: key, m };
   });
@@ -362,7 +363,7 @@ export const builtinWidgets: Record<string, WidgetType> = {
     },
     async data(c) {
       const k = c.m[0], r = c.w.dims?.length ? await grouped(c) : null, one = r ? null : await c.q({});
-      const items = r ? r.rows.map(x => ({ step: x[r.level!] as string, value: (x[k] ?? 0) as number, m: k })) : c.m.map(m => ({ step: c.mcol(m).label, value: (one!.rows[0]?.[m] ?? 0) as number, m }));
+      const items = r ? r.rows.map(x => ({ step: x[r.level!] as string, value: (x[k] ?? 0) as number, m: k })) : c.m.some(m => one!.rows[0]?.[m] != null) ? c.m.map(m => ({ step: c.mcol(m).label, value: (one!.rows[0][m] ?? 0) as number, m })) : [];
       let acc = 0;
       const rows: Row[] = items.map(x => { const from = acc; acc += x.value; return { ...x, from, to: acc }; });
       if (rows.length) rows.push({ step: '合计', value: acc, from: 0, to: acc, m: k, _total: true });

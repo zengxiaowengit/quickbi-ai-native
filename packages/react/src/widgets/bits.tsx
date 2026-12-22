@@ -29,7 +29,7 @@ function ruleText(e: Engine, ds: Dataset, f: Fmt, r: Rule) {
   const v = !fn || ['cum', 'ytd', 'mtd', 'roll'].includes(fn) ? f(r.value, m) : fn === 'rank' ? String(r.value) : fn === 'share' ? pct(r.value) : isPct(ds, m) ? `${+(r.value * 100).toFixed(2)}pp` : pct(r.value);
   return `${TONE[r.tone]}：${name} ${r.op} ${v}`;
 }
-export interface Tone { cls: string; title?: string; glyph?: string }
+interface Tone { cls: string; title?: string; glyph?: string }
 /** 单元格的条件格式：返回 class、说明和图标 */
 export const toneOf = (e: Engine, w: WidgetDef, f: Fmt) => {
   const ds = e.dsOf(w);

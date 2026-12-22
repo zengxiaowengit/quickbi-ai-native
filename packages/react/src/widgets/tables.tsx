@@ -77,7 +77,7 @@ export function Cross({ e, w, d, sel, clickable, pick, detail, f }: RenderProps)
   );
 }
 
-export function Pager({ total, page, size, onPage, onSize }: { total: number; page: number; size: number; onPage(n: number): void; onSize(n: number): void }) {
+function Pager({ total, page, size, onPage, onSize }: { total: number; page: number; size: number; onPage(n: number): void; onSize(n: number): void }) {
   const ui = useUI(), pages = Math.max(1, Math.ceil(total / size)), [jump, setJump] = useState('');
   const count = <span>共 {total.toLocaleString('zh-CN')} 条</span>;
   if (pages === 1 && size <= 20) return <div className="pager">{count}</div>;

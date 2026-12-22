@@ -57,7 +57,7 @@ function overTime({ e, w, d, sel, C, f }: ChartInput, area: boolean): ChartSpec 
     const prev = d.cols.filter(c => c.prev && (!area || w.lastYear)).map(c => ({ name: c.label, m: c.m!, color: many ? fade(mc[ms.indexOf(c.m!)], 0.45) : C.mute, vals: get(c.key), prev: true })).filter(l => l.vals.some(finite));
     all = [...ms.map((k, j) => ({ name: nameOf(d, k, ds), m: k, color: mc[j], vals: get(k), ...(prev.length && { yoy: get(`${k}:yoy`) }) })), ...extra.map((c, j) => ({ name: c.label, m: c.m!, color: spare[j % spare.length], vals: get(c.key), extra: true })), ...prev];
   }
-  if (!all.some(l => l.vals.some(finite))) return nothing();
+  if (!all.some(l => !l.extra && l.vals.some(finite))) return nothing();
   const keep = squeeze(full.length, g, i => all.some(l => finite(l.vals[i]))), xs = keep.map(i => full[i]), n = xs.length, partial = d.partial && xs.at(-1) === d.partial ? d.partial : undefined;
   for (const l of all) { l.vals = keep.map(i => l.vals[i]); if (l.yoy) l.yoy = keep.map(i => l.yoy![i]); }
   const now = all.filter(l => !l.prev), cur = now.filter(l => !l.extra), total = xs.map((_, i) => { const v = now.map(l => l.vals[i]).filter(finite); return v.length ? v.reduce((a, b) => a + b, 0) : null; });

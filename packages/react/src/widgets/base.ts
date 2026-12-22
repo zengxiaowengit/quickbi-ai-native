@@ -54,9 +54,8 @@ export function mix(ramp: string[], t: number): string {
 /** 半透明 */
 export const fade = (c: string, a: number) => { const x = rgb(c); return x ? `rgba(${x.join(',')},${a})` : c; };
 const luminance = ([r, g, b]: number[]) => [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-const contrast = (a: number[], b: number[]) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-/** 两种颜色的对比度（WCAG，1–21）；认不出的颜色返回 0 */
-export function contrastOf(a: string, b: string): number { const x = rgb(a), y = rgb(b); return x && y ? contrast(x, y) : 0; }
+/** 两种颜色的对比度（WCAG，1–21） */
+export const contrast = (a: number[], b: number[]) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 /**
  * 背景 bg 上的文字颜色：主题的两种文字颜色 a、b 里对比度更高的；两种都不到 4.5:1（色阶中段常见）时用纯白或纯黑，
  * 任何背景下都不低于 4.5:1
@@ -246,7 +245,7 @@ export function scrollbar(C: Colors, axisIndex: 'xAxisIndex' | 'yAxisIndex', fro
 /** 按住图左右拖；滚轮留给页面滚动，手指上下滑也不拦 */
 const DRAG = { zoomOnMouseWheel: false, moveOnMouseWheel: false, preventDefaultMouseMove: false };
 /** 缩略轴（style.zoom）：可以拖动两端缩放，下面有整体走势；按住 Ctrl 滚动滚轮、两指捏合也能缩放 */
-export function zoomBar(C: Colors, from: number, to: number, at: object) {
+function zoomBar(C: Colors, from: number, to: number, at: object) {
   const range = { xAxisIndex: 0, startValue: from, endValue: to, filterMode: 'empty' };
   return [{
     type: 'slider', ...range, height: 22, showDetail: false, brushSelect: false, moveHandleSize: 0, borderColor: 'transparent', borderRadius: 4,
@@ -290,7 +289,7 @@ export function timeTicks(xs: string[], g: Grain, band: number, partial?: string
 /** 滚动或缩放时看得见的刻度会变，每个刻度都写完整 */
 const fullTicks = (g: Grain, oneDay: boolean, partial?: string) => ({ axisLabel: { interval: 'auto', formatter: (v: string) => (v === partial ? `${periodText(v, g, false)}\n未过完` : oneDay ? v.slice(11, 16) : g === 'day' || g === 'minute' || g === 'hour' ? periodText(v, g, false) : periodText(v, g).replace(/（.*/, '')), rotate: 0, hideOverlap: true } });
 
-export interface CatFit { w: WidgetDef; C: Colors; cats: string[]; hz?: boolean; time?: Grain; partial?: string; minBand: number; grid: { top: number; bottom: number; right: number }; valueW: number; /** 折线：类别不留边 */ edge?: boolean }
+interface CatFit { w: WidgetDef; C: Colors; cats: string[]; hz?: boolean; time?: Grain; partial?: string; minBand: number; grid: { top: number; bottom: number; right: number }; valueW: number; /** 折线：类别不留边 */ edge?: boolean }
 /**
  * 类别轴按尺寸调整：
  * 每个类别至少 minBand 像素，放不下时出现滚动条（style.scroll=false 时全部挤在一屏，重叠的标签自动隐藏），设了 style.zoom 时是可以缩放的缩略轴；

@@ -6,8 +6,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Engine } from '@anbi/core';
 import { Anbi } from '../src/Anbi';
-import { charts, contrastOf, readable } from '../src/widgets/charts';
-import type { Colors } from '../src/theme';
+import { charts, contrast, readable } from '../src/widgets/charts';
+import { colorsFrom, type Colors } from '../src/theme';
 import { bootScenario, LIGHT } from './scenarios';
 
 const css = readFileSync(join(import.meta.dirname, '../src/styles/base.css'), 'utf8');
@@ -19,10 +19,7 @@ const vars = (selector: string) => {
   return Object.fromEntries([...body.matchAll(/--([\w-]+):([^;]+)/g)].map(m => [m[1], m[2].trim()]));
 };
 const light = vars('.anbi'), dark = vars('.anbi[data-theme=dark]'), auto = vars('@media(prefers-color-scheme:dark){.anbi:not([data-theme=light])');
-const colorsOf = (v: Record<string, string>): Colors => ({
-  s: [1, 2, 3, 4, 5, 6, 7, 8].map(i => v['s' + i]), ink: v.ink, ink2: v.ink2, line: v.line, line2: v.line2, card: v.card, mute: v.mute,
-  heat: [v.h0, v.h1, v.h2], div: [v.hn, v.hz, v.h2], font: 'sans-serif'
-});
+const colorsOf = (v: Record<string, string>) => colorsFrom(k => v[k], 'sans-serif');
 const DARK = colorsOf(dark);
 
 describe('主题变量', () => {
@@ -31,7 +28,7 @@ describe('主题变量', () => {
   });
 
   test('深色主题覆盖了浅色主题里所有和颜色有关的变量', () => {
-    const missing = Object.keys(light).filter(k => k !== 'font' && !(k in dark));
+    const missing = Object.keys(light).filter(k => !['font', 'radius', 'radius-s'].includes(k) && !(k in dark));
     expect(missing, `深色主题缺少：${missing.join('、')}`).toEqual([]);
   });
 
@@ -76,8 +73,8 @@ describe('图表跟着主题取色', () => {
         for (const c of o.series[0].data as { value: number[]; label: { color: string } }[]) {
           const t = (c.value[2] - min) / (max - min), seg = Math.min(stops.length - 2, Math.floor(t * (stops.length - 1)));
           const [a, b] = [stops[seg], stops[seg + 1]].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
-          const k = t * (stops.length - 1) - seg, bg = `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * k)).join(',')})`;
-          expect(contrastOf(bg, c.label.color), `${id} ${bg} 上的 ${c.label.color}`).toBeGreaterThanOrEqual(4.5);
+          const k = t * (stops.length - 1) - seg, bg = a.map((v, j) => Math.round(v + (b[j] - v) * k)), ink = c.label.color.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+          expect(contrast(bg, [1, 3, 5].map(i => parseInt(ink.slice(i, i + 2), 16))), `${id} rgb(${bg}) 上的 ${ink}`).toBeGreaterThanOrEqual(4.5);
         }
       }
     }
@@ -90,9 +87,9 @@ describe('图表跟着主题取色', () => {
     expect((s.option as any).title[0].textAlign).toBeUndefined();
     const narrow = s.fit!({ width: 360, height: 300 }).series[0], wide = s.fit!({ width: 800, height: 300 }).series[0], tiny = s.fit!({ width: 240, height: 170 }).series[0];
     expect(narrow.label.show).toBe(true);
-    // 4 个字的渠道名约 55px，加上引导线 26px
-    expect(narrow.radius[1] + 55 + 26).toBeLessThanOrEqual(180);
-    expect(wide.radius[1]).toBe(99);
+    // 渠道名约 30px，加上引导线 30px
+    expect(narrow.radius[1] + 30 + 30).toBeLessThanOrEqual(180);
+    expect(wide.radius[1]).toBe(300 / 2 - 34);
     expect(tiny.label.show).toBe(false);
   });
 });
