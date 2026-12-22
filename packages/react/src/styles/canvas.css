@@ -64,7 +64,8 @@
 .anbi .cd-bar{position:absolute;inset:0 0 auto;height:2px;z-index:3;overflow:hidden}
 .anbi .cd-bar::after{content:'';position:absolute;inset:0 60% 0 0;background:var(--pri);opacity:.6;animation:anbi-run 1s linear infinite}
 @keyframes anbi-run{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
-.anbi .cd-state{height:100%;min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:4px;text-align:center;color:var(--ink2);font-size:13px;padding:0 12px;overflow:auto}
+/* 竖着放不下（矮的指标卡）时，按钮换到右边一列 */
+.anbi .cd-state{height:100%;min-height:72px;display:flex;flex-flow:column wrap;align-items:center;align-content:center;justify-content:center;gap:4px 16px;text-align:center;color:var(--ink2);font-size:13px;padding:0 12px;overflow:auto}
 .anbi .cd-state b{color:var(--ink);font-weight:600}
 .anbi .cd-state p{margin:0;max-width:44em;overflow-wrap:anywhere}
 .anbi .cd-state>svg{width:20px;height:20px;flex:none;color:var(--warn);fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}

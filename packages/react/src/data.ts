@@ -13,7 +13,7 @@ export function explain(err: unknown): Fail {
   if (status === 503 || /failed to fetch|连不上|networkerror/i.test(msg)) return { title: '连不上数据服务', hint: '检查一下网络，或者稍后重试。', retry: true };
   if (status === 504 || /超时|timed? ?out/i.test(msg)) return { title: '查询超时了', hint: '数据量比较大，可以缩短时间范围或加上筛选条件再试。', retry: true };
   if (status === 401) return { title: '登录已过期', hint: '刷新页面重新登录后再看。', retry: false };
-  if (status === 403 || /没有权限|无权|access denied/i.test(msg)) return { title: '你没有这份数据的权限', hint: msg || '需要的话请申请数据权限。', retry: true };
+  if (status === 403 || /没有权限|无权|access denied/i.test(msg)) return { title: '你没有这份数据的权限', hint: /[一-龥]/.test(msg) ? msg : '需要的话请申请数据权限。', retry: true };
   if (status >= 500) return { title: '查询没有成功', hint: msg || '数据服务返回了错误，稍后重试。', retry: true };
   return { title: '这个组件显示不出来', hint: msg || '原因不明，可以重试一次。', retry: true };
 }

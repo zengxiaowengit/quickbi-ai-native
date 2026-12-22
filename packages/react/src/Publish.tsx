@@ -17,14 +17,21 @@ export function PublishDialog({ onClose }: { onClose(): void }) {
     if (v) e.run('get_version', { kind: 'published', id, version: v }, 'user').then(r => { if (live) setDiff(typeof r.diff === 'string' ? r.diff : ''); }, () => {});
     return () => { live = false; };
   }, [e, id, n]);
-  const errors = check?.problems.filter(p => p.level === 'error') ?? [], rest = check?.problems.filter(p => p.level !== 'error') ?? [], last = e.meta[`published:${id}`];
+  const errors = check?.problems.filter(p => p.level === 'error') ?? [], rest = check?.problems.filter(p => p.level !== 'error') ?? [], fixable = check?.problems.filter(p => p.fix).length ?? 0, last = e.meta[`published:${id}`];
   const go = async () => {
     setBusy(true); setErr('');
     try { await e.run('publish_dashboard', { ...(note.trim() && { note: note.trim() }) }, 'user'); onClose(); ui.toast('已发布，看的人现在看到的就是这个版本'); }
     catch (x) { setErr((x as Error).message); setBusy(false); }
   };
   const locate = (p: Problem) => { onClose(); if (p.tab && p.tab !== e.tab()) void ui.act('set_tab', { tab: p.tab }).then(() => ui.act('select_widgets', { widgets: [p.widget] })); else void ui.act('select_widgets', { widgets: [p.widget] }); };
-  const row = (p: Problem, i: number) => <li key={i} className={p.level}>{p.level === 'error' ? <Icon.warn /> : <Icon.bulb />}<span>{p.text}</span>{p.widget && <button className="link" onClick={() => locate(p)}>去看看</button>}</li>;
+  // 修完重新检查一遍，剩下的问题和这次的改动都跟着更新
+  const fix = async (args: { rules?: string[]; widgets?: string[] }) => { setBusy(true); await ui.act('fix_dashboard', args); setBusy(false); setN(x => x + 1); };
+  const row = (p: Problem, i: number) => (
+    <li key={i} className={p.level}>{p.level === 'error' ? <Icon.warn /> : <Icon.bulb />}<span>{p.text}{p.how && <small>{p.how}</small>}</span>
+      {p.fix && <button className="link" disabled={busy} title={p.fix.label} onClick={() => void fix({ rules: [p.rule], ...(p.widget && { widgets: [p.widget] }) })}>修复</button>}
+      {p.widget && <button className="link" onClick={() => locate(p)}>去看看</button>}
+    </li>
+  );
   if (!e.canPublish) return (
     <Modal title="发布看板" size="sm" onClose={onClose} foot={<><span className="gap" /><button className="btn pri" onClick={onClose}>知道了</button></>}>
       <div className="pub"><p>你可以改草稿，但没有发布权限。</p><p className="sub">草稿已经保存好了，请找看板管理员来发布。发布之前，看的人{first ? '在目录里看不到这个看板' : '看到的还是线上的版本'}。</p></div>
@@ -34,12 +41,12 @@ export function PublishDialog({ onClose }: { onClose(): void }) {
     <Modal title={`发布「${d.title}」`} size="sm" onClose={onClose} foot={<>
       <span className="pub-err" role="alert">{err}</span><span className="gap" />
       <button className="btn" onClick={onClose}>取消</button>
-      <button className={`btn ${errors.length ? 'danger' : 'pri'}`} disabled={busy || (!check && !bad)} onClick={() => void go()}>{busy ? '发布中…' : errors.length ? '有错误，仍然发布' : '发布'}</button>
+      <button className={`btn ${errors.length ? 'danger' : 'pri'}`} disabled={busy || (!check && !bad)} onClick={() => void go()}>{errors.length ? '有错误，仍然发布' : '发布'}</button>
     </>}>
       <div className="pub">
         <p>{first ? '第一次发布。发布后，有这个看板菜单权限的人就能在目录里看到它。' : `发布后，看的人立刻看到新版本。${last ? `上次发布：${last.by}，${when(last.at)}。` : ''}`}</p>
         {diff && diff !== '没有差别' && <details open={diff.length < 160}><summary>这次改了 {diff.split('；').length} 处</summary><ul className="pub-diff">{diff.split('；').map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
-        <h3>发布前检查</h3>
+        <h3>发布前检查{fixable > 1 && <button className="btn" disabled={busy} onClick={() => void fix({})}>一键修复 {fixable} 条</button>}</h3>
         {bad ? <p className="pub-bad">检查没有跑成功：{bad} <button className="link" onClick={() => setN(x => x + 1)}>再试一次</button></p>
           : !check ? <p className="sub" role="status">正在逐个检查组件…</p>
           : <>

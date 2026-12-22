@@ -30,10 +30,10 @@ export function Head() {
         {!ui.share && <button className="icon star" aria-label="收藏" aria-pressed={fav} title={fav ? '取消收藏' : '收藏'} onClick={() => ui.act('set_favorite', { dashboard: s.dash, on: !fav })}><Icon.star /></button>}
         {e.canEdit && !edit && !look && !ui.share && <DraftTag />}
         <span className="gap" />
+        <ScopeChip />
         <DataDate />
         <AutoRefresh />
         <button className="icon" aria-label="刷新数据" title="刷新数据" onClick={() => ui.act('refresh')}><Icon.reload /></button>
-        <ScopeChip />
         {share && <button className="icon hd-x" aria-label="分享" title="分享：生成链接和嵌入代码" onClick={() => ui.panel({ kind: 'share' })}><Icon.share /></button>}
         {out.length > 0 && <button className="icon hd-x" aria-label="导出看板" title="导出看板" aria-haspopup="true" onClick={menu(out)}><Icon.download /></button>}
         <button className="icon hd-x" aria-label="全屏" title="全屏" aria-pressed={s.layout.fullscreen} onClick={full}><Icon.full /></button>

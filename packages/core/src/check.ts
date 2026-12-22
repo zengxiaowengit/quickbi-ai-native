@@ -90,10 +90,10 @@ export async function checkBoard(e: Engine, brief: (r: Record<string, unknown>) 
   const rects = new Map([null, ...(d.tabs ?? []).map(t => t.id)].map(t => [t, layoutRects(areaWidgets(d, t), e.types, d.canvas)] as const)), rect = (w: WidgetDef) => rects.get(d.tabs?.length ? w.tab ?? null : null)?.get(w.id);
   for (const w of d.widgets) {
     const r = rect(w), look = w.style?.look, table = ['cross', 'detail'].includes(w.type), need = defaultHeight({ ...w, h: undefined }, e.types);
-    if (r && CHARTS.includes(w.type) && r.h < LOW.chart) add('warn', 'height', `只有 ${r.h} 像素高，图形会挤掉`, `至少 ${LOW.chart}，去掉 h 用默认高度`, { w, fix: w.h ? patch(w, '恢复默认高度', { h: null }) : null });
-    else if (r && table && r.h < LOW.table) add('tip', 'height', `只有 ${r.h} 像素高，放不下几行`, `至少 ${LOW.table}，去掉 h 用默认高度`, { w, fix: w.h ? patch(w, '恢复默认高度', { h: null }) : null });
-    else if (w.h && ['kpi', 'text'].includes(w.type) && w.h < need - 24) add('warn', 'height', '高度不够，内容显示不全', '去掉 h 用默认高度', { w, fix: patch(w, '恢复默认高度', { h: null }) });
-    else if (w.h && w.type === 'kpi' && w.h > need + 120) add('tip', 'height', '下面空出一大截', '去掉 h 用默认高度', { w, fix: patch(w, '恢复默认高度', { h: null }) });
+    if (r && CHARTS.includes(w.type) && r.h < LOW.chart) add('warn', 'height', `只有 ${r.h} 像素高，图形会挤掉`, `至少 ${LOW.chart}，或恢复默认高度（去掉 h）`, { w, fix: w.h ? patch(w, '恢复默认高度', { h: null }) : null });
+    else if (r && table && r.h < LOW.table) add('tip', 'height', `只有 ${r.h} 像素高，放不下几行`, `至少 ${LOW.table}，或恢复默认高度（去掉 h）`, { w, fix: w.h ? patch(w, '恢复默认高度', { h: null }) : null });
+    else if (w.h && ['kpi', 'text'].includes(w.type) && w.h < need - 24) add('warn', 'height', '高度不够，内容显示不全', '恢复默认高度（去掉 h）', { w, fix: patch(w, '恢复默认高度', { h: null }) });
+    else if (w.h && w.type === 'kpi' && w.h > need + 120) add('tip', 'height', '下面空出一大截', '恢复默认高度（去掉 h）', { w, fix: patch(w, '恢复默认高度', { h: null }) });
     const cols = table ? (w.dims?.length ?? 0) + (w.measures?.length ?? 0) + (w.calc?.length ?? 0) : 0;
     if (r && w.type === 'cross' && !w.cols && r.w < 12 && cols * CELL_PX > r.w * COL_PX) add('tip', 'narrow', `${cols} 列挤在 ${r.w} 格宽里，要左右滚动`, '宽度改成 12，或减少列', { w });
     if (r && !['banner', 'plain', 'note'].includes(look ?? '') && w.type !== 'text' && widthOf(w.title) > r.w * COL_PX - 72) add('tip', 'title-long', '标题太长，一行放不下', `缩短到 ${Math.max(4, Math.floor((r.w * COL_PX - 72) / 14))} 个字以内，说明写进 style.note`, { w });
