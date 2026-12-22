@@ -1,7 +1,7 @@
 // 没有横纵轴的图：环图、矩形树图、漏斗图、仪表盘、雷达图、桑基图；以及散点图和热力图。
 import { additive, type Row } from '@anbi/core';
 import {
-  axisWidth, calcTips, catAxis, clip, dash, extraTips, finite, hit, isPct, k2, lines, mix, nameOf, nothing, op, pin, placeLabel, plain, readable, refValue, scrollbar, share, textWidth, tickFmt, tip,
+  axisWidth, calcTips, catAxis, clip, dash, extent, extraTips, finite, hit, isPct, k2, lines, mix, nameOf, nothing, op, pin, placeLabel, plain, readable, refValue, scrollbar, share, textWidth, tickFmt, tip,
   untilText, valAxis, widest, wrap, type ChartInput, type ChartSpec, type Rect
 } from './base';
 import { periodText, periodTitle } from './dates';
@@ -86,7 +86,7 @@ export function treemap(x: ChartInput): ChartSpec {
         itemStyle: { gapWidth: 2, borderWidth: 0, borderRadius: 2, borderColor: C.card }, emphasis: { itemStyle: { opacity: 0.85 }, label: { show: labels } }, levels: deep ? [{ itemStyle: { gapWidth: 4, borderWidth: 0, borderColor: C.card } }, { itemStyle: { gapWidth: 1, borderWidth: 1 }, upperLabel: { show: true, height: 22, fontSize: 12, fontWeight: 600 } }, { itemStyle: { gapWidth: 1, borderWidth: dims.length > 2 ? 1 : 0 }, upperLabel: { show: dims.length > 2, height: 18, fontSize: 11 } }] : undefined,
         label: { show: labels, position: [6, 6], fontSize: 12, lineHeight: 16, overflow: 'truncate', formatter: (p: any) => `${p.name}\n${f(p.value, m, 'short')}  ${share(p.value, total)}` }, upperLabel: { show: false, color: C.ink },
         // 太小的格子写不下名称，悬停看
-        labelLayout: (p: any) => (p.rect.width < 40 || p.rect.height < 20 ? { x: -999, y: -999 } : {}),
+        labelLayout: (p: any) => (p.rect.width < 48 || p.rect.height < 20 ? { x: -999, y: -999 } : {}),
         data: tree.map(n => paint(n, 0))
       }]
     }
@@ -179,8 +179,8 @@ export function radar(x: ChartInput): ChartSpec {
     pickOf: p => (p.componentType === 'series' && objs[p.dataIndex] ? hit(s ?? k, objs[p.dataIndex], s ? ms[0] : undefined) : null),
     nav: { n: objs.length, text: j => plain(tipAt(j)) },
     fit: ({ width, height }) => {
-      const t = legend && !under ? 28 : 4, b = 22 + (legend && under ? 24 : 0), lw = Math.min(width * 0.24, widest(used)), r = Math.max(20, Math.min((width - lw * 2 - 20) / 2, (height - t - b - 36) / 2));
-      return { radar: { center: ['50%', t + 18 + r], radius: r, axisName: { formatter: (v: string) => wrap(v, lw, 2) ?? clip(v, lw) } } };
+      const lw = Math.min(width * 0.24, widest(used)), name = widest(used) > lw ? 38 : 22, t = legend && !under ? 26 : 0, b = (note ? 20 : 0) + (legend && under ? 24 : 0), r = Math.max(20, Math.min((width - lw * 2 - 20) / 2, (height - t - b - name * 2) / 2));
+      return { radar: { center: ['50%', t + (height - t - b) / 2], radius: r, axisName: { formatter: (v: string) => wrap(v, lw, 2) ?? clip(v, lw) } } };
     },
     option: {
       legend: { show: legend, data: objs, ...(under && { top: 'auto', bottom: 20 }) }, title: footnote(C, note),
@@ -255,6 +255,8 @@ export function scatter(x: ChartInput): ChartSpec {
   // 两个平均值写在绘图区上方的一行说明里，不放在线的两端：线端的文字会和附近的点名称叠在一起
   const note = [quad && `虚线为平均：${X} ${f(ax, mx)}${fixed ? `；${ref.label ?? '参考线'}：` : ' · '}${Y} ${f(ay, my)}`, mz && `气泡大小：${Z}`].filter(Boolean).join('；');
   const tipAt = (i: number) => { const r = rows[i]; return tip(r[k], [{ c: colorOf(r), n: X, v: f(r[mx], mx) }, { n: Y, v: f(r[my], my) }, ...(mz ? [{ n: Z, v: f(r[mz], mz) }] : []), ...extraTips(x, r), ...(quad ? [{ n: '象限', v: Q[q(r)][0], muted: true }] : [])]); };
+  // 点不贴着边画；都是正数时不为了留边把轴画到负数
+  const gapOf = (m: string) => { const [lo, hi] = extent(rows.map(r => r[m])); return [lo >= 0 && lo < (hi - lo) * 0.06 ? 0 : '6%', '6%']; };
   const colorOf = (r: Row) => pin(w, C, r[k]) ?? (quad ? Q[q(r)][1] : C.s[0]);
   // 大气泡画在下面，小的不会被盖住
   const order = rows.map((_, i) => i).sort((a, b) => (mz ? size(b) - size(a) : 0));
@@ -279,8 +281,8 @@ export function scatter(x: ChartInput): ChartSpec {
       legend: { show: false }, grid: { ...g, containLabel: false },
       title: note ? { text: note, left: g.left, top: 8, textStyle: { color: C.ink2, fontSize: 11, fontWeight: 'normal', overflow: 'truncate' } } : undefined,
       tooltip: { trigger: 'item', formatter: (p: any) => (p.componentType !== 'series' || p.seriesType !== 'scatter' ? '' : tipAt(order[p.dataIndex])) },
-      xAxis: valAxis(C, tx, { scale: true, boundaryGap: ['4%', '6%'], name: X, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: C.ink2 }, axisLabel: { color: C.ink2, formatter: tx, hideOverlap: true } }),
-      yAxis: valAxis(C, ty, { scale: true, boundaryGap: ['6%', '6%'], ...(st?.min != null && { min: st.min }), ...(st?.max != null && { max: st.max }) }),
+      xAxis: valAxis(C, tx, { scale: true, boundaryGap: gapOf(mx), name: X, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: C.ink2 }, axisLabel: { color: C.ink2, formatter: tx, hideOverlap: true } }),
+      yAxis: valAxis(C, ty, { scale: true, boundaryGap: gapOf(my), ...(st?.min != null && { min: st.min }), ...(st?.max != null && { max: st.max }) }),
       graphic: quad ? [corner(Q[2][0], { left: g.left + 8, top: g.top + 6 }, 0), corner(Q[3][0], { right: g.right + 8, top: g.top + 6 }, 1), corner(Q[0][0], { left: g.left + 8, bottom: g.bottom + 6 }, 2), corner(Q[1][0], { right: g.right + 8, bottom: g.bottom + 6 }, 3)] : [],
       series: [{
         type: 'scatter', itemStyle: { borderColor: C.card, borderWidth: 1.5 }, large: rows.length > 2000, animation: rows.length <= 500,

@@ -70,7 +70,7 @@ function overTime({ e, w, d, sel, C, f }: ChartInput, area: boolean): ChartSpec 
     ...(stacked ? now : all).map((l): TipRow => ({ c: l.color, line: !stacked, n: l.name, v: f(l.vals[i], l.m), muted: l.prev, ...(stacked ? { x: share(l.vals[i], base[i]) } : l.yoy && { x: l.yoy[i] == null ? '' : `同比 ${diffText(ds, l.yoy[i], l.m)}`, cls: trendCls(e, l.yoy[i]) }) })),
     ...(stacked && additive(ds.measures[m]) ? [{ n: '合计', v: f(total[i], m) }] : [])
   ], xs[i] === partial ? untilText(e, ds) : undefined);
-  const wall = partial && stacked && n > 1 ? { silent: true, z: 4, itemStyle: { color: C.card, opacity: 0.5 }, data: [[{ xAxis: xs[n - 2] }, { xAxis: partial }]] } : undefined;
+  const wall = partial && stacked && finite(total[n - 2]) ? { silent: true, z: 4, itemStyle: { color: C.card, opacity: 0.5 }, data: [[{ xAxis: xs[n - 2] }, { xAxis: partial }]] } : undefined;
   const part = (i: number) => !!partial && i % n === n - 1, markOf = (l: Line) => {
     if (!marks || l.prev || l.extra) return undefined;
     // 两条线以内各标各的；再多只标全部里的最高和最低，免得满图文字
@@ -85,7 +85,7 @@ function overTime({ e, w, d, sel, C, f }: ChartInput, area: boolean): ChartSpec 
     const main = {
       ...common, ...(stacked && { stack: 'a', emphasis: { focus: 'series' } }), z: l.prev ? 1 : 3, showSymbol: labels || needSymbols(vals, 1) || (n <= 12 && !l.prev && !stacked), lineStyle: { width, color: stacked ? C.card : l.color },
       data: lonely(pctMode ? vals.map((v, i) => (v == null ? null : base[i] ? v / base[i] : 0)) : vals, l.color), label: valueLabel(C, labels && !l.prev, 'top', p => f(p.value, l.m)), labelLayout: { hideOverlap: true },
-      markPoint: markOf(l), ...(j === 0 && { markLine: lines(refLine(w, C, f, m, rv), !!sel && xs.includes(sel) && { xAxis: sel, lineStyle: { type: 'solid', width: 1.5, color: C.pri } }) }), ...(j === all.length - 1 && wall && { markArea: wall })
+      markPoint: markOf(l), ...(j === 0 && { markLine: lines(refLine(w, C, f, m, rv, shown.slice(0, n)), !!sel && xs.includes(sel) && { xAxis: sel, lineStyle: { type: 'solid', width: 1.5, color: C.pri } }) }), ...(j === all.length - 1 && wall && { markArea: wall })
     };
     owner.push(l);
     if (!cut || !finite(l.vals[n - 1])) return [main];
@@ -157,7 +157,7 @@ export function bar(x: ChartInput): ChartSpec {
       series: bars.map((b, j) => ({
         name: b.name, type: 'bar', barMaxWidth: 48, barGap: '10%', barCategoryGap: cats.length > 40 ? '20%' : multi ? '30%' : '40%', itemStyle: { color: b.color },
         label: valueLabel(C, labels, hz ? 'right' : 'top', p => f(p.value, b.m)), labelLayout: { hideOverlap: true },
-        markLine: j === 0 ? lines(refLine(w, C, f, m0, rv, hz)) : undefined,
+        markLine: j === 0 ? lines(refLine(w, C, f, m0, rv, vals.slice(0, cats.length), hz)) : undefined,
         data: b.rows.map((r, i) => {
           const v = (r?.[b.m] ?? null) as number | null, own = rest[i] ? C.mute : multi ? undefined : pin(w, C, cats[i]), at = j * cats.length + i, peak = top?.indexOf(at) ?? -1;
           return {
@@ -188,7 +188,7 @@ export function stack(x: ChartInput): ChartSpec {
     pickAt: i => (cats[i] != null ? hit(k, cats[i], m) : null),
     nav: { n: cats.length, text: i => plain(tipAt(i)) },
     // 柱子很窄时去掉色块之间的白边，否则只剩白边
-    fit: box => { const thin = (hz ? box.height - grid.top : box.width - valueW) / Math.max(1, cats.length) < 14 && w.style?.scroll === false; const room = (box.width - valueW - 28) / cats.length + 4, total = fitLabel(f, m, tot, room); return deepMerge(fit(box), { series: [...sers.map(() => ({ itemStyle: { borderWidth: thin || (time && !hz && (box.width - valueW) / cats.length < 14) ? 0 : 1 } })), ...(labels && !pctMode && !hz ? [{ label: { formatter: (p: any) => total({ value: tot[p.dataIndex] }) } }] : [])] }); },
+    fit: box => { const band = Math.max(minBand, (box.width - valueW - 28) / cats.length), thin = (hz ? box.height - grid.top : box.width - valueW) / Math.max(1, cats.length) < 14 && w.style?.scroll === false; const room = (box.width - valueW - 28) / cats.length + 4, total = fitLabel(f, m, tot, room); return deepMerge(fit(box), { series: [...sers.map(() => ({ itemStyle: { borderWidth: thin || (time && !hz && (box.width - valueW) / cats.length < 14) ? 0 : 1 }, label: { show: labels && pctMode && (hz || band * 0.6 >= 26) } })), ...(labels && !pctMode && !hz ? [{ label: { formatter: (p: any) => total({ value: tot[p.dataIndex] }) } }] : [])] }); },
     option: {
       ...lg, grid, graphic: zeroNote(C, abs.every(t => !t), `${name}${d.rows.some(r => r[m] === 0) ? '都是 0' : '没有数值'}`),
       tooltip: { axisPointer: shadow(C), formatter: (ps: any[]) => tipAt(ps[0].dataIndex) },

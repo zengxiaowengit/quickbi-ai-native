@@ -34,7 +34,7 @@ export function Kpi({ e, w, d, f, detail }: RenderProps) {
   const time = e.dataRange(ds.id).time, until = !!ds.realtime && now.from === now.to && time?.slice(0, 10) === now.to;
   // 环比和同比是同一段时间（如看“本年”时）只显示一个
   const same = pop && yoy && pop.from === yoy.from && pop.to === yoy.to;
-  const cmp = ([['pop', same ? undefined : pop, pop && popText(now, pop, until)], ['yoy', yoy, '比去年同期']] as [string, Range | undefined, string][]).filter(x => x[1]);
+  const cmp = ([['pop', same ? undefined : pop, pop && popText(now, pop, until)], ['yoy', yoy, '比去年同期']] as [string, Range | undefined, string][]).filter(x => x[1] && d.rows.some(r => r[x[0]] != null));
   // 年累计、月累计和当前区间一样时不重复显示
   const runs = ([['ytd', '年累计', `${now.to.slice(0, 4)}-01-01`], ['mtd', '月累计', `${now.to.slice(0, 7)}-01`]] as const).filter(x => x[2] !== now.from);
   const rows = d.rows.map(r => { const t = dash(f(r.value, r.m)), u = t.match(/(万亿|[万亿%])$/)?.[0] ?? ''; return { r, num: t.slice(0, t.length - u.length), u }; });

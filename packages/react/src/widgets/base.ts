@@ -222,10 +222,11 @@ export function refValue(w: WidgetDef, vals: (number | null | undefined)[]): num
   const r = w.style?.ref, xs = vals.filter(finite);
   return !r ? null : r.value === 'avg' ? (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null) : r.value;
 }
-export function refLine(w: WidgetDef, C: Colors, f: Fmt, m: string, v: number | null, hz = false) {
-  const r = w.style?.ref;
+/** vals 是图上的数值：右端的图形比线高、左端的比线低时，文字写在左端，免得压在图形上 */
+export function refLine(w: WidgetDef, C: Colors, f: Fmt, m: string, v: number | null, vals: unknown[], hz = false) {
+  const r = w.style?.ref, k = Math.ceil(vals.length * 0.15), start = v != null && extent(vals.slice(-k))[1] > v && extent(vals.slice(0, k))[1] <= v;
   if (!r || v == null) return null;
-  return { [hz ? 'xAxis' : 'yAxis']: v, lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { show: true, color: C.ink2, fontSize: 11, backgroundColor: fade(C.card, 0.86), padding: [2, 4], borderRadius: 3, position: hz ? 'end' : 'insideEndTop', formatter: `${r.label ?? (r.value === 'avg' ? '平均' : '参考线')} ${f(v, m)}` } };
+  return { [hz ? 'xAxis' : 'yAxis']: v, lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { show: true, color: C.ink2, fontSize: 11, backgroundColor: fade(C.card, 0.86), padding: [2, 4], borderRadius: 3, position: hz ? 'end' : start ? 'insideStartTop' : 'insideEndTop', formatter: `${r.label ?? (r.value === 'avg' ? '平均' : '参考线')} ${f(v, m)}` } };
 }
 /** markLine：辅助线，加上联动时选中的时间点 */
 export const lines = (...xs: (object | null | false | undefined)[]) => { const data = xs.filter(Boolean); return data.length ? { silent: true, symbol: 'none', animation: false, label: { show: false }, data } : undefined; };
@@ -282,7 +283,7 @@ export function timeTicks(xs: string[], g: Grain, band: number, partial?: string
   return { axisLabel: { interval: (_i: number, v: string) => text.has(v), formatter: (v: string) => text.get(v) ?? '', rotate: 0, hideOverlap: true } };
 }
 /** 滚动或缩放时看得见的刻度会变，每个刻度都写完整 */
-const fullTicks = (g: Grain, partial?: string) => ({ axisLabel: { interval: 'auto', formatter: (v: string) => (v === partial ? `${periodText(v, g, false)}\n未过完` : g === 'day' || g === 'minute' || g === 'hour' ? periodText(v, g, false) : periodText(v, g).replace(/（.*/, '')), rotate: 0, hideOverlap: true } });
+const fullTicks = (g: Grain, oneDay: boolean, partial?: string) => ({ axisLabel: { interval: 'auto', formatter: (v: string) => (v === partial ? `${periodText(v, g, false)}\n未过完` : oneDay ? v.slice(11, 16) : g === 'day' || g === 'minute' || g === 'hour' ? periodText(v, g, false) : periodText(v, g).replace(/（.*/, '')), rotate: 0, hideOverlap: true } });
 
 export interface CatFit { w: WidgetDef; C: Colors; cats: string[]; hz?: boolean; time?: Grain; partial?: string; minBand: number; grid: { top: number; bottom: number; right: number }; valueW: number; /** 折线：类别不留边 */ edge?: boolean }
 /**
@@ -297,7 +298,7 @@ export function fitCategories({ w, C, cats, hz = false, time, partial, minBand, 
     const cap = Math.max(1, Math.floor(len / minBand)), scroll = !edge && w.style?.scroll !== false && n > cap, on = scroll || slider;
     const band = len / Math.max(1, (scroll ? cap : n) - (edge && n > 1 ? 1 : 0));
     let axisLabel: Record<string, any>, extra = 0;
-    if (time && !hz) axisLabel = (on ? fullTicks(time, partial) : timeTicks(cats, time, band, partial)).axisLabel;
+    if (time && !hz) axisLabel = (on ? fullTicks(time, cats[0]?.length > 10 && cats[0].slice(0, 10) === cats.at(-1)!.slice(0, 10), partial) : timeTicks(cats, time, band, partial)).axisLabel;
     else if (hz) {
       const lim = Math.min(lw, Math.max(56, Math.floor(width * 0.3))), two = band >= 30;
       axisLabel = { formatter: (v: string) => (time ? periodText(v, time, new Set(cats.map(x => x.slice(0, 4))).size > 1) : lw <= lim ? v : (two && (wrap(v, lim) ?? wrap(clip(v, lim * 1.8), lim))) || clip(v, lim)), rotate: 0, interval: band >= 14 ? 0 : 'auto', lineHeight: 14 };
