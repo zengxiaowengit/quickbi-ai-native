@@ -1,9 +1,10 @@
 export * from './types';
 export { Engine, createEngine, TIME_DIMS, isTime, type Conditions, type EngineOptions, type Fmt, type Tool, type Patch, type PublishState, type SaveState } from './engine';
 export { builtinCommands, filterText, rangeText, LEVEL_NAME, levelOf, type CommandDef, type ToolLevel } from './commands';
+export { boardsUsing } from './commands/shared';
 export { patchWidget, widgetPatch } from './patch';
 export { renameWidget, swapDataset, changeDefault } from './remap';
-export { fromTemplate, sampleWidget, TEMPLATES, type TemplateId } from './templates';
+export { fromTemplate, starter, TEMPLATES, type Starter, type TemplateId } from './templates';
 export { checkBoard, RULES, type BoardCheck, type Fix, type Problem } from './check';
 export { COLS, GAP, ROW, MIN_W, MIN_H, MAX_H, snapX, snapY, overlaps, areaWidgets, autoLayout, defaultHeight, defaultWidth, fitGap, layoutHeight, layoutRects, mobileOrder, moveRect, moveRects, type Rect, type Rects } from './layout';
 export { boardControls, controlLabel, expandControl, inScope, mapField, mapFilter, type PlacedControl } from './controls';

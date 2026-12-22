@@ -1,8 +1,10 @@
 // 看板模板：按数据集的字段自动填好一个能直接用的看板，再在上面改。新建看板（人和 AI）都可以选。
-// 另外按类型给出一个组件的默认写法（sampleWidget），给 AI 当例子，也给界面当初始值。
+// 单个组件的默认写法（starter）也在这里：组件库、模板、给 AI 的例子用同一份。
+import { defaultWidth } from './layout';
 import { additive, blockedReason, derived, expandMeasures } from './measure';
 import type { Control, Dashboard, Dataset, WidgetDef } from './types';
 import { grainsOf, MAX_SERIES } from './validate';
+import { builtinWidgets, type WidgetType } from './widgets';
 
 export type TemplateId = 'overview' | 'topic' | 'detail';
 export const TEMPLATES: Record<TemplateId, { title: string; desc: string }> = {
@@ -38,36 +40,46 @@ function fieldsOf(ds: Dataset) {
   const line = series.find(k => k !== first && size(k) <= LINES_MAX) ?? series.find(k => size(k) <= LINES_MAX), target = ms.find(k => goal(k) && ok(k));
   return { ms, dims, label, unit, ok, main, flows, rates, kpis, path, series, tree, first, many, pie, line, target, base: ms.filter(k => !derived(ds.measures[k])), time: grainsOf(ds).includes('day') ? 'day' : 'month' };
 }
-type Def = Omit<WidgetDef, 'id'> & { id?: string };
+type Def = Omit<WidgetDef, 'id'>;
+/** 能直接保存的组件定义；这个数据集做不出这种图时说明原因 */
+export type Starter = { def: Def } | { why: string };
 
-/** 某种组件放在这个数据集上的合理写法；字段不够画这种图时返回 null */
-export function sampleWidget(type: string, ds: Dataset): Def | null {
-  const f = fieldsOf(ds), { main, label, first, many, series, path } = f, pct = f.rates.find(k => ds.measures[k].format === 'percent'), sum = additive(ds.measures[main]);
-  const drill = first && path(first).length > 1 ? { drill: path(first) } : {}, other = f.dims.find(k => k !== first && series.includes(k)) ?? null, second = f.dims.find(k => k !== first);
+/** 某种组件放在这个数据集上的默认写法：组件库拖出来的、模板用的、给 AI 看的例子都是这一份 */
+export function starter(type: string, ds: Dataset, types: Record<string, WidgetType> = builtinWidgets): Starter {
+  const f = fieldsOf(ds), { main, label, first, many, series, path } = f, t = types[type];
+  const put = (title: string, o: Partial<WidgetDef>): Starter => ({ def: { type, title: title.slice(0, 40), w: defaultWidth(type, types), ...o } }), why = (s: string): Starter => ({ why: s });
+  if (type === 'web') return put('相关页面', { url: 'https://wiki.example.com/page' });
+  if (type === 'text') return put('文字说明', { style: { look: 'plain' }, text: `### 标题\n在这里写说明。${main ? `{{日期}}，${label(main)} **{{${main}}}**，同比 {{${main}:yoy}}。` : ''}` });
+  if (!main) return why('这个数据集没有指标');
+  const pct = f.rates.find(k => ds.measures[k].format === 'percent'), other = f.dims.find(k => k !== first && series.includes(k)), second = f.dims.find(k => k !== first), rankBy = many ?? first;
+  const noDim = why('这个数据集没有维度'), noSum = why('这类图要把各类别加起来，这个数据集里没有能相加的指标');
+  if (['pie', 'stack', 'treemap', 'sankey', 'waterfall'].includes(type) && !additive(ds.measures[main])) return noSum;
+  if (!first && ['pie', 'treemap', 'rank', 'waterfall', 'scatter', 'radar', 'sankey', 'heat', 'goal'].includes(type)) return noDim;
   switch (type) {
-    case 'kpi': return { type, title: '核心指标', w: 12, measures: f.kpis };
-    case 'gauge': return pct ? { type, title: label(pct), w: 4, measures: [pct] } : { type, title: `${label(main)}完成情况`, w: 4, measures: [main], ...(f.target && f.unit(f.target) === f.unit(main) ? { target: f.target } : { growth: 1.1 }) };
-    case 'trend': return { type, title: `${label(main)}走势`, w: 8, measures: [main] };
-    case 'area': return { type, title: `${label(main)}走势`, w: 8, measures: [main], ...(sum && f.line && { series: f.line }) };
-    case 'bar': return first ? { type, title: `各${label(first)}${label(main)}`, w: 6, dims: [first], measures: [main], link: true, ...drill, ...(!series.includes(first) && { top: 12, ...(sum && { other: true }) }) } : { type, title: `每月${label(main)}`, w: 6, dims: ['month'], measures: [main] };
-    case 'combo': { const line = pct ?? f.rates[0] ?? f.kpis.find(k => k !== main); return line ? { type, title: `${label(main)}和${label(line)}`, w: 8, dims: ['month'], measures: [main, line], lines: [line], right: [line] } : null; }
-    case 'stack': return sum && other ? { type, title: `${first ? `各${label(first)}` : '每月'}${label(main)}构成`, w: 6, dims: [first ?? 'month'], measures: [main], series: other, link: true, ...(first && !series.includes(first) && { top: 12 }) } : null;
-    case 'pie': return f.pie ? { type, title: `${label(main)}构成`, w: 4, dims: [f.pie], measures: [main], link: true } : null;
-    case 'treemap': return sum && first ? { type, title: `${label(main)}分布`, w: 6, dims: path(first).length > 1 ? path(first).slice(0, 2) : [first], measures: [main] } : null;
-    case 'rank': return many ?? first ? { type, title: `${label((many ?? first)!)}排行`, w: 4, dims: [(many ?? first)!], measures: [main], top: 10, link: true } : null;
-    case 'funnel': return f.flows.length > 1 ? { type, title: '转化', w: 4, measures: [main, ...f.flows].slice(0, 4) } : null;
-    case 'waterfall': return sum && first ? { type, title: `${label(main)}由哪些${label(first)}组成`, w: 6, dims: [first], measures: [main], style: { labels: true } } : null;
-    case 'scatter': { const y = pct ?? f.kpis.find(k => k !== main), d = many ?? first; return y && d ? { type, title: `${label(main)}和${label(y)}`, w: 6, dims: [d], measures: [main, y] } : null; }
-    case 'radar': return first && f.kpis.length > 2 ? { type, title: `${label(first)}对比`, w: 4, dims: [first], measures: f.kpis, top: 5 } : null;
-    case 'sankey': return sum && first && second ? { type, title: `${label(main)}流向`, w: 8, dims: [first, second], measures: [main] } : null;
-    case 'heat': return first ? { type, title: `${label(first)} × 时间`, w: 8, dims: [first], measures: [main] } : null;
-    case 'goal': return first && !derived(ds.measures[main]) ? { type, title: `各${label(first)}目标完成率`, w: 4, dims: [first], ...(f.target ? { measures: [f.flows.find(k => label(f.target!).includes(label(k)) || label(f.target!).includes(label(k).slice(0, 3))) ?? main], target: f.target } : { measures: [main], growth: 1.1 }) } : null;
-    case 'cross': return { type, title: '分组汇总', w: 12, dims: first ? (path(first).length > 1 ? path(first).slice(0, 3) : [first, ...(second ? [second] : [])]) : ['month'], measures: f.kpis, bar: main, ...(first && f.dims.length > 1 && { subtotal: true }) };
-    case 'detail': return { type, title: '明细', w: 12, dims: [f.time, ...f.dims.slice(0, 8)], measures: f.base.slice(0, 6) };
-    case 'text': return { type, title: '标题', w: 12, text: `# ${label(main)}现在怎么样\n统计范围：{{日期}}`, style: { look: 'banner' } };
-    case 'web': return { type, title: '相关页面', w: 6, url: 'https://wiki.example.com/page' };
+    case 'kpi': return put('核心指标', { measures: f.kpis });
+    case 'gauge': return pct ? put(label(pct), { measures: [pct] }) : put(`${label(main)}完成情况`, { measures: [main], ...(f.target && f.unit(f.target) === f.unit(main) ? { target: f.target } : { growth: 1.1 }) });
+    case 'trend': return put(`${label(main)}走势`, { measures: [main] });
+    case 'area': return put(`${label(main)}走势`, { measures: [main], ...(additive(ds.measures[main]) && f.line && { series: f.line }) });
+    case 'bar': return first ? put(`各${label(first)}${label(main)}`, { dims: [first], measures: [main], link: true, ...(path(first).length > 1 && { drill: path(first) }), ...(!series.includes(first) && { top: 12, ...(additive(ds.measures[main]) && { other: true }) }) }) : put(`每月${label(main)}`, { dims: ['month'], measures: [main] });
+    case 'combo': { const line = pct ?? f.rates[0] ?? f.kpis.find(k => k !== main); return line ? put(`${label(main)}和${label(line)}`, { dims: ['month'], measures: [main, line], lines: [line], right: [line] }) : why('组合图需要两个指标'); }
+    case 'stack': return other ? put(`各${label(first!)}${label(main)}构成`, { dims: [first!], measures: [main], series: other, link: true, ...(!series.includes(first!) && { top: 12 }) }) : series[0] ? put(`每月${label(main)}构成`, { dims: ['month'], measures: [main], series: series[0] }) : why(`没有可以拆开看的维度（要登记固定取值，不超过 ${MAX_SERIES} 个）`);
+    case 'pie': return put(`${label(main)}构成`, { dims: [f.pie ?? series[0] ?? first!], measures: [main], link: true });
+    case 'treemap': return put(`${label(main)}分布`, { dims: path(first!).slice(0, 2), measures: [main] });
+    case 'rank': return put(`${label(rankBy!)}排行`, { dims: [rankBy!], measures: [main], top: 10, link: true });
+    case 'funnel': return f.flows.length ? put('转化', { measures: [main, ...f.flows].slice(0, 4) }) : why('漏斗图需要两个以上能累加的指标，每一步一个');
+    case 'waterfall': return put(`${label(main)}由哪些${label(first!)}组成`, { dims: [first!], measures: [main], style: { labels: true } });
+    case 'scatter': { const y = pct ?? f.kpis.find(k => k !== main); return y ? put(`${label(main)}和${label(y)}`, { dims: [rankBy!], measures: [main, y] }) : why('散点图需要两个指标'); }
+    case 'radar': return f.kpis.length > 2 ? put(`${label(first!)}对比`, { dims: [first!], measures: f.kpis, top: 5 }) : other ? put(`${label(main)}对比`, { dims: [first!], series: other, measures: [main] }) : why('雷达图需要三个以上的指标，或者一个可以拆开看的维度');
+    case 'sankey': return second ? put(`${label(main)}流向`, { dims: [first!, second], measures: [main] }) : why('桑基图需要两个维度');
+    case 'heat': return put(`${label(first!)} × 时间`, { dims: [first!], measures: [main] });
+    case 'goal': return derived(ds.measures[main]) ? why('目标完成率需要一个能累加的指标') : put(`各${label(first!)}目标完成率`, { dims: [first!], ...(f.target ? { measures: [f.flows.find(k => label(f.target!).includes(label(k)) || label(f.target!).includes(label(k).slice(0, 3))) ?? main], target: f.target } : { measures: [main], growth: 1.1 }) });
+    case 'cross': return put('分组汇总', { dims: first ? (path(first).length > 1 ? path(first).slice(0, 3) : [first, ...(second ? [second] : [])]) : ['month'], measures: f.kpis, bar: main, ...(first && f.dims.length > 1 && { subtotal: true }) });
+    case 'detail': return put('明细', { dims: [f.time, ...f.dims.slice(0, 8)], measures: f.base.slice(0, 6) });
   }
-  return null;
+  // 接入方扩展的类型：按声明的个数凑齐
+  const dims = f.dims.slice(0, t.dims?.[0] ?? 0), ms = [main, ...f.ms.filter(k => k !== main)].slice(0, Math.max(t.measures[0], Math.min(1, t.measures[1])));
+  if (dims.length < (t.dims?.[0] ?? 0) || ms.length < t.measures[0] || (t.series && !series.length)) return why('这个数据集的字段不够');
+  return put(t.label, { ...(dims.length && { dims }), ...(ms.length && { measures: ms }), ...(t.series && { series: series[0] }) });
 }
 
 /**
@@ -77,7 +89,7 @@ export function sampleWidget(type: string, ds: Dataset): Def | null {
  */
 export function fromTemplate(id: TemplateId, ds: Dataset): Pick<Dashboard, 'controls' | 'tabs' | 'widgets' | 'refresh'> {
   const f = fieldsOf(ds), { main, label, first, many, path, series } = f, live = ds.realtime ? { refresh: REALTIME_REFRESH } : {};
-  const W = (id: string, type: string, o: Partial<WidgetDef> = {}): WidgetDef[] => { const d = sampleWidget(type, ds); return d ? [{ ...d, ...o, id }] : []; };
+  const W = (id: string, type: string, o: Partial<WidgetDef> = {}): WidgetDef[] => { const s = starter(type, ds); return 'def' in s ? [{ ...s.def, ...o, id }] : []; };
   const text = (id: string, title: string, text: string, look: 'banner' | 'plain' | 'note'): WidgetDef => ({ id, type: 'text', title, w: 12, text, style: { look } });
   const scope = ds.realtime ? '统计范围：{{日期}}，数据随时更新' : '统计范围：{{日期}}';
   const banner = (q: string) => text('banner', '标题', `# ${q}\n${scope}`, 'banner');

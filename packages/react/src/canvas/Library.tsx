@@ -1,8 +1,8 @@
 // 组件库：按分组列出全部组件类型。点击加在最后，拖到画布上放在想放的位置；默认按当前数据集挑好字段，加上就有图。
 import { useMemo, useState, type ReactNode } from 'react';
+import { starter } from '@anbi/core';
 import { useEngine, useUI } from '../context';
 import { Icon } from '../icons';
-import { starter } from './starter';
 import { useStage } from './stage';
 import { TypeIcon } from './TypeIcon';
 
@@ -21,12 +21,12 @@ export function Library() {
     return true;
   };
   const entry = (x: (typeof list)[number]): ReactNode => {
-    const def = 'def' in x.s ? { ...x.s.def, ...other } : null, pick = () => (x.type === 'web' ? setWeb(true) : def && void add({ ...def, w: undefined }));
+    const def = 'def' in x.s && x.type !== 'web' ? { ...x.s.def, ...other } : null, pick = () => (x.type === 'web' ? setWeb(true) : def && void add({ ...def, w: undefined }));
     return (
-      <button key={x.type} className="lib-i" aria-disabled={!def && x.type !== 'web'} title={def ? x.hint : (x.s as { why: string }).why}
+      <button key={x.type} className="lib-i" aria-disabled={!def && x.type !== 'web'} title={def ? x.hint : 'why' in x.s ? x.s.why : '填好网页地址再添加'}
         onPointerDown={def ? ev => { ev.preventDefault(); ev.currentTarget.focus(); stage.create(ev.nativeEvent, def, x.label, pick); } : undefined}
         // 键盘触发的点击没有指针事件（detail 为 0）；鼠标点击由 stage 判断是点还是拖
-        onClick={ev => { if (!def) (x.type === 'web' ? pick() : ui.toast((x.s as { why: string }).why)); else if (ev.detail === 0) pick(); }}>
+        onClick={ev => { if ('why' in x.s) ui.toast(x.s.why); else if (!def || ev.detail === 0) pick(); }}>
         <TypeIcon type={x.type} /><span>{x.label}</span>
       </button>
     );

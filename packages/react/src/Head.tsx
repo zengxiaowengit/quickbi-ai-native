@@ -109,14 +109,9 @@ const STATE: Record<ReturnType<Engine['publishState']>, [string, string]> = {
 export function EditBar() {
   const e = useEngine(), ui = useUI(), { side, setSide } = useSide(), edit = useEditing();
   if (!edit || !e.hasBoard()) return null;
-  const d = e.board(), st = e.publishState(), lib = side === 'library' && e.state.layout.sidebar, free = d.canvas === 'free';
+  const d = e.board(), st = e.publishState(), lib = side === 'library' && e.state.layout.sidebar;
   const discard = async () => { if (await ui.confirm({ title: '放弃修改', text: '草稿会恢复成线上的样子，上次发布之后的修改都丢掉。可以用撤销找回来。', ok: '放弃修改', danger: true })) await ui.act('discard_draft'); };
   const more: MenuEntry[] = [
-    { caption: '画布方式' },
-    { label: '自动对齐', hint: '不重叠，往上靠', checked: !free, run: () => void (free && ui.act('update_dashboard', { canvas: 'grid' })) },
-    { label: '自由摆放', hint: '可以叠放', checked: free, run: () => void (!free && ui.act('update_dashboard', { canvas: 'free' })) },
-    '-',
-    { label: '数据集', hint: e.conf.datasets[d.dataset]?.title, run: () => ui.panel({ kind: 'datasets', id: d.dataset }) },
     { label: '手机显示', run: () => void ui.act('set_layout', { preview: 'phone' }) },
     { label: '检查看板', run: () => ui.panel({ kind: 'check' }) },
     { label: '历史版本', run: () => ui.panel({ kind: 'history' }) }

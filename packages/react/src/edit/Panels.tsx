@@ -29,5 +29,5 @@ export function Panels({ panel }: { panel: Panel | null }) {
 
 /** 删除看板：确认后执行 delete_dashboard（进回收站，可撤销） */
 export async function deleteBoard(ui: ReturnType<typeof useUI>, title: string, id: string) {
-  if (await ui.confirm({ title: `删除看板「${title}」`, text: '删除后进回收站，可以撤销，也可以在“版本与发布 → 回收站”里恢复。', ok: '删除', danger: true })) await ui.act('delete_dashboard', { dashboard: id });
+  if (await ui.confirm({ title: `删除看板「${title}」`, text: '删除后进回收站，可以撤销，也可以在“历史版本 → 回收站”里恢复。', ok: '删除', danger: true })) await ui.act('delete_dashboard', { dashboard: id });
 }

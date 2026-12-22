@@ -36,7 +36,13 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
   const d = data.d, descs = ms.map(m => [e.label(m, ds), ds.measures[m]?.desc] as const).filter(([, v]) => v), note = w.style?.note, tips = [...(d.notes ?? []), ...(d.partial ? [`${d.partial} 还没过完，数还会变，不要和完整的一期直接比`] : [])];
   const vs = [d.compare?.pop && `环比：和 ${d.compare.pop.from} 至 ${d.compare.pop.to} 比`, d.compare?.yoy && `同比：和 ${d.compare.yoy.from} 至 ${d.compare.yoy.to} 比`].filter(Boolean) as string[];
   const view = (mode: string) => () => void ui.act('show_widget', { widget: w.id, mode }), save = (format: string) => () => void ui.act('export_widget', { widget: w.id, format });
+  // 编辑时改图的操作放最前；分享和导出是看的时候用的，不混在一起
   const groups: MenuEntry[][] = [
+    edit ? [
+      { label: '编辑', hint: keyHint('双击'), run: () => ui.panel({ kind: 'widget', id: w.id }) },
+      { label: '复制', hint: keyHint('⌘D'), run: () => void ui.act('copy_widget', { widget: w.id }) },
+      { label: '删除', hint: keyHint('Delete'), danger: true, run: () => void ui.act('remove_widget', { widget: w.id }) }
+    ] : [],
     still ? [] : [
       ...(ui.ask && !e.state.layout.preview ? [{ label: 'AI 解读', run: () => ui.ask!(`解读「${w.title}」`) }] : []),
       ...(kind === 'chart' || kind === 'list' ? [{ label: '放大', run: view('enlarge') }] : []),
@@ -44,15 +50,10 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
       ...(w.type !== 'detail' ? [{ label: '看明细', run: () => showDetail(e, ui, w, []) }] : []),
       ...(e.canEdit ? [{ label: '查看 SQL', run: view('sql') }] : [])
     ],
-    still ? [] : [
+    still || edit ? [] : [
       ...(e.store.createShare && !ui.share && !e.state.layout.preview ? [{ label: '分享', run: () => ui.panel({ kind: 'share', widget: w.id }) }] : []),
       ...(e.canExport ? [{ label: '导出 Excel', run: save('xlsx') }, { label: '导出 CSV', run: save('csv') }, ...(kind === 'table' ? [] : [{ label: '导出图片', run: save('png') }])] : [])
-    ],
-    edit ? [
-      { label: '编辑', hint: keyHint('双击'), run: () => ui.panel({ kind: 'widget', id: w.id }) },
-      { label: '复制', hint: keyHint('⌘D'), run: () => void ui.act('copy_widget', { widget: w.id }) },
-      { label: '删除', hint: keyHint('Delete'), danger: true, run: () => void ui.act('remove_widget', { widget: w.id }) }
-    ] : []
+    ]
   ];
   const items = groups.filter(g => g.length).flatMap((g, i) => (i ? ['-' as const, ...g] : g)), unit = still ? '' : unitOf(e, x), bare = isBare(w), grains = t?.grain && !(w.type === 'heat' && x.series) ? e.grains(ds) : [];
   if (bare && !edit) return null;
@@ -129,19 +130,15 @@ function Failed({ w, data: { err, busy, retry } }: { w: WidgetDef; data: Loaded 
   return <div className="cd-state" role="alert"><Icon.warn /><b>{err!.title}</b><p>{err!.hint}</p><span className="cd-acts">{err!.retry && <button className="btn" disabled={busy} onClick={retry}>{busy ? '正在重试…' : '重试'}</button>}{err!.deny && <Apply dataset={id} />}</span></div>;
 }
 
-/** 没有数据：说清楚是条件的问题，还是数据范围的问题，给下一步 */
+/** 没有数据。看板的条件上面都写着，这里只补看不到的：组件自己的筛选，或者数据范围不够 */
 function NoData({ w }: { w: WidgetDef }) {
-  const e = useEngine(), ui = useUI(), c = e.conditions(w), ds = e.dsOf(w), mine = (useScope() ?? []).filter(s => s.dataset === ds.id && !s.error), b = scopeBrief(mine);
+  const e = useEngine(), ds = e.dsOf(w), b = scopeBrief((useScope() ?? []).filter(s => s.dataset === ds.id && !s.error));
   if (b.level === 'none') return <Locked why={b.text} />;
-  const picked = c.filters.length ? filterText(e, c.filters, ds) : '', changed = !!e.state.link || e.state.filters.some(f => f.values.length || f.paths?.length || f.min != null || f.max != null), part = b.level === 'part' && mine[0].by === 'self';
   return (
     <div className="cd-state">
-      <b>当前条件下没有数据</b>
-      <p>{c.range.from} 至 {c.range.to}{picked && `，${picked}`}{part && <><br />你能看的范围是{b.text}，选的条件可能不在里面。</>}</p>
-      <span className="cd-acts">
-        {changed && <button className="btn" onClick={() => void ui.act('reset_query')}>恢复默认条件</button>}
-        {part && <Apply dataset={ds.id} />}
-      </span>
+      <b>没有数据</b>
+      {!!w.filters?.length && <p>这个图自己的条件：{filterText(e, w.filters, ds)}</p>}
+      {b.level === 'part' && <p>你能看的范围是{b.text}，选的条件可能不在里面。</p>}
     </div>
   );
 }

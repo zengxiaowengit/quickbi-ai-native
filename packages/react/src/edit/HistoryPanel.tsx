@@ -9,8 +9,8 @@ type Tab = 'versions' | 'published' | 'deleted' | 'releases';
 export function HistoryPanel({ onClose, tab: tab0 = 'versions' }: { onClose(): void; tab?: Tab }) {
   const [tab, setTab] = useState<Tab>(tab0);
   return (
-    <Modal title="历史" onClose={onClose}>
-      <Tabs label="历史" items={[['versions', '每次修改'], ['published', '发布记录'], ['deleted', '回收站'], ['releases', '全部快照']] as const} cur={tab} onPick={setTab} />
+    <Modal title="历史版本" onClose={onClose}>
+      <Tabs label="历史版本" items={[['versions', '每次修改'], ['published', '发布记录'], ['deleted', '回收站'], ['releases', '全部快照']] as const} cur={tab} onPick={setTab} />
       <div className="hs" role="tabpanel" key={tab}>
         {tab === 'deleted' ? <Deleted /> : tab === 'releases' ? <Releases /> : <Versions live={tab === 'published'} />}
       </div>

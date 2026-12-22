@@ -60,7 +60,7 @@ describe.each(SCENARIOS)('$title：每个组件都能正常画出来', s => {
       return;
     }
     const sp = charts[w.type]({ e, w, d, sel: null, C: LIGHT, f });
-    if (sp.empty) { expect(sp.empty.length).toBeGreaterThan(4); return; }
+    if (sp.empty) { expect(sp.empty.length).toBeGreaterThan(3); return; }
     for (const box of SIZES) {
       const { svg, warnings } = draw(chartOption(sp, LIGHT, box), box);
       expect(warnings).toEqual([]);

@@ -99,7 +99,7 @@ export function StaticBody({ e, g, C, width, height, table, children }: { e: Eng
   if (g.error) return <div className="none">没有取到数据：{g.error}</div>;
   if (!r) return <div className="none">没有注册组件类型 {w.type} 的渲染</div>;
   if (w.type === 'web') return <p className="prt-web">这里是一个网页，纸面上不显示。地址：{g.d.text ?? w.url}</p>;
-  if (!g.d.rows.length && !g.d.text) return <div className="none">{w.type === 'text' ? '还没有写内容' : '当前条件下没有数据'}</div>;
+  if (!g.d.rows.length && !g.d.text) return <div className="none">{w.type === 'text' ? '还没有写内容' : '没有数据'}</div>;
   if (table) return <StaticTable e={e} g={g} t={table.t} p={table.p} />;
   if (r.build) return <StaticChart e={e} g={g} C={C} width={width} height={height ?? 300} />;
   const link = e.state.link, body = <r.component e={e} w={w} d={g.d} sel={link?.widget === g.w.id ? link.value : null} clickable={false} pick={() => {}} C={C} f={e.formatter(w)} />;

@@ -62,8 +62,10 @@ export function lineage(conf: BIConfig, q: LineageQuery = {}): Lineage {
 /** 看板里哪些图、哪些条件用到了这个数据集的这些字段，公式里用到的也算，公式指标自己也列出来。every：日期列变了，用这个数据集的图都受影响 */
 function boardOf(conf: BIConfig, id: string, ds: Dataset, use: (k: string) => boolean, every: boolean): LineageBoard[] {
   const live = conf.published[id], draft = conf.dashboards[id], widgets = new Map<string, LineageWidget>(), controls = new Map<string, LineageBoard['controls'][number]>();
-  let published = false;
+  let published = false, main = false;
   for (const d of [draft, live]) if (d) {
+    // 默认数据集是它的，还没放图也算在用
+    if (every && d.dataset === ds.id) { main = true; if (d === live) published = true; }
     for (const w of d.widgets) {
       if ((w.dataset ?? d.dataset) !== ds.id || w.type === 'web') continue;
       const all = widgetFields(w, ds), fields = all.filter(k => use(k) || (every && isTime(k)));
@@ -78,5 +80,5 @@ function boardOf(conf: BIConfig, id: string, ds: Dataset, use: (k: string) => bo
       if (d === live) published = true;
     }
   }
-  return widgets.size || controls.size ? [{ id, title: (live ?? draft).title, published, widgets: [...widgets.values()], controls: [...controls.values()] }] : [];
+  return main || widgets.size || controls.size ? [{ id, title: (live ?? draft).title, published, widgets: [...widgets.values()], controls: [...controls.values()] }] : [];
 }

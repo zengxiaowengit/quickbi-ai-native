@@ -157,7 +157,7 @@ export function Assistant({ agent, suggestions = starters, unavailable, title = 
               {t.error && <p className="as-err" role="alert">{t.error}</p>}
               {t.done && t.board && Object.hasOwn(e.conf.dashboards, t.board) && (i === turns.length - 1 || undoable?.id === t.id) && (
                 <div className="as-acts" role="group" aria-label={`对“${e.conf.dashboards[t.board].title}”的操作`}>
-                  {e.publishState(t.board) !== 'published' && <button className="btn" onClick={() => preview(t.board!)}>看草稿</button>}
+                  {e.publishState(t.board) !== 'published' && !(e.state.dash === t.board && e.drafting) && <button className="btn" onClick={() => preview(t.board!)}>看草稿</button>}
                   {undoable?.id === t.id && <button className="btn" onClick={() => undoTurn(undoable.from)}><Icon.undo />撤销这一轮{undoable.n > 1 ? `的 ${undoable.n} 处修改` : ''}</button>}
                   {e.canPublish && e.publishState(t.board) !== 'published' && <button className="btn" onClick={() => publish(t.board!)}>发布</button>}
                 </div>
@@ -177,7 +177,7 @@ export function Assistant({ agent, suggestions = starters, unavailable, title = 
             {found.map((m, i) => <li key={m.kind + m.id} id={`${boxId}-${i}`} role="option" aria-selected={i === cur} onPointerDown={ev => { ev.preventDefault(); choose(m); }}><span>{m.title}</span><small>{m.kind}</small></li>)}
           </ul>
         )}
-        <textarea ref={input} rows={2} value={text} placeholder={agent ? '问数据，或描述要做的看板。输入 @ 选组件' : '未配置模型'} disabled={!agent}
+        <textarea ref={input} rows={2} value={text} placeholder={!agent ? '未配置模型' : e.canEdit ? '问数据，或描述要做的看板。输入 @ 选组件' : '问数据，或让我筛选、解读。输入 @ 选组件'} disabled={!agent}
           onChange={ev => { setText(ev.target.value); look(); }} onSelect={look} onBlur={() => setAt(null)} onKeyDown={onKey} aria-label="给 AI 助手的消息"
           aria-controls={found.length ? boxId : undefined} aria-activedescendant={found.length ? `${boxId}-${cur}` : undefined} />
         {busy

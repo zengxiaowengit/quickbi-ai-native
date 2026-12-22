@@ -8,6 +8,7 @@ import { areaWidgets, defaultHeight, layoutHeight, layoutRects, overlaps } from 
 import { blockedReason, derived, expandMeasures, TIME_AGG_NAME, timeAggOf } from './measure';
 import { patchWidget } from './patch';
 import type { Dataset, WidgetData, WidgetDef } from './types';
+import { hostAllowed } from './url';
 import { list } from './util';
 import { isTime } from './validate';
 import { hasData } from './widgets';
@@ -27,7 +28,7 @@ export const RULES: Record<string, string> = {
   crowded: '类别太多', slices: '环图块太多', lines: '折线太多', 'one-point': '走势只有一个点', axis: '柱图的轴不从 0 开始',
   height: '高度不合适', narrow: '表格太窄', 'title-long': '标题放不下', 'title-same': '标题重复', copy: '两个组件内容一样',
   conflict: '同名指标口径不同', 'time-name': '没写明是日均还是期末', label: '显示的是字段名', unit: '指标没有单位', colors: '同一取值颜色不同',
-  'text-token': '文字里的指标写错了', 'text-number': '文字里写死了数字', 'no-date': '没有日期条件', filter: '条件对部分组件不起作用', jump: '跳转的看板没发布', live: '实时看板没开自动刷新',
+  'text-token': '文字里的指标写错了', 'text-number': '文字里写死了数字', 'no-date': '没有日期条件', filter: '条件对部分组件不起作用', jump: '跳转的看板没发布', site: '网页或链接打不开', live: '实时看板没开自动刷新',
   gap: '右边留空', overlap: '组件互相遮挡', tall: '内容太长', 'empty-tab': '页签是空的', none: '还没有组件'
 };
 
@@ -107,6 +108,8 @@ export async function checkBoard(e: Engine, brief: (r: Record<string, unknown>) 
       const fixed = text.replace(/\{\{[^}]*\}\}/g, '').match(/(?:达到?|为|共|合计|增长|下降|上升|提升|减少|同比|环比)\s*(?:了|约)?\s*[+-]?\d[\d,.]*\s*(?:%|％|万|亿|元|pp|个百分点)/);
       if (fixed) add('tip', 'text-number', `写死了“${fixed[0]}”，数据变了它不会变，别人看到的也可能不对`, '换成 {{指标}}、{{指标:yoy}}、{{指标:pop}}，自动填当前条件下的数', { w });
     }
+    const site = w.type === 'web' ? w.url : w.href?.replace(/\{[^}]*\}/g, 'x');
+    if (site && !hostAllowed(site, e.settings.embedHosts)) add('error', 'site', `${w.type === 'web' ? '里的网页' : '点击后的链接'}打不开：${site.replace(/^https?:\/\//, '').split(/[/?#]/)[0]} 不在允许的网站里`, '请管理员把它加进允许的网站，或换一个地址', { w });
     if (w.jump && Object.hasOwn(e.conf.dashboards, w.jump) && e.publishState(w.jump) === 'new' && e.publishState() !== 'new') add('warn', 'jump', `点击会跳到「${e.conf.dashboards[w.jump].title}」，它还没发布，看的人打不开`, `先发布它：publish_dashboard { dashboard: "${w.jump}" }，或去掉 jump`, { w });
     for (const [k, a] of Object.entries(w.time ?? {})) {
       const ds = e.dsOf(w), m = ds.measures[k], name = TIME_AGG_NAME[a as keyof typeof TIME_AGG_NAME], shown = w.style?.names?.[k] ?? m?.label ?? '';

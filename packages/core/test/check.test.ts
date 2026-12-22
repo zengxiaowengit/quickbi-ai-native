@@ -57,6 +57,7 @@ const CASES: Record<string, { ws: WidgetDef[]; board?: Partial<Dashboard>; more?
   'text-number': { ws: [W('1', { type: 'text', w: 12, dims: undefined, measures: undefined, text: '佣金同比增长 12.5%，来自 {{fee}}' })], level: 'tip' },
   'no-date': { ws: pair({}), board: { controls: ['area'] }, level: 'tip', fixed: true },
   filter: { ws: pair({}, { dataset: 'b', dims: ['region'], measures: ['fee'], style: { names: { fee: '财务佣金' } } }), board: { controls: ['date', 'area'] }, level: 'warn', fixed: true },
+  site: { ws: pair({ href: 'https://no.example.com/{area}' }), level: 'error' },
   jump: { ws: pair({ jump: 'x' }), more: { x: { title: '没发布的', dataset: 'a', widgets: [] } }, level: 'warn' },
   live: { ws: [W('1', { w: 12 })], board: { dataset: 'l' }, level: 'tip', fixed: true },
   gap: { ws: [W('1', { w: 5 })], level: 'tip', fixed: true },

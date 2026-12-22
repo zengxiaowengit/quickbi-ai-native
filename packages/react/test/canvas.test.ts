@@ -1,9 +1,8 @@
 // 画布的计算：拉大小、平移、框选、键盘、对齐、快捷键；组件库的默认内容对每个数据集都能保存。
 import { describe, expect, test } from 'vitest';
-import { builtinWidgets, checkWidget, moveRects, type BIConfig, type Rect, type Rects } from '@anbi/core';
+import { builtinWidgets, checkWidget, moveRects, starter, type BIConfig, type Rect, type Rects } from '@anbi/core';
 import { seedConfig } from '../../../examples/sales-demo/server/seed';
 import { align, autoScroll, boxOf, colWidth, dropIndex, flowHeight, grow, guides, inBox, keyCommand, modeOf, movedIndex, narrowSpans, nudge, resizeRect, shiftRects, slide } from '../src/canvas/geometry';
-import { starter } from '../src/canvas/starter';
 
 const R = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
 const map = (o: Record<string, Rect>): Rects => new Map(Object.entries(o));

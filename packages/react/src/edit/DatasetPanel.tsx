@@ -1,6 +1,6 @@
 // 数据集：找表或写 SQL → 自动带出字段 → 调整、预览 → 保存。人和 AI 建数据集走同一条命令 save_dataset，会检查所有在用的看板。
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { checkDataset, checkSql, clone, derived, isTime, TIME_DIMS, type Column, type Dataset, type Grain, type Lineage, type Preview, type TableMeta } from '@anbi/core';
+import { boardsUsing, checkDataset, checkSql, clone, derived, isTime, TIME_DIMS, type Column, type Dataset, type Grain, type Lineage, type Preview, type TableMeta } from '@anbi/core';
 import { useEngine, useUI } from '../context';
 import { CalcList } from './dataset/Calc';
 import { FieldTable } from './dataset/Fields';
@@ -15,7 +15,7 @@ export function DatasetPanel({ id, onClose, onSaved, onUse }: { id?: string; onC
   const e = useEngine(), list = Object.values(e.conf.datasets), [cur, setCur] = useState<string>(id ?? list[0]?.id ?? ''), [q, setQ] = useState(''), dirty = useRef(false), ui = useUI();
   const go = async (to: string) => { if (to === cur) return; if (dirty.current && !(await ui.confirm({ title: '还有没保存的修改', text: '离开后这些修改就没有了。', ok: '不保存，离开', danger: true }))) return; dirty.current = false; setCur(to); };
   const close = async () => { if (!dirty.current || (await ui.confirm({ title: '还有没保存的修改', text: '关闭后这些修改就没有了。', ok: '不保存，关闭', danger: true }))) onClose(); };
-  const k = q.trim().toLowerCase(), boards = Object.values(e.conf.dashboards), used = (x: string) => boards.filter(d => d.dataset === x || d.widgets.some(w => w.dataset === x)).length;
+  const k = q.trim().toLowerCase(), used = (x: string) => boardsUsing(e.conf, x).length;
   return (
     <Modal size="lg" title="数据集" onClose={() => void close()}>
       <div className="dsp">
@@ -102,7 +102,7 @@ function BaseForm({ ds, cols, isNew, set }: { ds: Dataset; cols: Column[]; isNew
 
 /** 用在哪些看板的哪些图；选一个字段，看改它会影响谁 */
 function Uses({ ds, boards, loading, err }: { ds: Dataset; boards: BoardUse[]; loading: boolean; err?: string }) {
-  const e = useEngine(), ui = useUI(), [k, setK] = useState(''), hit = (fs: string[]) => !k || fs.includes(k), shown = boards.map(b => ({ ...b, widgets: b.widgets.filter(w => hit(w.fields)), controls: b.controls.filter(c => hit(c.fields)) })).filter(b => b.widgets.length || b.controls.length), n = shown.reduce((s, b) => s + b.widgets.length, 0);
+  const e = useEngine(), ui = useUI(), [k, setK] = useState(''), hit = (fs: string[]) => !k || fs.includes(k), shown = boards.map(b => ({ ...b, widgets: b.widgets.filter(w => hit(w.fields)), controls: b.controls.filter(c => hit(c.fields)) })).filter(b => !k || b.widgets.length || b.controls.length), n = shown.reduce((s, b) => s + b.widgets.length, 0);
   if (err) return <Notice tone="bad">{err}</Notice>;
   if (loading && !boards.length) return <p className="ds-none">正在读取…</p>;
   if (!boards.length) return <Notice>还没有看板用它。<button type="button" className="link" onClick={() => ui.panel({ kind: 'board', dataset: ds.id })}>用它新建看板</button></Notice>;

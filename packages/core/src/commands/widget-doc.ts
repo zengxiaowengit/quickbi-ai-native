@@ -1,7 +1,7 @@
 // 组件说明（describe_widget）：每种组件要几个维度和指标、能用哪些属性和样式、一个照着就能用的例子。
 // 从组件注册表和组件的参数结构生成：接入方注册了新组件、内核加了新属性，说明自动跟着变，不用另外维护一份。
 import type { Schema } from '../schema';
-import { sampleWidget } from '../templates';
+import { starter } from '../templates';
 import type { Dataset } from '../types';
 import type { WidgetType } from '../widgets';
 import { WIDGET } from './shared';
@@ -26,12 +26,12 @@ export const widgetList = (types: Record<string, WidgetType>) => Object.fromEntr
 export const widgetCommon = () => ({ ...Object.fromEntries(COMMON.map(k => [k, text(props[k])])), style: Object.fromEntries(COMMON_STYLE.map(k => [k, text(styles[k])])) });
 /** 一种组件的完整说明。example 按给的数据集填好字段；字段不够画这种图时说明原因 */
 export function widgetDoc(type: string, t: WidgetType, ds: Dataset | null) {
-  const own = Object.keys(props).filter(k => ONLY[k]?.(type, t) && k !== 'dims' && k !== 'calc'), ex = ds && sampleWidget(type, ds);
+  const own = Object.keys(props).filter(k => ONLY[k]?.(type, t) && k !== 'dims' && k !== 'calc'), ex = ds && starter(type, ds, { [type]: t });
   return {
     label: t.label, needs: needs(t), ...(t.hint && { hint: t.hint }),
     ...(own.length && { props: Object.fromEntries(own.map(k => [k, text(props[k])])) }),
     ...(t.styles?.length && { style: Object.fromEntries(t.styles.map(k => [k, text(styles[k])])) }),
     ...(t.calc?.length && { calc: `[{ fn, m?, n? }]，fn 可用 ${t.calc.join('、')}；m 省略为全部指标` }),
-    ...(ex ? { example: ex } : ds ? { example: null, why: `数据集「${ds.title}」的字段不够画这种图` } : {})
+    ...(ex && ('def' in ex ? { example: ex.def } : { example: null, why: ex.why }))
   };
 }

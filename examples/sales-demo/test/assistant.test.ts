@@ -225,6 +225,14 @@ describe('演示助手', () => {
     expect(b).toMatch(/省份/);
   });
 
+  test('按月问数；加一个图：类型、指标、维度按说到的来', async () => {
+    const e = await boot('overview'), agent = createDemoAgent(e, { pace: 0 });
+    expect(await agent.send('华东今年每个月的订单金额')).toMatch(/\| 2026-02 \|/);
+    for (const [q, w] of [['加一个各省份利润率排行', { type: 'rank', dims: ['province'], measures: ['rate'], title: '各省份利润率排行' }], ['再加一张订单数量走势', { type: 'trend', measures: ['qty'] }], ['加个各渠道订单金额占比', { type: 'pie', dims: ['channel'], measures: ['amount'] }]] as const) {
+      await agent.send(q);
+      expect(e.board().widgets.at(-1), q).toMatchObject(w);
+    }
+  });
   test('筛选、切换粒度、新建看板、撤销', async () => {
     const e = await boot('overview'), agent = createDemoAgent(e, { pace: 0 });
     await agent.send('只看华东的线上商城');

@@ -29,13 +29,17 @@ export function BoardForm({ id, folder, dataset, onClose, onDelete }: { id?: str
   const [rows, setRows] = useState<TabRow[]>(() => (orig?.tabs ?? []).map(t => ({ id: t.id, title: t.title }))), [gone, setGone] = useState<GoneTab[]>([]);
   const tabs = useMemo(() => tabCommands(orig?.tabs ?? [], rows, gone), [orig, rows, gone]);
 
+  // 新建时不写标题就用数据集和模板的名字，重名的加序号
+  const base = orig || !ds ? '' : `${ds.title}${tpl ? ` ${TEMPLATES[tpl].title}` : ''}`.slice(0, 27), names = new Set(Object.values(e.conf.dashboards).map(d => d.title));
+  let auto = base; for (let i = 2; auto && names.has(auto); i++) auto = `${base} ${i}`;
+
   async function folderId() {
     if (fid !== NEW) return fid;
     if (!newFolder.trim()) return void setErr('请填写新目录的名称');
     return (await run<{ folder: string }>('create_folder', { title: newFolder.trim() }))?.folder;
   }
   async function save() {
-    const name = title.trim() || (orig ? '' : ds ? `${ds.title}${tpl ? ` ${TEMPLATES[tpl].title}` : ''}` : '');
+    const name = title.trim() || auto;
     if (!name) return setErr('请填写看板标题');
     if (rows.some(r => !r.title.trim())) return setErr('有页签没有写名称');
     const f = await folderId(); if (!f) return;
@@ -77,7 +81,7 @@ export function BoardForm({ id, folder, dataset, onClose, onDelete }: { id?: str
       <button type="button" className="btn pri" disabled={busy || !ds || lost} onClick={save}>{orig ? '保存' : '新建'}</button>
     </>}>
       <div className="bf">
-        <Line label="标题"><TextBox label="标题" max={30} placeholder={!orig && ds ? `${ds.title}${tpl ? ` ${TEMPLATES[tpl].title}` : ''}` : '如：渠道经营分析'} value={title} onChange={setTitle} /></Line>
+        <Line label="标题"><TextBox label="标题" max={30} placeholder={auto || '如：渠道经营分析'} value={title} onChange={setTitle} /></Line>
         {!orig && <>
           <Line label="用哪份数据">{dss.length ? pick : <span className="sub">还没有数据集</span>}<button type="button" className="link" onClick={() => setDsOpen('')}>{dss.length ? '新建' : '新建数据集'}</button></Line>
           <div className="fld"><span className="fl">从哪开始</span><div className="bf-tpl"><Choice label="模板" cur={tpl} onPick={setTpl} items={[...(Object.keys(TEMPLATES) as TemplateId[]).map(k => ({ value: k as TemplateId | '', title: TEMPLATES[k].title, desc: TEMPLATES[k].desc, icon: <Mini k={k} /> })), { value: '', title: '空白', desc: '从零开始，自己加组件', icon: <Mini k="" /> }]} /></div></div>

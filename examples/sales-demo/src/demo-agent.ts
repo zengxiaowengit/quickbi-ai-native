@@ -1,7 +1,7 @@
 // 示例用的“演示助手”：没有接模型服务时，用关键词匹配几类常见说法，演示 AI 如何通过命令操作看板。
 // 它和真实模型走同一套工具（engineToolset → engine.run(..., 'ai')），界面上看到的步骤、日志、撤销都一样。
 // 指标和维度按当前数据集的名称认（另有示例数据集的几个口语说法），所以新建的数据集和看板也能问；真实使用请配置模型网关（见 README）。
-import { CALC_NAME, PRESETS, isTime, sampleWidget, type CalcFn, type Engine, type Filter, type PresetKey, type Problem, type TemplateId, type WidgetDef } from '@anbi/core';
+import { CALC_NAME, PRESETS, isTime, starter, type CalcFn, type Engine, type Filter, type PresetKey, type Problem, type TemplateId, type WidgetDef } from '@anbi/core';
 import { engineToolset, type Agent, type SendOptions } from '@anbi/ai';
 
 const MEASURE_WORDS: [RegExp, string][] = [
@@ -17,6 +17,12 @@ const RANGE_WORDS: [RegExp, PresetKey][] = [
   [/本月|这个月/, 'month'], [/本季度?|这个季度/, 'quarter'], [/(近|最近)一年|近\s*12\s*个月/, 'last365'], [/今年|本年|全年/, 'year']
 ];
 
+/** 说到这些词就是要哪种图，先认说得具体的 */
+const WIDGET_WORDS: [RegExp, string][] = [
+  [/指标卡/, 'kpi'], [/仪表盘/, 'gauge'], [/热力/, 'heat'], [/散点|四象限/, 'scatter'], [/雷达/, 'radar'], [/桑基|流向/, 'sankey'], [/瀑布/, 'waterfall'], [/漏斗/, 'funnel'], [/矩形树/, 'treemap'], [/完成率/, 'goal'],
+  [/明细表/, 'detail'], [/交叉表|透视表|汇总表|表格/, 'cross'], [/堆积/, 'stack'], [/面积图/, 'area'], [/排行|排名|前\s*\d+/, 'rank'], [/走势|趋势|折线/, 'trend'], [/环图|饼图|构成|占比/, 'pie'], [/柱图|柱状|条形|对比|图/, 'bar']
+];
+
 const HELP = `我是演示助手，没有接入大模型，只认得几类说法（指标、维度按当前看板的数据集名称来认），例如：
 
 **问数据**
@@ -30,7 +36,7 @@ const HELP = `我是演示助手，没有接入大模型，只认得几类说法
 
 **做看板**
 - 用模板建一个经营总览 / 专题 / 明细看板，或“新建一个渠道分析看板”
-- 加一个明细页签、换成「另一个数据集」
+- 加一个各省份利润率排行、加一个明细页签、换成「另一个数据集」
 - 柱图显示数据标签、交叉表加上同比、柱图提示里加上利润
 - 检查一下、检查并修复、核对数字
 - 发布、撤销、这个看板谁改过、打个发布标签
@@ -86,7 +92,7 @@ async function respond(e: Engine, q: string, say: Say, call: Call) {
   if (folder) { await call('create_folder', { title: folder[1] }); return say(`已在左侧新建目录“${folder[1]}”。`); }
   if (/(打|建|创建).{0,4}(发布)?标签|发布一?版/.test(q)) {
     const r = await call('create_release', { name: `${new Date().toLocaleDateString('zh-CN')} 快照`, note: '演示助手创建' });
-    return say(`已打发布标签 #${r.release}“${r.name}”，记录了 ${r.docs} 个配置文档的当前版本。之后可以在“版本与发布”里整体回到这里。`);
+    return say(`已打发布标签 #${r.release}“${r.name}”，记录了 ${r.docs} 个配置文档的当前版本。之后可以在“历史版本”里整体回到这里。`);
   }
   if (!e.hasBoard()) return say('现在还没有看板。可以说“新建一个渠道分析看板”。');
   // 说了标题就按标题，没说就看选中的
@@ -104,6 +110,8 @@ async function respond(e: Engine, q: string, say: Say, call: Call) {
   if (/谁改|历史|版本|改过/.test(q)) return history(e, say, call);
   if (/提示/.test(q) && /加上|加个|增加|添加|显示/.test(q)) return addTips(e, q, say, call);
   if (/数据标签|平均线|辅助线|参考线/.test(q)) return restyle(e, q, say, call);
+  const kind = /(加|添|新增|画|来)[^，。]{0,3}(一|个|张)/.test(q) && WIDGET_WORDS.find(([r]) => r.test(q))?.[1];
+  if (kind) return addWidget(e, q, kind, say, call);
   const fn: CalcFn | null = /占比/.test(q) ? 'share' : /累计/.test(q) ? 'cum' : /排名/.test(q) ? 'rank' : /同比/.test(q) ? 'yoy' : /环比/.test(q) ? 'pop' : null;
   if (fn && /加上|加个|加一列|增加|添加|显示/.test(q)) return addCalc(e, fn, say, call);
 
@@ -111,8 +119,9 @@ async function respond(e: Engine, q: string, say: Say, call: Call) {
   const filters: Filter[] = Object.entries(ds.dims)
     .map(([field, d]) => ({ field, values: (d.values ?? []).filter(v => q.includes(v) || (v.length > 2 && q.includes(v.slice(0, 2)) && field === 'channel')) }))
     .filter(f => f.values.length);
-  const grain = /按月|月度|每月/.test(q) ? 'month' : /按周|每周/.test(q) ? 'week' : /按天|按日|每天/.test(q) ? 'day' : null;
+  const grain = /按月|月度|每个?月/.test(q) ? 'month' : /按周|每个?周/.test(q) ? 'week' : /按天|按日|每天|每日/.test(q) ? 'day' : null;
 
+  if (grain && measuresIn(e, q).length && !/看趋势|热力|切/.test(q)) return byTime(e, q, grain, filters, preset, say, call);
   if (/明细/.test(q)) return detail(e, filters, say, call);
   if (/哪|多少|最高|最低|最多|最少|排名|排行|前\s*\d|对比|怎么样|如何/.test(q)) return answer(e, q, filters, preset, say, call);
 
@@ -191,6 +200,29 @@ async function answer(e: Engine, q: string, filters: Filter[], preset: PresetKey
   await say(`${scope}，${rows.length} 个${e.label(dim)}中：\n\n${tops.join('\n')}`);
 }
 
+/** 按天、周、月看一个指标 */
+async function byTime(e: Engine, q: string, grain: 'day' | 'week' | 'month', filters: Filter[], preset: PresetKey | undefined, say: Say, call: Call) {
+  const m = measuresIn(e, q)[0], merged = [...e.state.filters.filter(f => !filters.some(x => x.field === f.field)), ...filters];
+  const r: { rows: Record<string, any>[] } = await call('query_data', { dims: [grain], measures: [m], limit: 100, ...(preset && { range: { preset } }), filters: merged });
+  const rows = r.rows.filter(x => x[m] != null).sort((a, b) => (a[grain] < b[grain] ? -1 : 1)), c = ends(rows, x => x[m]);
+  if (!c.top) return say('这个条件下没有数据。');
+  const scope = [preset ? PRESETS[preset] : `${e.state.range.from} 至 ${e.state.range.to}`, ...merged.filter(f => f.values.length).map(f => f.values.join('、'))].join('，'), shown = rows.slice(-12);
+  return say([`${scope}的${e.label(m)}：`, '', `| ${{ day: '日期', week: '周', month: '月份' }[grain]} | ${e.label(m)} |`, '| --- | ---: |', ...shown.map(x => `| ${x[grain]} | ${val(e, x[m], m)} |`), '', `${rows.length > shown.length ? `共 ${rows.length} 个，这里是最近 ${shown.length} 个。` : ''}最高 ${c.top[grain]}，最低 ${c.low[grain]}。最后一个可能还没过完。`].join('\n'));
+}
+
+/** 加一个图：图的类型、指标、维度按说到的来，没说的用这种图的默认写法 */
+async function addWidget(e: Engine, q: string, type: string, say: Say, call: Call) {
+  const s = starter(type, e.dataset(), e.types);
+  if ('why' in s) return say(`加不了：${s.why}。`);
+  const { w: _w, ...def } = s.def, t = e.types[type], ms = measuresIn(e, q), dim = t.dims?.[0] ? dimIn(e, q) : undefined, top = /前\s*(\d+)/.exec(q);
+  if (ms.length >= t.measures[0] && ms.length) def.measures = ms.slice(0, t.measures[1]);
+  if (dim) { def.dims = [dim, ...(def.dims ?? []).slice(1).filter(k => k !== dim)].slice(0, Math.max(1, t.dims![0])); delete def.drill; if (def.series === dim) delete def.series; }
+  if (top && t.top) def.top = +top[1];
+  if (ms.length || dim) def.title = `${dim && type !== 'trend' ? `各${e.label(dim)}` : ''}${def.measures!.slice(0, 2).map(m => e.label(m)).join('和')}${{ rank: '排行', trend: '走势', area: '走势', pie: '构成', goal: '完成率' }[type] ?? ''}`;
+  await call('add_widget', { widget: def });
+  return say(`已加上“${def.title}”，现在是草稿。位置和样式可以直接拖、直接改，不要就撤销。`);
+}
+
 /** 数据标签 / 平均线：改当前看板第一个支持的图表 */
 async function restyle(e: Engine, q: string, say: Say, call: Call) {
   const key = /数据标签/.test(q) ? 'labels' : 'ref', w = e.board().widgets.find(x => e.types[x.type]?.styles?.includes(key));
@@ -253,7 +285,7 @@ async function publish(e: Engine, say: Say, call: Call) {
 async function addTab(e: Engine, q: string, say: Say, call: Call) {
   const title = /明细/.test(q) ? '明细' : /「(.+?)」/.exec(q)?.[1] ?? '新页签', first = !e.board().tabs?.length;
   if (first) await call('add_tab', { title: '分析' });
-  const r: { tab: string } = await call('add_tab', { title }), w = title === '明细' ? sampleWidget('detail', e.dataset()) : null;
+  const r: { tab: string } = await call('add_tab', { title }), s = title === '明细' ? starter('detail', e.dataset(), e.types) : null, w = s && 'def' in s ? s.def : null;
   if (w) await call('add_widget', { widget: { ...w, title: `${e.dataset().title}明细`, tab: r.tab } });
   return say(`已加上“${title}”页签${w ? '，里面放了一张明细表' : '，可以把组件拖进去'}。${first ? '原来的组件都在“分析”页签里。' : ''}`);
 }
