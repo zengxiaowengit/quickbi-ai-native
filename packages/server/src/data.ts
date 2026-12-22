@@ -230,8 +230,8 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
           const codec = await codecOf(ds, [...q.dims, ...used.flatMap(f => f.levels ?? [f.field])], o.dict), x: QueryRequest = { ...q, filters: codec.filters(q.filters), ...(maxAge != null && { maxAge }), board }, ctx = { user, as, purpose: 'query' as const, board, widget, signal: s };
           const got = await merged(ds, x, ctx), keep = [...q.dims, ...q.measures], rows = numeric(codec.rows(got.map(r => Object.fromEntries(keep.map(k => [k, r[k]]))), q.dims), q.measures);
           const notes = Object.fromEntries(expandMeasures(ds, q.measures).filter(k => !derived(ds.measures[k])).flatMap(k => { const t = blockedReason(ds, k, q.dims, q.filters, { time: q.time?.[k], range: q.range }); return t ? [[k, t]] : []; }));
-          // 没有指定行数却到了上限：后面的行没有显示，要说一声
-          if (req.limit == null || req.limit > maxRows) if (rows.length >= maxRows) notes._rows = `结果超过 ${maxRows} 行，只显示前 ${maxRows} 行（合计仍是全部数据的合计）。可以加筛选条件，或者减少维度`;
+          // 到了行数上限：后面的行没有显示，要说一声。只要前几行的（前 N 项）不算
+          if (q.limit === maxRows && rows.length >= maxRows) notes._rows = `结果超过 ${maxRows} 行，只显示前 ${maxRows} 行（合计仍是全部数据的合计）。可以加筛选条件，或者减少维度`;
           // 给人看的 SQL 只有自己这几个指标，和实际合并执行的结果一样
           const shown = o.exposeSql === false ? '' : await sqlOf(ds, x, ctx);
           return { rows, ...(shown && { sql: shown }), ...(Object.keys(notes).length && { notes }) };
