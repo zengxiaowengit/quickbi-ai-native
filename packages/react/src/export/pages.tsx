@@ -12,7 +12,6 @@ import { asOf, boardConditions, count, fileName, loadAll, sections, setsOf, stam
 import { limitOf } from './files';
 import { breathe, type Job } from './job';
 import { bands, paginate, splitCols, type Block, type Item, type Piece } from './paginate';
-import { printing } from './print';
 import { notesOf } from './sheets';
 import { chartHeight, isBare, isChart, isTable, StaticBody, StaticContext, type TablePart } from './Static';
 import { tableOf, type Table } from './table';
@@ -115,7 +114,6 @@ function stage(css: string) {
     root.unmount();
     el.remove(); style.remove();
     document.title = title;
-    printing.set(false);
     if (clean === close) clean = undefined;
   };
   clean = close;
@@ -198,7 +196,6 @@ export async function printBoard(e: Engine, o: { portrait?: boolean; job: Job })
   // 页边距自己留，@page 设为 0：浏览器就不会再加上网址和日期的页眉
   const st = stage(`@page{size:A4 ${o.portrait ? 'portrait' : 'landscape'};margin:0}@media print{html,body{height:auto!important;overflow:visible!important;margin:0!important;padding:0!important;background:#fff!important}body>:not(.prt){display:none!important}}`);
   try {
-    printing.set(true);
     const C = readColors(st.el);
     job.step(0, 1, '正在排版');
     draw(st.root, <TopBlock i={info} />);

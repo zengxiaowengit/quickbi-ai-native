@@ -53,9 +53,8 @@
 .anbi .tx-note .tx-i path{stroke:var(--tx-dot);stroke-width:1.8;stroke-linecap:round}
 .anbi .tx-note .md{flex:1}
 .anbi .tx-plain{padding:4px 2px}
-/* 这几种外观不要卡片的底色和标题；编辑时标题栏要留着，不然点不到菜单 */
-.anbi .card:has(>.body .tx:not(.tx-card)){padding:0;background:none;border-color:transparent}
-.anbi:not(.editing) .card:has(>.body .tx:not(.tx-card))>.ch{display:none}
+/* 这几种外观不要卡片的底色、边框和内边距（标题由 Card.tsx 去掉） */
+.anbi .card.bare{padding:0;background:none;border-color:transparent}
 
 /* 网页组件 */
 .anbi .web{height:100%;min-height:200px;display:flex;flex-direction:column;position:relative}
