@@ -6,11 +6,12 @@
 // - 撤销记录的是“文档改动前后的内容”，撤销本身也是一次提交，配置库里每一步都有历史版本。
 // - 别人（或 AI 服务）提交后，配置库推送变更，引擎重新载入，并丢掉涉及这些文档的撤销记录。
 import { builtinCommands, type CommandDef } from './commands';
-import { changedKeys, docKey, docOf, docsOf, parseKey, putDoc, docTitle } from './docs';
+import { changedKeys, docKey, docOf, docsOf, MENU_KEY, parseKey, putDoc, docTitle } from './docs';
 import { boardControls, controlLabel, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 import { areaWidgets, layoutRects, type Rects } from './layout';
 import { derived, expandMeasures, fillDerived, sumRows } from './measure';
 import { check, compact, type Schema } from './schema';
+import { SHARE_PREFIX } from './share';
 import { createMemoryStore } from './memory-store';
 import type {
   Actor, BIConfig, Col, CommitMeta, ConfigEvent, ConfigSnapshot, ConfigStore, Dashboard, DataSource, Dataset, DateInfo, DocChange, DocKey, DocMeta,
@@ -49,6 +50,8 @@ export interface EngineOptions {
   canExport?: boolean;
   /** 能不能发布看板，默认和 canEdit 一样 */
   canPublish?: boolean;
+  /** 能不能把看板设成用公共账号查数（能打开的人看到的数都一样），或发布这样的看板。默认和 canEdit 一样 */
+  canSharedAccount?: boolean;
   /** 一直读写草稿（没有界面的 AI 会话）。界面上由编辑模式决定：编辑时看草稿，平时看已发布的内容 */
   draft?: boolean;
 }
@@ -78,6 +81,7 @@ export class Engine {
   readonly canEdit: boolean;
   readonly canExport: boolean;
   readonly canPublish: boolean;
+  readonly canSharedAccount: boolean;
   readonly draft: boolean;
   readonly log: LogEntry[] = [];
   readonly undoStack: Patch[] = [];
@@ -87,6 +91,8 @@ export class Engine {
   meta: Record<DocKey, DocMeta> = {};
   /** 配置库的全局修订号 */
   revision = 0;
+  /** 配置里只有当前用户能看到的看板 */
+  partial = false;
   state: State;
   saveState: SaveState = 'idle';
   saveError = '';
@@ -110,7 +116,7 @@ export class Engine {
   private unsub: (() => void) | null = null;
   private syncing: Promise<void> | null = null;
   private syncAgain = false;
-  /** 正在看的“只按菜单”的看板：日期范围和下拉取值要说明是哪个看板，服务端据此改用平台账号。其他看板为空 */
+  /** 正在看的“只按菜单”的看板或问数结果页：日期范围和下拉取值要说明是哪个看板，服务端据此改用公共账号、按分享的内容放行。其他看板为空 */
   private via: string | undefined;
   /** 最近一次刷新：at 之前的缓存结果不能再用；floor 是自动刷新时允许的缓存时间，很多人开着同一个看板时不会各查各的 */
   private fresh: { at: number; floor: number } | null = null;
@@ -128,6 +134,7 @@ export class Engine {
     this.canEdit = o.canEdit ?? true;
     this.canExport = o.canExport ?? true;
     this.canPublish = this.canEdit && (o.canPublish ?? true);
+    this.canSharedAccount = this.canEdit && (o.canSharedAccount ?? true);
     this.draft = o.draft ?? false;
     this.live = o.live ?? true;
     this.state = {
@@ -556,7 +563,7 @@ export class Engine {
   async openBoard(id: string, tab?: string) { await this.enter(id); this.open(id, tab); this.track({ type: 'open', board: id }); }
   /** 打开前的准备：取到用到的数据集的日期范围。换了查数账号时，之前缓存的日期和取值不能再用 */
   async enter(id: string) {
-    const d = this.board(id), via = !this.drafting && d.access === 'menu' ? id : undefined;
+    const d = this.board(id), via = !this.drafting && (d.access === 'menu' || id.startsWith(SHARE_PREFIX)) ? id : undefined;
     if (via !== this.via) { this.via = via; this.dates = {}; this.dateReq.clear(); this.valueReq.clear(); this.valueMap.clear(); }
     await this.ready(d);
   }
@@ -653,9 +660,10 @@ export class Engine {
     this.emit('saving', s);
   }
   private async doFlush() {
-    for (;;) {
+    for (let behind = false; ;) {
       const changes = this.pendingChanges();
-      if (!changes.length) { this.pendingMeta = []; this.setSave('idle'); return; }
+      // 保存时发现中间还有别人的提交：存完再同步过来
+      if (!changes.length) { this.pendingMeta = []; this.setSave('idle'); if (behind) void this.sync(); return; }
       const metas = this.pendingMeta.splice(0), last = metas.at(-1) ?? { by: 'user', command: 'edit', text: '修改配置' };
       const meta: CommitMeta = { by: last.by, command: [...new Set(metas.map(m => m.command))].join(',') || last.command, text: metas.map(m => m.text).join('；').slice(0, 500) || last.text };
       this.setSave('saving');
@@ -665,11 +673,16 @@ export class Engine {
           const k = docKey(c.kind, c.id);
           c.body == null ? this.saved.delete(k) : this.saved.set(k, JSON.stringify(c.body));
         }
-        Object.assign(this.meta, r.meta);
-        this.revision = Math.max(this.revision, r.revision);
+        // 目录和别人的改动合过：手里的还是合之前的，版本号也留在之前，同步时才知道它变了
+        const saved = { ...r.meta };
+        if (r.merged) delete saved[MENU_KEY];
+        Object.assign(this.meta, saved);
+        if (r.merged || r.revision > this.revision + 1) behind = true;
+        if (!behind) this.revision = Math.max(this.revision, r.revision);
       } catch (err) {
         this.pendingMeta.unshift(...metas);
-        if (err instanceof ConflictError) return this.onConflict(err);
+        // 没有权限、内容不合规：再试也存不进去，和冲突一样回到服务端的内容，不然后面的修改全都跟着存不了
+        if (err instanceof ConflictError || [400, 403, 413, 422].includes((err as BIError).status ?? 0)) return this.onConflict(err as Error);
         const msg = (err as Error).message;
         this.setSave('error', msg);
         this.emit('error', `保存失败：${msg}。修改暂时只在本页有效，稍后自动重试`);
@@ -679,8 +692,8 @@ export class Engine {
       }
     }
   }
-  /** 冲突：别人先改了同一个文档。载入最新配置，放弃本地未保存的改动，并说明是谁改的 */
-  private async onConflict(err: ConflictError) {
+  /** 冲突（别人先改了同一个文档）或服务端不接受：载入最新配置，放弃本地未保存的改动，并说明原因 */
+  private async onConflict(err: Error) {
     const lost = this.pendingMeta.map(m => m.text).join('；');
     this.pendingMeta = [];
     try {
@@ -690,10 +703,10 @@ export class Engine {
     this.undoStack.length = 0;
     this.redoStack.length = 0;
     await this.ensureOpen().catch(() => {});
-    const who = err.docs.map(d => `${docTitle(d.key, docOf(this.conf, d.key))}（${d.by} ${d.at.slice(5, 16).replace('T', ' ')}）`).join('、');
+    const who = err instanceof ConflictError ? err.docs.map(d => `${docTitle(d.key, docOf(this.conf, d.key))}（${d.by} ${d.at.slice(5, 16).replace('T', ' ')}）`).join('、') : '';
     this.setSave('idle');
     this.emit('page');
-    this.emit('error', `${who || '配置'}刚被别人修改过，已载入最新内容。你的这次修改没有保存：${lost || err.message}`);
+    this.emit('error', who ? `${who}刚被别人修改过，已载入最新内容。你的这次修改没有保存：${lost || err.message}` : `这次修改没有保存，已恢复成保存过的内容${lost ? `（${lost}）` : ''}：${err.message}`);
   }
   /** 用配置库的快照替换本地配置 */
   private adopt(snap: ConfigSnapshot) {
@@ -702,6 +715,7 @@ export class Engine {
     this.conf.published ??= {};
     this.meta = { ...snap.meta };
     this.revision = snap.revision;
+    this.partial = !!snap.partial;
     this.saved = new Map([...docsOf(this.conf)].map(([k, v]) => [k, JSON.stringify(v)]));
   }
   private async onRemote(ev: ConfigEvent) { if (ev.revision > this.revision) await this.sync(); }

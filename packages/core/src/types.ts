@@ -291,7 +291,7 @@ export interface Dashboard {
   refresh?: number;
   /**
    * 权限方式。user 按数据权限（默认）：用打开人自己的账号查，部门等行权限生效；
-   * menu 只按菜单：用平台账号查，能打开的人看到的数都一样
+   * menu 只按菜单：用公共账号查，能打开的人看到的数都一样
    */
   access?: 'user' | 'menu';
   /** 手机上的显示：order 组件顺序（没列出的按位置排在后面），hidden 不显示的组件 */
@@ -329,8 +329,10 @@ export interface ConfigSnapshot {
   meta: Record<DocKey, DocMeta>;
   /** 全局修订号，每次提交加一 */
   revision: number;
+  /** 只含当前用户能看到的看板：还有别的看板没有列出来，新建看板自动起 id 时要避开它们 */
+  partial?: boolean;
 }
-export interface CommitResult { meta: Record<DocKey, DocMeta>; revision: number }
+export interface CommitResult { meta: Record<DocKey, DocMeta>; revision: number; /** 目录和别人刚提交的改动合在了一起，实际保存的和提交的不完全一样 */ merged?: boolean }
 export interface VersionInfo extends DocMeta { text: string; deleted: boolean }
 export interface DeletedDoc { kind: DocKind; id: string; title: string; version: number; by: string; at: string }
 /** 发布标签：记下某一时刻所有文档的版本，可以整体回到这个状态 */
@@ -428,7 +430,7 @@ export interface Preview { columns: Column[]; rows: Row[]; sql: string; /** 保�
 
 /** 当前生效的数据权限，给人和 AI 解释“为什么我看到的是这些数” */
 export interface ScopeInfo {
-  /** 用谁的账号查：self 打开人自己；platform 平台账号 */
+  /** 用谁的账号查：self 打开人自己；platform 公共账号 */
   by: 'self' | 'platform';
   account: string;
   /** 每张表按哪个维度过滤、能看哪些值；values 为 'all' 表示全部，空数组表示一个都看不到 */

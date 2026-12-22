@@ -10,7 +10,7 @@ import { fromTemplate, TEMPLATES, type TemplateId } from '../templates';
 import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, ID_RE, MAX_WIDGETS } from '../validate';
-import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, newId, putInMenu, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDS, type CommandDef } from './shared';
+import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newBoardId, newId, putInMenu, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDS, type CommandDef } from './shared';
 
 /** 当前看板的草稿。修改类命令都改草稿，和页面上正在看草稿还是已发布的内容无关 */
 const draft = (e: Engine, c: BIConfig = e.conf): Dashboard => c.dashboards[e.state.dash];
@@ -94,9 +94,10 @@ export const editCommands: Record<string, CommandDef> = {
     async run(a: { id?: string; title: string; dataset?: string; folder?: string; template?: TemplateId; widgets?: WidgetDef[]; tabs?: BoardTab[] } & Partial<Pick<Dashboard, 'desc' | 'controls' | 'refresh' | 'canvas' | 'access'>>, e) {
       const ds = e.dataset(a.dataset ?? (e.hasBoard() ? e.board().dataset : fail(`请指定 dataset。可用：${list(Object.keys(e.conf.datasets))}`)));
       if (a.template && a.widgets?.length) fail('template 和 widgets 只能用一个');
+      if (a.access === 'menu') needSharedAccount(e, '新建用公共账号查数的看板');
       const t = a.template ? fromTemplate(a.template, ds) : null;
       const id = e.edit(c => {
-        const id = a.id ?? newId('board', x => Object.hasOwn(c.dashboards, x));
+        const id = a.id ?? newBoardId(e, c);
         if (!ID_RE.test(id)) fail('id 只能用字母开头的英文、数字、下划线、短横线');
         if (Object.hasOwn(c.dashboards, id)) fail(`看板 id ${id} 已存在`);
         if (!c.menu.length) c.menu.push({ id: 'f1', title: '我的看板', items: [] });
@@ -115,13 +116,14 @@ export const editCommands: Record<string, CommandDef> = {
     kind: 'edit', title: '修改看板', desc: '修改看板标题、说明、默认数据集、自动刷新、权限方式、画布方式、手机显示，或移动到其他目录 / 位置（folder、index）。改 dataset 只换“默认”是哪个，现有组件看到的数据不变；要把组件一起换成新数据集用 swap_dataset。',
     params: O({
       dashboard: DID, title: S('新标题'), desc: S('看板说明'), folder: FID, index: I('在目录里的位置', 0, 200), dataset: S('默认数据集 id'), controls: CONTROLS, refresh: I('自动刷新间隔（秒），0 表示关闭', 0, 86400),
-      access: S('user 按打开人的数据权限；menu 只按菜单，能打开的人看到的数都一样（用平台账号查）', { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐；free 自由摆放，可以叠放', { enum: ['grid', 'free'] }),
+      access: S('user 按打开人的数据权限；menu 只按菜单，能打开的人看到的数都一样（用公共账号查，要有相应权限）', { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐；free 自由摆放，可以叠放', { enum: ['grid', 'free'] }),
       mobile: O({ order: A(S('组件 id'), '手机上的组件顺序'), hidden: A(S('组件 id'), '手机上不显示的组件') }, [], '手机显示')
     }),
     say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}：${[a.title && '标题', a.desc != null && '说明', a.controls && '查询控件', (a.folder || a.index != null) && '位置', a.dataset && '默认数据集', a.refresh != null && '自动刷新', a.access && '权限方式', a.canvas && '画布方式', a.mobile && '手机显示'].filter(Boolean).join('、')}`,
     run(x: { dashboard?: string; folder?: string; index?: number } & Partial<Dashboard>, e) {
       const a = { ...x, dashboard: x.dashboard ?? e.state.dash };
       e.board(a.dashboard);
+      if (a.access === 'menu' && e.conf.dashboards[a.dashboard].access !== 'menu') needSharedAccount(e, '把看板改成用公共账号查数');
       e.edit(c => {
         if (a.dataset) c.dashboards[a.dashboard] = changeDefault(c.dashboards[a.dashboard], e.dataset(a.dataset).id);
         const d = c.dashboards[a.dashboard];
@@ -152,7 +154,9 @@ export const editCommands: Record<string, CommandDef> = {
     async run(a: { dashboard: string; title?: string; folder?: string }, e) {
       const src = e.board(a.dashboard);
       const id = e.edit(c => {
-        const id = newId('board', x => Object.hasOwn(c.dashboards, x)), copy: Dashboard = { ...clone(src), title: (a.title ?? `${src.title} 副本`).slice(0, 30) };
+        const id = newBoardId(e, c), copy: Dashboard = { ...clone(src), title: (a.title ?? `${src.title} 副本`).slice(0, 30) };
+        // 没有这个权限的人复制出来的，按打开人的数据权限查
+        if (!e.canSharedAccount) delete copy.access;
         // 组件跳转到原看板自身的，副本里也跳到副本
         copy.widgets.forEach(w => { if (w.jump === a.dashboard) w.jump = id; });
         c.dashboards[id] = copy;
@@ -188,6 +192,7 @@ export const editCommands: Record<string, CommandDef> = {
       if (!e.conf.dashboards[id].widgets.length) fail('看板还没有组件，不能发布');
       const diff = boardDiff(e.conf.published[id] ?? null, e.conf.dashboards[id]);
       if (e.publishState(id) === 'published') return { dashboard: id, published: true, changes: '草稿和线上一致，不用重新发布' };
+      if (e.conf.dashboards[id].access === 'menu') needSharedAccount(e, '发布用公共账号查数的看板');
       e.edit(c => { c.published[id] = clone(c.dashboards[id]); });
       return { page: 1, dashboard: id, published: true, changes: diff };
     }

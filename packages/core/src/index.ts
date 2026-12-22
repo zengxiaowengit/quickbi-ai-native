@@ -18,7 +18,7 @@ export { createHttpStore, type HttpStoreOptions } from './http-store';
 export { createHttpSource, type HttpSourceOptions } from './http-source';
 export { httpClient, readEvents, type HttpOptions } from './http';
 export { AI_GUIDE } from './ai-guide';
-export { checkShare, resolveShare, shareConfig, openShare, embedCode, MAX_SHARE_WIDGETS, SHARE_BOARD } from './share';
+export { checkShare, resolveShare, shareConfig, openShare, embedCode, MAX_SHARE_WIDGETS, SHARE_BOARD, SHARE_PREFIX } from './share';
 export { check, compact, S, B, N, I, A, O, type Schema } from './schema';
 export { dimExpr, filterSql, isActive, needsDates, NULL_LABEL, quote, sourceSql, toColumnsSql, toCountSql, toDateRangeSql, toDatesSql, toDetailSql, toPreviewSql, toSql, toTreeSql, toValuesSql, whereSql } from './sql';
 export { validateDetail, validateFilter, validateQuery } from './validate-request';

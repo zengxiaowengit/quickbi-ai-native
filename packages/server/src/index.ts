@@ -1,5 +1,6 @@
 export { openSqlite, mysqlDb, type SqlDb, type SqlExec, type SqlValue, type MysqlPoolLike } from './db';
-export { createRepo, schemaSql, type Repo, type RepoOptions, type AuditEntry } from './repo';
+export { schemaSql } from './schema';
+export { createRepo, type CommitAccess, type Repo, type RepoOptions, type AuditEntry } from './repo';
 export { createDataService, type DataService, type DataServiceOptions, type MetaSource, type QueryCtx, type QueryRecord, type ReadySource } from './data';
 export { codecOf, type Codec, type DictItem, type DictSource } from './dict';
 export { accountOf, fieldsOf } from './access';
