@@ -207,10 +207,15 @@ export class Engine {
   /** 某个日期控件当前的区间 */
   rangeOf(c: PlacedControl): Range { return this.mainDate()?.id === c.id ? this.state.range : this.state.ranges[c.id] ?? this.defaultRange(c); }
   private defaultRange(c?: PlacedControl, dsId = this.board().dataset): Range { return this.presetRange(c?.default?.preset ?? (this.dataset(dsId).realtime ? 'last1' : this.settings.defaultRange), dsId); }
-  /** 级联和取值：控件现在能选哪些值 */
-  async controlValues(c: PlacedControl): Promise<string[]> {
-    const p = c.parent && this.allControls().find(x => x.id === c.parent), f = p ? this.state.filters.find(x => x.control === p.id || (!x.control && x.field === p.field)) : undefined;
-    return this.values(c.field!, this.board().dataset, f && isActive(f) ? [f] : undefined);
+  /** 级联和取值：控件现在能选哪些值。上级、上级的上级……设了条件的都算进去；filters 可以是还没提交的条件（界面上先改后查） */
+  async controlValues(c: PlacedControl, filters = this.state.filters): Promise<string[]> {
+    const within: Filter[] = [], seen = new Set([c.id]), all = this.allControls();
+    for (let p = all.find(x => x.id === c.parent); p && !seen.has(p.id); p = all.find(x => x.id === p!.parent)) {
+      seen.add(p.id);
+      const f = filters.find(x => x.control === p!.id || (!x.control && x.field === p!.field));
+      if (f && isActive(f)) { const { control: _c, ...x } = f; within.push(x); }
+    }
+    return this.values(c.field!, this.board().dataset, within.length ? within : undefined);
   }
   /** 当前页签；看板没有页签时为 null */
   tab(): string | null { const ts = this.board().tabs; return ts?.length ? (ts.some(t => t.id === this.state.tab) ? this.state.tab : ts[0].id) : null; }
@@ -523,14 +528,15 @@ export class Engine {
       if (!c) return f;
       return c.kind === 'tree' && op === 'in' ? { field: f.field, values: [], op: 'tree', levels: c.levels, paths: (f.values ?? []).map(v => [v]), control: c.id } : { ...f, control: c.id };
     };
-    // 只说清除某个字段时，不管原来是哪种方式都清掉
-    const gone = new Set(asked.flatMap(f => (isActive({ ...f, values: f.values ?? [] }) ? [key(bind(f))] : [f.control ?? '', `\u0001${f.field}`, ...on.filter(c => c.field === f.field || c.levels?.[0] === f.field).map(c => c.id)])));
+    // 只说清除某个字段时，不管原来是哪种方式都清掉；指明了控件就只清这一个，同字段的另一个控件（如页签自己的）不受影响
+    const gone = new Set(asked.flatMap(f => (isActive({ ...f, values: f.values ?? [] }) ? [key(bind(f))] : f.control ? [f.control] : [`\u0001${f.field}`, ...on.filter(c => c.field === f.field || c.levels?.[0] === f.field).map(c => c.id)])));
     s.filters = [...(replace ? [] : s.filters.filter(f => !gone.has(key(f)))), ...ok.map(bind)];
   }
-  /** 级联：上级条件变了以后，去掉下级控件里已经选不到的取值 */
+  /** 级联：上级条件变了以后，去掉下级控件里已经选不到的取值。先处理上级，再处理下级 */
   async trimChildren() {
-    for (const c of this.allControls()) {
-      const f = c.parent && c.kind === 'select' ? this.state.filters.find(x => x.control === c.id) : undefined;
+    const all = this.allControls(), depth = (c: PlacedControl, n = 0): number => { const p = n < 12 && c.parent ? all.find(x => x.id === c.parent) : undefined; return p ? depth(p, n + 1) : n; };
+    for (const c of all.filter(x => x.parent && x.kind === 'select').sort((a, b) => depth(a) - depth(b))) {
+      const f = this.state.filters.find(x => x.control === c.id);
       if (!f || (f.op ?? 'in') !== 'in') continue;
       const ok = await this.controlValues(c).catch(() => null), left = ok ? f.values.filter(v => ok.includes(v)) : f.values;
       if (left.length < f.values.length) this.state.filters = left.length ? this.state.filters.map(x => (x === f ? { ...f, values: left } : x)) : this.state.filters.filter(x => x !== f);
@@ -543,6 +549,8 @@ export class Engine {
   }
   /** 记录打开、导出，服务端写进审计 */
   track(e: TrackEvent) { this.store.track?.(e); }
+  /** 改了日期控件的默认区间：现在就按新的默认显示 */
+  resetRange(id: string) { const c = this.control(id); this.setRange(this.defaultRange(c), c.id); }
   /** 控件设置了默认取值、现在又没有条件时，套用默认取值 */
   applyDefaults() {
     for (const c of this.allControls()) {
