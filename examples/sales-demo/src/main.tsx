@@ -102,7 +102,7 @@ async function main() {
     />
   );
   // connect：目录底部“AI 接入”里给出 MCP、OpenAPI、工具接口的地址和一键复制的命令
-  createRoot(document.getElementById('root')!).render(<Anbi engine={engine} brand="ANBI" tag="示例数据" assistant={assistant} topExtra={me.logout && <a className="btn" href={`./api${me.logout}`}>退出登录</a>} connect={me.canAi ? { api: './api', ask: !!me.assistant } : undefined} />);
+  createRoot(document.getElementById('root')!).render(<Anbi engine={engine} brand="ANBI" tag="示例数据" assistant={assistant} topExtra={me.logout && <button className="btn" onClick={() => location.assign(`./api${me.logout}`)}>退出登录</button>} connect={me.canAi ? { api: './api', ask: !!me.assistant } : undefined} />);
 }
 
 main().catch(e => {

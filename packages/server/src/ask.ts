@@ -3,7 +3,8 @@
 // 只读：问数会话不给修改类命令。数据按提问人的身份查（StarRocks 权限照常生效）。
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { ASK_PROMPT, type Agent } from '@anbi/ai';
+// 只引对话循环：总入口还带着助手面板，会把 React 和图表库一起打进服务端
+import { ASK_PROMPT, type Agent } from '@anbi/ai/agent';
 import { BIError, embedCode, fail, type Engine, type Tool, type User } from '@anbi/core';
 import type { LlmProxy } from './api';
 import type { Sessions } from './sessions';
