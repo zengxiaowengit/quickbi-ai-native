@@ -88,13 +88,12 @@ export function Empty() {
 }
 
 /** 启动失败：引擎还没建起来，由接入方直接渲染。说明原因并可以重试 */
-export function StartError({ error, onRetry = () => location.reload() }: { error: unknown; onRetry?(): void }) {
-  const msg = String((error as Error)?.message ?? error);
+export function StartError({ error }: { error: Error }) {
   return (
     <div className="anbi"><main><div className="blank big" role="alert">
       <h1>页面没有加载成功</h1>
-      <p>{msg}</p>
-      <p className="row"><button className="btn pri" onClick={onRetry}>重新加载</button></p>
+      <p>{error.message}</p>
+      <p className="row"><button className="btn pri" onClick={() => location.reload()}>重新加载</button></p>
       <p className="sub">如果一直这样，请把上面的提示发给管理员。</p>
     </div></main></div>
   );

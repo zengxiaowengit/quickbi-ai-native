@@ -125,7 +125,7 @@ export const dropIndex = (mids: number[], at: number) => mids.filter(m => m < at
 /** 从列表里拿走第 from 个、放到落点 slot（按拿走之前的下标数）之后，它是第几个 */
 export const movedIndex = (from: number, slot: number) => (slot > from ? slot - 1 : slot);
 
-export type KeyCmd = { do: 'move' | 'size'; dir: Arrow } | { do: 'delete' | 'copy' | 'paste' | 'duplicate' | 'undo' | 'redo' | 'all' | 'escape' };
+type KeyCmd = { do: 'move' | 'size'; dir: Arrow } | { do: 'delete' | 'copy' | 'paste' | 'duplicate' | 'undo' | 'redo' | 'all' | 'escape' };
 /** 快捷键 → 操作。选中组件以后才有意义的键，没选中时不拦，页面照常滚动 */
 export function keyCommand(k: { key: string; shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }, selected: number): KeyCmd | null {
   const mod = k.metaKey || k.ctrlKey, key = k.key.length === 1 ? k.key.toLowerCase() : k.key;

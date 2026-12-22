@@ -33,13 +33,10 @@ export const Icon = {
   warn: () => <P d="M8 2l6.3 11.5H1.7zM8 6.5v3.2M8 11.6v.2" />,
   bulb: () => <P d="M8 1.8a4.3 4.3 0 0 1 2.3 7.9v1.8H5.7V9.7A4.3 4.3 0 0 1 8 1.8zM6.2 13.8h3.6" />,
   check: () => <P d="M3 8.5l3.3 3.3L13 4.7" />,
-  table: () => <P d="M2 3h12v10H2zM2 6.5h12M2 9.8h12M6.5 6.5V13" />,
-  link: () => <P d="M9 3h4v4M13 3L7.5 8.5M11 9.5V13H3V5h3.5" />,
   download: () => <P d="M8 2v8M5 7l3 3 3-3M2.5 11v2.5h11V11" />,
   tab: () => <P d="M1.5 13h13V5.5H8.5L7 3H1.5zM1.5 5.5h7" />,
   tidy: () => <P d="M2 2.5h5v5H2zM9 2.5h5v3H9zM9 8h5v5.5H9zM2 10h5v3.5H2z" />,
   gear: () => <P d="M2 4.5h6M11 4.5h3M9.5 3v3M2 11.5h3M8 11.5h6M6.5 10v3" />,
-  folder: () => <P d="M1.5 13V3.5h4.5l1.5 2h7V13z" />,
   front: () => <P d="M5.5 5.5h8v8h-8zM8 3H2.5v5.5" />,
   back: () => <P d="M2.5 2.5h8v8h-8zM13.5 7.5v6h-6" />,
   align: () => <P d="M2.5 2v12M5 4.5h8.5M5 8h5M5 11.5h7" />

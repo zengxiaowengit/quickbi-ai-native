@@ -19,7 +19,7 @@ export function useEditing(): boolean {
 }
 
 /** checked 不为 undefined 时是单选项（如主题），显示当前选中的一项。hint 是右侧的灰色小字（快捷键、个数） */
-export interface MenuItem { label: string; run(): void; checked?: boolean; hint?: string; disabled?: boolean; danger?: boolean }
+interface MenuItem { label: string; run(): void; checked?: boolean; hint?: string; disabled?: boolean; danger?: boolean }
 export type MenuEntry = MenuItem | { caption: string } | '-';
 export type Anchor = HTMLElement | { x: number; y: number };
 

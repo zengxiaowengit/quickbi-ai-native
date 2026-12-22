@@ -1,7 +1,7 @@
 // 从组件库加一个组件时的默认内容：按数据集的字段挑维度和指标，拖上去就能看到真实的图，再按需要改。
 import { additive, derived, isTime, seriesDims, type Dataset, type WidgetDef, type WidgetType } from '@anbi/core';
 
-export type Starter = { def: Omit<WidgetDef, 'id'> } | { why: string };
+type Starter = { def: Omit<WidgetDef, 'id'> } | { why: string };
 const WIDTH: Record<string, number> = { text: 12, top: 12, wide: 8, side: 4, half: 6, table: 12 };
 
 /** 返回能直接保存的组件定义；这个数据集做不出这种图时说明原因 */
