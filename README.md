@@ -1,4 +1,4 @@
-# 数据可视化（dc-bi）
+# ANBI
 
 轻量的 BI 展示端：看板、图表、筛选、联动、下钻、跳转、导出，交互和版式参照 Quick BI。数据和行列权限都在 StarRocks（SR）上，本系统只负责展示，不做数据权限判断。界面上人能做的每一件事，AI 都能通过同一批命令来做。
 
@@ -22,12 +22,12 @@
 
 ```
 浏览器
-  @dc-bi/react    外框、查看界面、编辑界面、12 种组件的渲染（ECharts 图表 + HTML 组件）
-  @dc-bi/ai       助手面板、模型适配器（OpenAI 兼容 / Claude）
-  @dc-bi/core     Engine：命令 · 校验 · 取数 · 撤销（浏览器和 Node 共用）
+  @anbi/react    外框、查看界面、编辑界面、12 种组件的渲染（ECharts 图表 + HTML 组件）
+  @anbi/ai       助手面板、模型适配器（OpenAI 兼容 / Claude）
+  @anbi/core     Engine：命令 · 校验 · 取数 · 撤销（浏览器和 Node 共用）
         │  HTTP：读写配置、结构化查询            ▲  SSE：别人和 AI 的修改
         ▼                                         │
-服务端 @dc-bi/server（Node）
+服务端 @anbi/server（Node）
   createApi          /config  /data  /tools  /mcp  /prefs  /shares
   createRepo         配置库：文档 · 版本 · 发布标签 · 审计          → SQLite / MySQL
   createDataService  数据集白名单 → SQL → 以当前用户身份执行         → StarRocks
@@ -40,10 +40,10 @@
 
 | 包 | 职责 | 依赖 |
 |---|---|---|
-| `@dc-bi/core` | 类型、`Engine`、内置命令、组件类型（取数和校验）、配置校验、SQL 生成、请求校验、配置库和数据源的浏览器端实现、给 AI 的规则说明 `AI_GUIDE` | 无 |
-| `@dc-bi/react` | `<DcBI>` 外框、查看和编辑界面、组件渲染器、主题和配色、导出 | core、React 19、ECharts 6 |
-| `@dc-bi/ai` | `Agent` 接口、命令转工具 `engineToolset`、`<Assistant>` 面板；模型适配器 `@dc-bi/ai/openai`（OpenAI 兼容：通义千问、DeepSeek、GLM、Kimi、vLLM、Ollama、多数模型网关）和 `@dc-bi/ai/claude` | core、react；OpenAI 兼容适配器不依赖 SDK，Claude 适配器另依赖 Anthropic SDK |
-| `@dc-bi/server` | 配置库（SQLite / MySQL）、HTTP 接口、SSE 推送、查询服务、AI 会话、MCP 服务端、分享链接、服务端问数 | core、ai、Node 内置模块 |
+| `@anbi/core` | 类型、`Engine`、内置命令、组件类型（取数和校验）、配置校验、SQL 生成、请求校验、配置库和数据源的浏览器端实现、给 AI 的规则说明 `AI_GUIDE` | 无 |
+| `@anbi/react` | `<Anbi>` 外框、查看和编辑界面、组件渲染器、主题和配色、导出 | core、React 19、ECharts 6 |
+| `@anbi/ai` | `Agent` 接口、命令转工具 `engineToolset`、`<Assistant>` 面板；模型适配器 `@anbi/ai/openai`（OpenAI 兼容：通义千问、DeepSeek、GLM、Kimi、vLLM、Ollama、多数模型网关）和 `@anbi/ai/claude` | core、react；OpenAI 兼容适配器不依赖 SDK，Claude 适配器另依赖 Anthropic SDK |
+| `@anbi/server` | 配置库（SQLite / MySQL）、HTTP 接口、SSE 推送、查询服务、AI 会话、MCP 服务端、分享链接、服务端问数 | core、ai、Node 内置模块 |
 
 ### 主要流程
 
@@ -65,7 +65,7 @@
 
 - **页面里的助手**：工具就是当前页面引擎的命令。AI 改的条件、联动、配置直接出现在用户眼前，可以整轮撤销。组件菜单里的“AI 解读”、联动后的“让 AI 分析”把当前看板的上下文交给助手。
 - **外部智能体**：通过 MCP（`/api/mcp`）或 REST（`/api/tools/<命令>`）连进来；Agent 平台导入 `/api/openapi.json`，自己写的 Agent 用 `/api/tools?format=openai|anthropic` 拿到现成的工具定义。服务端给每个会话开一个无界面的引擎，有自己的当前看板和条件，直接读写配置库，改完所有人的页面实时更新。没有编辑权限的用户只拿到查看类工具。页面左下角“AI 接入”给出这些地址和一键复制的命令。
-- **页面助手接模型**：不绑定哪一家。OpenAI 兼容接口（通义千问、DeepSeek、智谱 GLM、Kimi、vLLM / Ollama 私有部署、公司模型网关）和 Anthropic 接口（Claude）都能接。浏览器请求本系统的 `/api/llm`，服务端加上 Key 转发给上游。只需要在服务端设 `DCBI_LLM_URL`、`DCBI_LLM_MODEL`，前端不用重新打包，浏览器里没有 Key。
+- **页面助手接模型**：不绑定哪一家。OpenAI 兼容接口（通义千问、DeepSeek、智谱 GLM、Kimi、vLLM / Ollama 私有部署、公司模型网关）和 Anthropic 接口（Claude）都能接。浏览器请求本系统的 `/api/llm`，服务端加上 Key 转发给上游。只需要在服务端设 `ANBI_LLM_URL`、`ANBI_LLM_MODEL`，前端不用重新打包，浏览器里没有 Key。
 - **手机 App、别的系统问数**：调 MCP 的 `ask`（或 `POST /api/tools/ask`），由我们的 AI 在服务端只读地查数作答，返回结论和结果页链接；结果页可以直接打开，也可以用 iframe 嵌进去。追问带上 `conversation`。
 - 建看板的顺序、选图、布局、版本操作这些规则写在 `AI_GUIDE` 里，页面助手的系统提示词和 MCP 的 `instructions` 共用一份。
 
@@ -78,7 +78,7 @@
 | 组件 | 12 种：指标卡、趋势、面积、柱状、堆积、环图、排行、散点、热力、目标完成率、交叉表、明细。组件类型（取数、校验）在 core，渲染器在 react，两边按类型名注册，可以各自扩展。组件定义上可以加显示设置 `style`、快速计算 `calc`（占比、累计、排名、同比、环比）、组件级筛选、前 N 项加“其他”、提示信息 |
 | 修改的合并规则 | `update_widget` 只改传入的属性，`null` 表示删除；`style` 按设置项合并，数组整体替换。组件编辑器、显示设置菜单和 AI 共用这一套 |
 | 版本管理 | 每个文档的每个版本都保留（谁改的、人还是 AI、哪条命令）；删除的进回收站；发布标签记下所有文档当时的版本号，可以整体回退；每次提交写一条审计 |
-| 外观 | 深浅色主题是 `.dcbi` 上的一组 CSS 变量，图表从变量读颜色，深色有一组单独校验过的取值；同一个看板里同一个指标、同一个维度取值颜色一致，筛选后不变；手机布局按容器宽度生效，嵌进别的系统也一样 |
+| 外观 | 深浅色主题是 `.anbi` 上的一组 CSS 变量，图表从变量读颜色，深色有一组单独校验过的取值；同一个看板里同一个指标、同一个维度取值颜色一致，筛选后不变；手机布局按容器宽度生效，嵌进别的系统也一样 |
 | 边界情况 | 没数据、只有一条、全是 0、有负数、类别很多、名称很长、时间上有缺口……每种图表都有明确的默认表现，测试逐项检查（10 个数据场景 × 15 个组件） |
 | StarRocks | 不用 PREPARE / EXECUTE 和 PIVOT（这两种写法不会应用 Ranger 的行过滤和脱敏）；连接池不用 `COM_CHANGE_USER` 切换用户；查询缓存的键包含用户 |
 
@@ -91,9 +91,9 @@
 | 配置库 | `createRepo(openSqlite(file))` 或 `createRepo(mysqlDb(pool))`；也可以自己实现 `SqlDb` |
 | 取数 | `createDataService(repo, { execute: (sql, user) => ... })`，以当前用户身份查 SR；也可以自己实现 `DataSource` |
 | 登录用户和权限 | `createApi({ auth, authorize })`：`auth` 把请求换成用户；`authorize` 只管能不能改配置、能不能用 AI 接口 |
-| 模型 | 服务端 `createApi({ llm: { protocol: 'openai' \| 'anthropic', upstream, apiKey, model } })` 转发模型请求；页面用 `@dc-bi/ai/openai` 或 `@dc-bi/ai/claude`，别的接口格式自己实现 `Agent` |
+| 模型 | 服务端 `createApi({ llm: { protocol: 'openai' \| 'anthropic', upstream, apiKey, model } })` 转发模型请求；页面用 `@anbi/ai/openai` 或 `@anbi/ai/claude`，别的接口格式自己实现 `Agent` |
 | 组件类型和命令 | `createEngine({ widgetTypes, commands })` + `registerRenderer`；服务端 `createRepo`、`createApi` 传同一份，校验才一致。新命令自动出现在工具列表和 MCP 里 |
-| 外观 | 覆盖 `.dcbi` 上的 CSS 变量；`<DcBI theme>` 固定主题 |
+| 外观 | 覆盖 `.anbi` 上的 CSS 变量；`<Anbi theme>` 固定主题 |
 
 ### 产品形态
 
@@ -102,10 +102,10 @@
 ## 目录
 
 ```
-packages/core      @dc-bi/core    引擎、命令、组件取数、配置校验、SQL 生成、请求校验（纯 TS，浏览器和 Node 通用）
-packages/react     @dc-bi/react   界面：查看、编辑（目录、看板、组件编辑器、数据集、版本与发布）（React 19 + ECharts 6）
-packages/ai        @dc-bi/ai      AI：工具导出、助手面板、模型适配器（openai 兼容 / claude）
-packages/server    @dc-bi/server  配置库（SQLite / MySQL）、HTTP 接口、SSE、查询服务、MCP 服务端
+packages/core      @anbi/core    引擎、命令、组件取数、配置校验、SQL 生成、请求校验（纯 TS，浏览器和 Node 通用）
+packages/react     @anbi/react   界面：查看、编辑（目录、看板、组件编辑器、数据集、版本与发布）（React 19 + ECharts 6）
+packages/ai        @anbi/ai      AI：工具导出、助手面板、模型适配器（openai 兼容 / claude）
+packages/server    @anbi/server  配置库（SQLite / MySQL）、HTTP 接口、SSE、查询服务、MCP 服务端
 examples/sales-demo                接入示例：示例服务端、出厂配置、模拟数仓、演示用户、演示助手
 docs/                              设计文档
 ```
@@ -133,7 +133,7 @@ pnpm test         # vitest
 pnpm check        # typecheck + test
 ```
 
-页面助手接真模型：`DCBI_LLM_URL=<模型接口地址> DCBI_LLM_MODEL=<模型名> pnpm dev`（如通义千问 `https://dashscope.aliyuncs.com/compatible-mode/v1` + `qwen-plus`），或者写进 `examples/sales-demo/.env.local`（见 `.env.example`）。
+页面助手接真模型：`ANBI_LLM_URL=<模型接口地址> ANBI_LLM_MODEL=<模型名> pnpm dev`（如通义千问 `https://dashscope.aliyuncs.com/compatible-mode/v1` + `qwen-plus`），或者写进 `examples/sales-demo/.env.local`（见 `.env.example`）。
 
 环境：Node 24、pnpm 10、TypeScript 7、Vite 8、Vitest 5。
 

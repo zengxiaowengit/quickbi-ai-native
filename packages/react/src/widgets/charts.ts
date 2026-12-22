@@ -1,7 +1,7 @@
 // ECharts 配置生成：每种图表一个函数，输入组件数据和主题色，输出配置和“点击取值”函数。
 // 样式（style）在这里生效：数据标签、图例位置、平滑曲线、辅助线、固定颜色、数值格式、滚动条。
 // 和尺寸有关的部分（类别放不下时滚动、标签倾斜或截断、热力图格子大小）放在 fit 里，按图表实际宽高计算，改变大小时重新计算。
-import type { Engine, Fmt, Row, WidgetData, WidgetDef } from '@dc-bi/core';
+import type { Engine, Fmt, Row, WidgetData, WidgetDef } from '@anbi/core';
 import type { Colors } from '../theme';
 import { measureColors, valueColors } from './palette';
 

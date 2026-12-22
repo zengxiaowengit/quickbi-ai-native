@@ -1,6 +1,6 @@
 // 边界场景：一个按明细行现算的内存数据源，加上每个场景一套数据集和看板（看板里放全部 12 种组件）。
 // 单元测试（edge.test.ts）和截图页（examples/sales-demo/test/gallery.html）共用这份数据。
-import { createEngine, weekStart, type BIConfig, type Dataset, type DataSource, type Row, type WidgetDef } from '@dc-bi/core';
+import { createEngine, weekStart, type BIConfig, type Dataset, type DataSource, type Row, type WidgetDef } from '@anbi/core';
 import type { Colors } from '../src/theme';
 
 export interface Fact { day: string; region: string; channel: string; amt: number; cnt: number; profit: number }

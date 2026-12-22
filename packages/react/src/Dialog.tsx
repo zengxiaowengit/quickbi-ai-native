@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { DialogMode, WidgetDef } from '@dc-bi/core';
+import type { DialogMode, WidgetDef } from '@anbi/core';
 import { WidgetBody, useWidgetData } from './Card';
 import { copyText } from './clipboard';
 import { useEngine, useUI } from './context';

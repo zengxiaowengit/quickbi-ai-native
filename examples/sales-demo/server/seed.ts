@@ -1,6 +1,6 @@
 // 示例的初始配置：配置库为空时（首次启动）写进数据库。之后的修改都在数据库里，带版本历史。
 // 生产环境不需要它：数据集和看板由管理员、业务人员或 AI 在界面 / 接口上创建。
-import type { BIConfig, Dataset } from '@dc-bi/core';
+import type { BIConfig, Dataset } from '@anbi/core';
 
 /** 销售订单日汇总表 */
 export const sales: Dataset = {

@@ -1,12 +1,12 @@
 {
-  "name": "dc-bi",
+  "name": "anbi",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.33.3",
   "scripts": {
-    "dev": "pnpm --filter @dc-bi/example-sales dev",
-    "build": "pnpm --filter @dc-bi/example-sales build",
-    "start": "pnpm --filter @dc-bi/example-sales start",
+    "dev": "pnpm --filter @anbi/example-sales dev",
+    "build": "pnpm --filter @anbi/example-sales build",
+    "start": "pnpm --filter @anbi/example-sales start",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "check": "pnpm typecheck && pnpm test"

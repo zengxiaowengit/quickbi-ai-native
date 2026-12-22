@@ -5,8 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { BIError, ConflictError, clone, createEngine, createHttpSource, createHttpStore, type Engine } from '@dc-bi/core';
-import { createApi, createDataService, createRepo, openSqlite, schemaSql, starrocks } from '@dc-bi/server';
+import { BIError, ConflictError, clone, createEngine, createHttpSource, createHttpStore, type Engine } from '@anbi/core';
+import { createApi, createDataService, createRepo, openSqlite, schemaSql, starrocks } from '@anbi/server';
 import { createDemoApp, llmFromEnv } from '../server/app';
 import { seedConfig } from '../server/seed';
 
@@ -14,7 +14,7 @@ const U = { id: 'u1', name: '张三' };
 
 describe('配置库（SQLite）', () => {
   let dir = '';
-  beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'dc-bi-')); });
+  beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'anbi-')); });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   test('初始化、提交、乐观锁冲突、整体校验、历史版本', async () => {
@@ -85,7 +85,7 @@ describe('配置库（SQLite）', () => {
   });
 
   test('写进文件的配置重启后还在；并发提交串行执行、只有一个成功', async () => {
-    const file = join(dir, 'dc-bi.db');
+    const file = join(dir, 'anbi.db');
     const a = await createRepo(openSqlite(file));
     await a.seed(seedConfig);
     const body = (t: string) => ({ ...clone(seedConfig.dashboards.region), title: t });
@@ -102,23 +102,23 @@ describe('配置库（SQLite）', () => {
     await b.db.close();
   });
 
-  test('改名前的 lb_* 表启动时自动改成 dcbi_*，数据还在', async () => {
-    const file = join(dir, 'old.db');
+  test.each(['lb', 'dcbi'])('改名前的 %s_* 表启动时自动改成 anbi_*，数据还在', async old => {
+    const file = join(dir, `old-${old}.db`);
     const a = await createRepo(openSqlite(file));
     await a.seed(seedConfig);
-    for (const t of ['doc', 'doc_version', 'commit', 'release', 'pref']) await a.db.exec(`ALTER TABLE dcbi_${t} RENAME TO lb_${t}`);
+    for (const t of ['doc', 'doc_version', 'commit', 'release', 'pref']) await a.db.exec(`ALTER TABLE anbi_${t} RENAME TO ${old}_${t}`);
     await a.db.close();
 
     const b = await createRepo(openSqlite(file));
     expect(await b.seed(seedConfig)).toBe(false);
     expect((await b.load()).revision).toBe(1);
-    expect(await b.db.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'lb\\_%' ESCAPE '\\'")).toEqual([]);
+    expect(await b.db.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ? ESCAPE '\\'", [`${old}\\_%`])).toEqual([]);
     await b.db.close();
   });
 
   test('建表语句（DBA 手工建表用）', () => {
-    expect(schemaSql('mysql')).toMatch(/CREATE TABLE IF NOT EXISTS dcbi_doc_version[\s\S]+utf8mb4/);
-    expect(schemaSql('sqlite')).toMatch(/dcbi_commit/);
+    expect(schemaSql('mysql')).toMatch(/CREATE TABLE IF NOT EXISTS anbi_doc_version[\s\S]+utf8mb4/);
+    expect(schemaSql('sqlite')).toMatch(/anbi_commit/);
   });
 });
 
@@ -167,7 +167,7 @@ describe('HTTP 接口', () => {
 
   async function call(method: string, path: string, body?: unknown, user = 'demo', headers: Record<string, string> = {}) {
     const res = await fetch(base + path, {
-      method, headers: { 'x-dcbi-user': user, ...(body !== undefined && { 'content-type': 'application/json' }), ...headers },
+      method, headers: { 'x-anbi-user': user, ...(body !== undefined && { 'content-type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
     });
     const text = await res.text();
@@ -184,7 +184,7 @@ describe('HTTP 接口', () => {
     return { isError: c.isError as boolean, text: c.content[0].text as string, json: () => JSON.parse(c.content[0].text) };
   };
   async function browser(user: string) {
-    const headers = () => ({ 'x-dcbi-user': user });
+    const headers = () => ({ 'x-anbi-user': user });
     const me = (await call('GET', '/me', undefined, user)).body;
     const e = await createEngine({ store: createHttpStore({ baseUrl: base, headers }), source: createHttpSource({ baseUrl: `${base}/data`, headers }), user: me.user, canEdit: me.canEdit, settings: me.settings });
     engines.push(e);
@@ -249,7 +249,7 @@ describe('HTTP 接口', () => {
   test('MCP：AI 连上服务，从零建目录、看板、组件，调试后浏览器里立刻看到', async () => {
     const watcher = await browser('analyst');
     const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
-    expect(init.rpc.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'dc-bi' }, capabilities: { tools: {} } });
+    expect(init.rpc.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'anbi' }, capabilities: { tools: {} } });
     expect(init.rpc.result.instructions).toMatch(/list_datasets[\s\S]+check_dashboard/);
     const sid = init.headers.get('mcp-session-id')!;
     expect(sid).toMatch(/^[0-9a-f-]{36}$/);
@@ -311,14 +311,14 @@ describe('HTTP 接口', () => {
   test('命令接口：脚本用 REST 调同一批命令，会话可以续用', async () => {
     const tools = (await call('GET', '/tools')).body.tools as { name: string }[];
     expect(tools.length).toBeGreaterThan(30);
-    const q = await call('POST', '/tools/query_data', { dims: ['area'], measures: ['amount', 'rate'], sort: 'amount', limit: 3 }, 'demo', { 'x-dcbi-session': 'job-1' });
+    const q = await call('POST', '/tools/query_data', { dims: ['area'], measures: ['amount', 'rate'], sort: 'amount', limit: 3 }, 'demo', { 'x-anbi-session': 'job-1' });
     expect(q.status).toBe(200);
-    expect(q.headers.get('x-dcbi-session')).toBe('job-1');
+    expect(q.headers.get('x-anbi-session')).toBe('job-1');
     expect(q.body.result.rows).toHaveLength(3);
-    expect((await call('POST', '/tools/open_dashboard', { dashboard: 'region' }, 'demo', { 'x-dcbi-session': 'job-1' })).status).toBe(200);
-    expect((await call('POST', '/tools/get_state', {}, 'demo', { 'x-dcbi-session': 'job-1' })).body.result.dashboard.id).toBe('region');
+    expect((await call('POST', '/tools/open_dashboard', { dashboard: 'region' }, 'demo', { 'x-anbi-session': 'job-1' })).status).toBe(200);
+    expect((await call('POST', '/tools/get_state', {}, 'demo', { 'x-anbi-session': 'job-1' })).body.result.dashboard.id).toBe('region');
     // 别人的会话不能用
-    expect((await call('POST', '/tools/get_state', {}, 'analyst', { 'x-dcbi-session': 'job-1' })).status).toBe(403);
+    expect((await call('POST', '/tools/get_state', {}, 'analyst', { 'x-anbi-session': 'job-1' })).status).toBe(403);
     expect((await call('POST', '/tools/no_such', {})).status).toBe(404);
     expect((await call('POST', '/tools/query_data', { measures: ['nope'] })).body.message).toMatch(/nope/);
   });
@@ -329,7 +329,7 @@ describe('HTTP 接口', () => {
     expect(qa.input_schema).toMatchObject({ type: 'object', properties: { measures: { type: 'array' } } });
     expect(qo).toMatchObject({ type: 'function', function: { parameters: qa.input_schema } });
     expect((await call('GET', '/tools?format=xml')).status).toBe(400);
-    expect((await call('GET', '/tools')).body.guide).toMatch(/数据可视化/);
+    expect((await call('GET', '/tools')).body.guide).toMatch(/ANBI/);
 
     const doc = (await call('GET', '/openapi.json')).body;
     expect(doc.openapi).toBe('3.0.3');
@@ -342,7 +342,7 @@ describe('HTTP 接口', () => {
     expect(v.paths['/tools/add_widget']).toBeUndefined();
     expect(v.servers[0].url).toBe('https://bi.example.com/api');
     // 按文档调一个命令
-    const r = await fetch(`${doc.servers[0].url}/tools/list_datasets`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dcbi-user': 'viewer' }, body: '{}' });
+    const r = await fetch(`${doc.servers[0].url}/tools/list_datasets`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-anbi-user': 'viewer' }, body: '{}' });
     expect((await r.json()).result.map((d: any) => d.id)).toContain('sales');
     // 没配置模型时页面用演示助手，模型转发返回 404
     expect((await call('GET', '/me')).body.assistant).toBeNull();
@@ -378,7 +378,7 @@ describe('HTTP 接口', () => {
     expect(sr.embed).toContain(`src="https://bi.example.com/?s=${sr.id}&amp;embed=1"`);
     expect((await call('GET', `/shares/${sr.id}`)).body.dashboard.widgets[0]).toMatchObject({ type: 'rank', dims: ['province'] });
     // 过期
-    await app.repo.db.run('UPDATE dcbi_share SET expires_at = ? WHERE id = ?', ['2000-01-01T00:00:00.000Z', r.id]);
+    await app.repo.db.run('UPDATE anbi_share SET expires_at = ? WHERE id = ?', ['2000-01-01T00:00:00.000Z', r.id]);
     const x = await call('GET', `/shares/${r.id}`);
     expect(x.status).toBe(410);
     expect(x.body.message).toMatch(/已过期/);
@@ -509,11 +509,11 @@ test('页面助手接 OpenAI 兼容模型（通义、DeepSeek、GLM 等）：转
 
 test('环境变量配置模型：按地址判断接口格式，OpenAI 兼容必须写模型名', () => {
   expect(llmFromEnv({})).toBeUndefined();
-  expect(llmFromEnv({ DCBI_LLM_URL: 'https://api.anthropic.com' })).toMatchObject({ protocol: 'anthropic', model: undefined, fallbacks: true });
-  expect(llmFromEnv({ DCBI_LLM_URL: 'https://api.deepseek.com', DCBI_LLM_MODEL: 'deepseek-chat', DCBI_LLM_KEY: 'k' })).toMatchObject({ protocol: 'openai', model: 'deepseek-chat', apiKey: 'k' });
-  expect(llmFromEnv({ DCBI_LLM_URL: 'https://gw.example.com', DCBI_LLM_PROTOCOL: 'anthropic', DCBI_LLM_FALLBACKS: 'off' })).toMatchObject({ protocol: 'anthropic', fallbacks: false });
-  expect(() => llmFromEnv({ DCBI_LLM_URL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' })).toThrow(/DCBI_LLM_MODEL/);
-  expect(() => llmFromEnv({ DCBI_LLM_URL: 'https://gw.example.com', DCBI_LLM_PROTOCOL: 'gemini', DCBI_LLM_MODEL: 'x' })).toThrow(/openai 或 anthropic/);
+  expect(llmFromEnv({ ANBI_LLM_URL: 'https://api.anthropic.com' })).toMatchObject({ protocol: 'anthropic', model: undefined, fallbacks: true });
+  expect(llmFromEnv({ ANBI_LLM_URL: 'https://api.deepseek.com', ANBI_LLM_MODEL: 'deepseek-chat', ANBI_LLM_KEY: 'k' })).toMatchObject({ protocol: 'openai', model: 'deepseek-chat', apiKey: 'k' });
+  expect(llmFromEnv({ ANBI_LLM_URL: 'https://gw.example.com', ANBI_LLM_PROTOCOL: 'anthropic', ANBI_LLM_FALLBACKS: 'off' })).toMatchObject({ protocol: 'anthropic', fallbacks: false });
+  expect(() => llmFromEnv({ ANBI_LLM_URL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' })).toThrow(/ANBI_LLM_MODEL/);
+  expect(() => llmFromEnv({ ANBI_LLM_URL: 'https://gw.example.com', ANBI_LLM_PROTOCOL: 'gemini', ANBI_LLM_MODEL: 'x' })).toThrow(/openai 或 anthropic/);
 });
 
 test('服务端问数（MCP 的 ask）：我们的 AI 查数、生成结果页，返回结论和链接；只读；可以追问', async () => {
@@ -545,7 +545,7 @@ test('服务端问数（MCP 的 ask）：我们的 AI 查数、生成结果页�
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   const mcp = async (method: string, params: object, user = 'viewer') => (await (await fetch(`${base}/mcp`, {
     method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-dcbi-user': user, 'x-forwarded-proto': 'https', 'x-forwarded-host': 'bi.example.com' }
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-anbi-user': user, 'x-forwarded-proto': 'https', 'x-forwarded-host': 'bi.example.com' }
   })).json()).result;
   try {
     const tools = (await mcp('tools/list', {})).tools;
@@ -560,7 +560,7 @@ test('服务端问数（MCP 的 ask）：我们的 AI 查数、生成结果页�
     expect(r.content[0].text).toBe(`浙江最高。\n查看图表：${s.shares[0].url}`);
     // 有效期由调用方指定（模型没传也按 3 天）
     expect(Date.parse(s.shares[0].expires_at) - Date.now()).toBeGreaterThan(2.9 * 86_400_000);
-    const opened = await (await fetch(`${base}/shares/${s.shares[0].url.split('=')[1]}`, { headers: { 'x-dcbi-user': 'analyst' } })).json();
+    const opened = await (await fetch(`${base}/shares/${s.shares[0].url.split('=')[1]}`, { headers: { 'x-anbi-user': 'analyst' } })).json();
     expect(opened.share).toMatchObject({ by: '只读访客', text: '浙江最高。', filters: [{ field: 'area', values: ['华东'] }] });
 
     // 发给模型的：服务端的 Key、问数用的提示词和业务口径、只读且没有界面专用的工具
@@ -583,9 +583,9 @@ test('服务端问数（MCP 的 ask）：我们的 AI 查数、生成结果页�
     expect((await mcp('tools/call', { name: 'ask', arguments: {} })).isError).toBe(true);
 
     // REST 和 OpenAPI 也有 ask
-    const doc = await (await fetch(`${base}/openapi.json`, { headers: { 'x-dcbi-user': 'viewer' } })).json();
+    const doc = await (await fetch(`${base}/openapi.json`, { headers: { 'x-anbi-user': 'viewer' } })).json();
     expect(doc.paths['/tools/ask'].post.summary).toBe('问数');
-    const rest = await (await fetch(`${base}/tools/ask`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dcbi-user': 'demo' }, body: JSON.stringify({ question: '今年华东各省销售额怎么样' }) })).json();
+    const rest = await (await fetch(`${base}/tools/ask`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-anbi-user': 'demo' }, body: JSON.stringify({ question: '今年华东各省销售额怎么样' }) })).json();
     expect(rest.result.shares[0].url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?s=/);
   } finally {
     app.api.close();

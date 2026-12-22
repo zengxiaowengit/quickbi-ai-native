@@ -9,7 +9,7 @@ export interface Snippet { id: string; title: string; note: string; text: string
 
 /** 按接口地址生成各种接入方式的配置（面板显示它们，也方便接入方在自己的页面或文档里复用） */
 export function connectSnippets(o: ConnectOptions, href = location.href): Snippet[] {
-  const api = new URL(o.api.replace(/\/?$/, '/'), href).href.replace(/\/$/, ''), mcp = `${api}/mcp`, name = o.name ?? 'dc-bi', h = o.header;
+  const api = new URL(o.api.replace(/\/?$/, '/'), href).href.replace(/\/$/, ''), mcp = `${api}/mcp`, name = o.name ?? 'anbi', h = o.header;
   const at = h?.indexOf(':') ?? -1, hk = h && at > 0 ? h.slice(0, at).trim() : '', hv = h && at > 0 ? h.slice(at + 1).trim() : '';
   const H = h ? ` -H "${h}"` : '';
   return [
@@ -23,8 +23,8 @@ export function connectSnippets(o: ConnectOptions, href = location.href): Snippe
       text: `curl${H} -X POST "${api}/tools/ask" -H "content-type: application/json" -d '{"question":"今年华东各省销售额怎么样"}'`
     }] : []),
     {
-      id: 'tools', title: '自己写的 Agent', note: '第一行拿到工具定义，直接放进模型请求的 tools：format=openai 适用于通义千问、DeepSeek、GLM 等 OpenAI 兼容模型，format=anthropic 适用于 Claude，不填是 MCP 的写法。模型要调用某个工具时，按第二行 POST 到对应的命令，请求体就是工具参数。同一个 x-dcbi-session 保留当前看板和条件。',
-      text: `curl${H} "${api}/tools?format=openai"\ncurl${H} -X POST "${api}/tools/list_datasets" -H "content-type: application/json" -H "x-dcbi-session: my-agent" -d '{}'`
+      id: 'tools', title: '自己写的 Agent', note: '第一行拿到工具定义，直接放进模型请求的 tools：format=openai 适用于通义千问、DeepSeek、GLM 等 OpenAI 兼容模型，format=anthropic 适用于 Claude，不填是 MCP 的写法。模型要调用某个工具时，按第二行 POST 到对应的命令，请求体就是工具参数。同一个 x-anbi-session 保留当前看板和条件。',
+      text: `curl${H} "${api}/tools?format=openai"\ncurl${H} -X POST "${api}/tools/list_datasets" -H "content-type: application/json" -H "x-anbi-session: my-agent" -d '{}'`
     }
   ];
 }

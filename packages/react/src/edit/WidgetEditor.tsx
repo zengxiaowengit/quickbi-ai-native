@@ -1,7 +1,7 @@
 // 组件编辑器：左边表单（数据 / 样式 / 交互 / JSON），右边实时预览。
 // 预览用草稿定义直接取数，不写配置；保存时新组件走 add_widget，已有组件只把改动的属性交给 update_widget。
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { CALC_NAME, clone, isTime, seriesDims, widgetPatch, type CalcFn, type Filter, type NumFormat, type WidgetDef, type WidgetStyle } from '@dc-bi/core';
+import { CALC_NAME, clone, isTime, seriesDims, widgetPatch, type CalcFn, type Filter, type NumFormat, type WidgetDef, type WidgetStyle } from '@anbi/core';
 import { WidgetBody } from '../Card';
 import { useEngine } from '../context';
 import { Icon } from '../icons';

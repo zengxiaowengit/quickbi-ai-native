@@ -1,5 +1,5 @@
 // 组件类型注册表：每种组件声明维度 / 指标个数、额外校验和取数逻辑。
-// 渲染在 @dc-bi/react 里按同名类型注册；新增组件类型 = 这里注册取数 + 界面层注册渲染。
+// 渲染在 @anbi/react 里按同名类型注册；新增组件类型 = 这里注册取数 + 界面层注册渲染。
 import type { Engine } from './engine';
 import type { CalcFn, Col, Dataset, Filter, Grain, QueryResult, Range, Row, SortSpec, StyleKey, ViewState, WidgetData, WidgetDef } from './types';
 import { addYears, fail, growth, periods, spanDays } from './util';

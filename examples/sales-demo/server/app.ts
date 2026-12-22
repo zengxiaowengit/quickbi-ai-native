@@ -4,13 +4,13 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { IncomingMessage } from 'node:http';
-import type { Settings, User } from '@dc-bi/core';
-import { createApi, createDataService, createRepo, openSqlite, type LlmProxy } from '@dc-bi/server';
+import type { Settings, User } from '@anbi/core';
+import { createApi, createDataService, createRepo, openSqlite, type LlmProxy } from '@anbi/server';
 import { createMockSource } from './mock-warehouse';
 import { seedConfig } from './seed';
 import { INSTRUCTIONS } from '../src/instructions';
 
-/** 演示用户：请求头 x-dcbi-user 选择身份（页面地址加 ?user=viewer 试只读）。生产环境从登录态获取 */
+/** 演示用户：请求头 x-anbi-user 选择身份（页面地址加 ?user=viewer 试只读）。生产环境从登录态获取 */
 export const USERS: Record<string, User & { edit: boolean }> = {
   demo: { id: 'demo', name: '示例用户', edit: true },
   analyst: { id: 'analyst', name: '分析师小王', edit: true },
@@ -19,16 +19,16 @@ export const USERS: Record<string, User & { edit: boolean }> = {
 export const settings: Partial<Settings> = { controls: ['date', 'area', 'type', 'channel', 'level'], trendColor: 'cn', defaultRange: 'year' };
 
 /**
- * 从环境变量读模型转发的配置；没有设置 DCBI_LLM_URL 时不启用。
+ * 从环境变量读模型转发的配置；没有设置 ANBI_LLM_URL 时不启用。
  * 接口格式不写时按地址判断：api.anthropic.com 用 anthropic，其余按 OpenAI 兼容（通义、DeepSeek、GLM、公司网关等）。
  */
 export function llmFromEnv(env: Record<string, string | undefined> = process.env): LlmProxy | undefined {
-  const url = env.DCBI_LLM_URL, p = env.DCBI_LLM_PROTOCOL, model = env.DCBI_LLM_MODEL || undefined;
+  const url = env.ANBI_LLM_URL, p = env.ANBI_LLM_PROTOCOL, model = env.ANBI_LLM_MODEL || undefined;
   if (!url) return undefined;
-  if (p && p !== 'openai' && p !== 'anthropic') throw new Error(`DCBI_LLM_PROTOCOL 只能是 openai 或 anthropic，现在是 ${p}`);
+  if (p && p !== 'openai' && p !== 'anthropic') throw new Error(`ANBI_LLM_PROTOCOL 只能是 openai 或 anthropic，现在是 ${p}`);
   const protocol: LlmProxy['protocol'] = p === 'openai' || p === 'anthropic' ? p : /anthropic\.com/.test(url) ? 'anthropic' : 'openai';
-  if (protocol === 'openai' && !model) throw new Error('OpenAI 兼容接口要写模型名：设置 DCBI_LLM_MODEL，如 qwen-plus、deepseek-chat、glm-4.6');
-  return { protocol, upstream: url, apiKey: env.DCBI_LLM_KEY || undefined, model, fallbacks: env.DCBI_LLM_FALLBACKS !== 'off', instructions: INSTRUCTIONS };
+  if (protocol === 'openai' && !model) throw new Error('OpenAI 兼容接口要写模型名：设置 ANBI_LLM_MODEL，如 qwen-plus、deepseek-chat、glm-4.6');
+  return { protocol, upstream: url, apiKey: env.ANBI_LLM_KEY || undefined, model, fallbacks: env.ANBI_LLM_FALLBACKS !== 'off', instructions: INSTRUCTIONS };
 }
 
 export async function createDemoApp(o: { db?: string; latency?: number; llm?: LlmProxy | null } = {}) {
@@ -38,13 +38,13 @@ export async function createDemoApp(o: { db?: string; latency?: number; llm?: Ll
   await repo.seed(seedConfig, '示例初始配置');
   const data = createDataService(repo, { source: () => mock });
   const mock = createMockSource(id => data.dataset(id), { latency: o.latency });
-  const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-dcbi-user'] ?? '')] ?? USERS.demo;
+  const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-anbi-user'] ?? '')] ?? USERS.demo;
   const api = createApi({
     repo, data, settings,
-    llm: o.llm === null ? undefined : o.llm ?? llmFromEnv(), publicUrl: process.env.DCBI_PUBLIC_URL || undefined,
+    llm: o.llm === null ? undefined : o.llm ?? llmFromEnv(), publicUrl: process.env.ANBI_PUBLIC_URL || undefined,
     auth: req => { const u = userOf(req); return { id: u.id, name: u.name }; },
     authorize: (u, action) => action === 'ai' || USERS[u.id]?.edit !== false,
-    onError: (e, req) => console.error(`[dc-bi] ${req.method} ${req.url}`, e)
+    onError: (e, req) => console.error(`[anbi] ${req.method} ${req.url}`, e)
   });
   return { api, repo, data, close: () => { api.close(); return repo.db.close(); } };
 }

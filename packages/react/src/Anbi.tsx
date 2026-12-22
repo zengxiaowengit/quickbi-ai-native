@@ -1,7 +1,7 @@
-// 展示端入口组件。接入方只需要：createEngine(...) 得到引擎，然后 <DcBI engine={engine} />。
+// 展示端入口组件。接入方只需要：createEngine(...) 得到引擎，然后 <Anbi engine={engine} />。
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Engine, ThemeMode } from '@dc-bi/core';
-import { docTitle, docOf } from '@dc-bi/core';
+import type { Engine, ThemeMode } from '@anbi/core';
+import { docTitle, docOf } from '@anbi/core';
 import { EngineContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type ConnectOptions, type MenuEntry, type Panel, type ShareView, type UI } from './context';
 import { WidgetDialog } from './Dialog';
 import { Confirm } from './edit/kit';
@@ -12,13 +12,13 @@ import { QueryBar } from './QueryBar';
 import { Chips, Empty, Grid, Head, Sidebar, TopBar } from './parts';
 import { useColors } from './theme';
 
-export interface DcBIProps {
+export interface AnbiProps {
   engine: Engine;
   /** 顶栏产品名 */
   brand?: ReactNode;
   /** 顶栏标签，如“示例数据”“测试环境” */
   tag?: ReactNode;
-  /** 右侧助手面板，通常是 @dc-bi/ai 的 <Assistant /> */
+  /** 右侧助手面板，通常是 @anbi/ai 的 <Assistant /> */
   assistant?: ReactNode;
   /** 顶栏右侧的自定义内容 */
   topExtra?: ReactNode;
@@ -34,13 +34,13 @@ export interface DcBIProps {
   share?: ShareView;
 }
 
-export function DcBI(p: DcBIProps) {
+export function Anbi(p: AnbiProps) {
   return <EngineContext.Provider value={p.engine}><Shell {...p} /></EngineContext.Provider>;
 }
 
 type Toast = { msg: string; action?: { label: string; run(): void }; n: number };
 
-function Shell(p: DcBIProps) {
+function Shell(p: AnbiProps) {
   const e = useEngine(), s = e.state, [root, setRoot] = useState<HTMLDivElement | null>(null), mode = p.theme ?? s.theme, colors = useColors(root, mode);
   const [toast, setToast] = useState<Toast | null>(null), [menu, setMenu] = useState<{ anchor: Anchor; items: MenuEntry[] } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [panel, setPanel] = useState<Panel | null>(null), [ask, setAsk] = useState<{ o: ConfirmRequest; done(ok: boolean): void } | null>(null);
@@ -65,7 +65,7 @@ function Shell(p: DcBIProps) {
   useEffect(() => {
     if (!embed || !root || parent === window) return;
     let last = 0;
-    const post = () => { const h = Math.ceil(root.scrollHeight); if (h !== last) { last = h; parent.postMessage({ type: 'dc-bi:height', height: h }, '*'); } };
+    const post = () => { const h = Math.ceil(root.scrollHeight); if (h !== last) { last = h; parent.postMessage({ type: 'anbi:height', height: h }, '*'); } };
     const ro = new ResizeObserver(post);
     ro.observe(root);
     post();
@@ -89,7 +89,7 @@ function Shell(p: DcBIProps) {
       showToast(`${(d.by as string[]).join('、') || '其他人'} 修改了${names}，已载入最新内容`, other ? { label: '打开', run: () => act('open_dashboard', { dashboard: other.slice(10) }) } : undefined);
     }
     if (type === 'page' && d?.focus) requestAnimationFrame(() => {
-      const el = document.getElementById(`dcbi-w-${d.focus}`);
+      const el = document.getElementById(`anbi-w-${d.focus}`);
       if (!el) return;
       el.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       el.classList.add('flash');
@@ -138,9 +138,9 @@ function Shell(p: DcBIProps) {
 
   const l = s.layout, ai = !!p.assistant;
   return (
-    <div ref={setRoot} className={`dcbi${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}${share ? ' shared' : ''}${embed ? ' embed' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
+    <div ref={setRoot} className={`anbi${l.fullscreen ? ' focus' : ''}${l.edit ? ' editing' : ''}${share ? ' shared' : ''}${embed ? ' embed' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
       <UIContext.Provider value={ui}>
-        {!embed && <TopBar brand={p.brand ?? '数据可视化'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} />}
+        {!embed && <TopBar brand={p.brand ?? 'ANBI'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} />}
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
           <Sidebar />
           <div className="veil" onClick={() => act('set_layout', { sidebar: innerWidth > 900 && l.sidebar, assistant: innerWidth > 1180 && l.assistant })} />

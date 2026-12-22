@@ -35,7 +35,7 @@ export function SharePanel({ widget, onClose }: { widget?: string; onClose(): vo
           </section>
           <section aria-label="嵌入代码">
             <h3>嵌入代码</h3>
-            <p className="note">放进别的系统的页面里。不显示顶栏；内容高度变化时会向宿主页面发送 {'{ type: "dc-bi:height", height }'} 消息，宿主可以据此调整 iframe 高度。</p>
+            <p className="note">放进别的系统的页面里。不显示顶栏；内容高度变化时会向宿主页面发送 {'{ type: "anbi:height", height }'} 消息，宿主可以据此调整 iframe 高度。</p>
             <div className="cbox"><pre><code>{link.embed}</code></pre><Copy text={link.embed} what="嵌入代码" /></div>
           </section>
           <p><a className="link" href={link.url} target="_blank" rel="noreferrer">在新窗口打开</a></p>

@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "dc-bi": { "type": "http", "url": "http://localhost:5181/api/mcp" }
+    "anbi": { "type": "http", "url": "http://localhost:5181/api/mcp" }
   }
 }

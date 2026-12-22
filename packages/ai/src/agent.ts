@@ -1,6 +1,6 @@
 // 与模型无关的部分：把引擎命令变成工具、系统提示词、每轮附带的界面状态，以及 Agent 接口。
 // 接入任何模型，只要实现 Agent 接口；工具执行一律走 engine.run(..., 'ai')，和界面操作同一条路径、同一份日志。
-import { AI_GUIDE, type CommandKind, type Engine, type Tool } from '@dc-bi/core';
+import { AI_GUIDE, type CommandKind, type Engine, type Tool } from '@anbi/core';
 
 export interface AgentStep {
   name: string;

@@ -1,4 +1,4 @@
-// 浏览器（或任何 JS 环境）调用数据可视化服务端的公共部分：超时、登录头、错误映射。
+// 浏览器（或任何 JS 环境）调用 ANBI 服务端的公共部分：超时、登录头、错误映射。
 import { BIError, ConflictError } from './util';
 
 export interface HttpOptions {

@@ -1,7 +1,7 @@
 // 数据集管理（语义层）：选 StarRocks 表 → 读字段 → 标出维度、指标、日期列 → 保存。
 // 保存走 save_dataset：校验字段、检查所有在用的看板，和 AI 建数据集是同一条命令。
 import { useMemo, useState } from 'react';
-import { checkDataset, clone, type Column, type Dataset, type DimDef, type MeasureDef } from '@dc-bi/core';
+import { checkDataset, clone, type Column, type Dataset, type DimDef, type MeasureDef } from '@anbi/core';
 import { useEngine } from '../context';
 import { Field, Group, Modal, Select, useRun } from './kit';
 

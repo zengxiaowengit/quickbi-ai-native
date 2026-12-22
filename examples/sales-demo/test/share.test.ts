@@ -1,6 +1,6 @@
 // 分享：share 命令（看板、组件、问数结果页）、有效期、打开时按当前配置拼看板，以及分享页的只读引擎。
 import { describe, expect, test } from 'vitest';
-import { createEngine, createMemoryStore, builtinWidgets, SHARE_BOARD, shareConfig, type MemoryStore } from '@dc-bi/core';
+import { createEngine, createMemoryStore, builtinWidgets, SHARE_BOARD, shareConfig, type MemoryStore } from '@anbi/core';
 import { sales, seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 

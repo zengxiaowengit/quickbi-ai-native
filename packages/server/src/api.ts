@@ -1,4 +1,4 @@
-// 数据可视化服务端 HTTP 接口（Node 内置 http，不依赖框架；Express / Koa / Vite 中间件都能挂）。
+// ANBI 服务端 HTTP 接口（Node 内置 http，不依赖框架；Express / Koa / Vite 中间件都能挂）。
 // 挂在 /api 下时的路由：
 //   GET  /health                               免登录健康检查     GET  /me                 当前用户、能否编辑、全局设置
 //   GET  /config                               配置快照           POST /config/commit      提交改动（乐观锁，冲突 409）
@@ -8,14 +8,14 @@
 //   GET|PUT /prefs                             个人偏好
 //   POST /shares、GET /shares/<id>             分享链接：保存；打开（过期 410），返回要显示的看板和数据集
 //   POST /data/date-range|values|query|detail|columns              查询服务
-//   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-dcbi-session）；format=anthropic|openai 直接给出函数调用格式
+//   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-anbi-session）；format=anthropic|openai 直接给出函数调用格式
 //   GET  /openapi.json                         同一批命令的 OpenAPI 文档，Agent 平台一键导入
 //   POST /mcp                                  MCP（Streamable HTTP），给支持 MCP 的客户端用
 //   ask（MCP 工具，也是 POST /tools/ask）        服务端问数：配置了 llm 时提供，回答 + 结果页链接
 //   POST /llm/chat/completions | /llm/v1/messages  页面助手的模型转发（配置了 llm 时，按上游格式二选一），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type User, type WidgetType } from '@dc-bi/core';
+import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type User, type WidgetType } from '@anbi/core';
 import type { DataService } from './data';
 import { ASK_TOOL, createAsk } from './ask';
 import { handleMcp } from './mcp';
@@ -124,15 +124,15 @@ function openapi(tools: ToolDef[], titles: Record<string, { kind: string; title:
   return {
     openapi: '3.0.3',
     info: {
-      title: '数据可视化命令接口', version,
+      title: 'ANBI 命令接口', version,
       // 规则说明和 MCP 的 instructions 是同一份：Agent 平台把它当作系统提示词即可
-      description: `查数、看板浏览和编辑、数据集、版本回滚。和界面上的按钮是同一批命令，走同一套校验，修改实时出现在所有打开的页面上。同一个会话（请求头 x-dcbi-session）保留当前看板和查询条件。\n\n${AI_GUIDE}`
+      description: `查数、看板浏览和编辑、数据集、版本回滚。和界面上的按钮是同一批命令，走同一套校验，修改实时出现在所有打开的页面上。同一个会话（请求头 x-anbi-session）保留当前看板和查询条件。\n\n${AI_GUIDE}`
     },
     servers: [{ url }],
     paths: Object.fromEntries(tools.map(t => [`/tools/${t.name}`, {
       post: {
         operationId: t.name, summary: titles[t.name]?.title ?? t.name, description: t.description, tags: [titles[t.name]?.kind ?? 'read'],
-        parameters: [{ name: 'x-dcbi-session', in: 'header', required: false, description: '会话 id。同一会话保留当前看板和查询条件；不传时每个用户一个默认会话', schema: { type: 'string' } }],
+        parameters: [{ name: 'x-anbi-session', in: 'header', required: false, description: '会话 id。同一会话保留当前看板和查询条件；不传时每个用户一个默认会话', schema: { type: 'string' } }],
         requestBody: { required: true, content: { 'application/json': { schema: t.inputSchema } } },
         responses: { 200: { description: '成功', content: { 'application/json': { schema: { type: 'object', properties: { result: { description: '命令的返回值' } } } } } }, default: ERR }
       }
@@ -228,11 +228,11 @@ export function createApi(o: ApiOptions) {
     }
     if (m === 'POST' && path.startsWith('/tools/')) {
       await need('ai');
-      const name = decodeURIComponent(path.slice(7)), sid = String(req.headers['x-dcbi-session'] ?? `api:${user.id}`);
+      const name = decodeURIComponent(path.slice(7)), sid = String(req.headers['x-anbi-session'] ?? `api:${user.id}`);
       if (!Object.hasOwn(titles, name)) throw new HttpError(404, `没有命令 ${name}`);
       if (name === 'ask' && asker) return send(res, 200, { result: await asker.ask(user, await body(), { req, page: pageOf(req, path) }) });
-      const result = await sessions.call(sid, user, name, await body(), String(req.headers['x-dcbi-actor'] ?? 'ai'), { page: pageOf(req, path) });
-      return send(res, 200, { result }, { 'x-dcbi-session': sid });
+      const result = await sessions.call(sid, user, name, await body(), String(req.headers['x-anbi-actor'] ?? 'ai'), { page: pageOf(req, path) });
+      return send(res, 200, { result }, { 'x-anbi-session': sid });
     }
     throw new HttpError(404, `没有接口 ${m} ${path}`);
   }

@@ -1,5 +1,5 @@
 {
-  "name": "@dc-bi/example-sales",
+  "name": "@anbi/example-sales",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,11 +8,11 @@
     "start": "node dist-server/main.js"
   },
   "dependencies": {
-    "@dc-bi/ai": "workspace:*",
-    "@dc-bi/core": "workspace:*",
-    "@dc-bi/react": "workspace:*",
+    "@anbi/ai": "workspace:*",
+    "@anbi/core": "workspace:*",
+    "@anbi/react": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@dc-bi/server": "workspace:*"
+    "@anbi/server": "workspace:*"
   }
 }

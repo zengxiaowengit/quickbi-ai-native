@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Engine, WidgetDef } from '@dc-bi/core';
+import type { Engine, WidgetDef } from '@anbi/core';
 import { charts } from '../src/widgets/charts';
 import { measureColors } from '../src/widgets/palette';
 import { renderers } from '../src/widgets/registry';

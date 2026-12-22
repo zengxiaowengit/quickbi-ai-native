@@ -3,15 +3,15 @@
 // 只读：问数会话不给修改类命令。数据按提问人的身份查（StarRocks 权限照常生效）。
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { ASK_PROMPT, type Agent } from '@dc-bi/ai';
-import { BIError, embedCode, fail, type Engine, type Tool, type User } from '@dc-bi/core';
+import { ASK_PROMPT, type Agent } from '@anbi/ai';
+import { BIError, embedCode, fail, type Engine, type Tool, type User } from '@anbi/core';
 import type { LlmProxy } from './api';
 import type { Repo } from './repo';
 import type { Sessions } from './sessions';
 
 export const ASK_TOOL: Tool & { title: string } = {
   name: 'ask', title: '问数',
-  description: '用自然语言问数据问题，由数据可视化系统自己的 AI 查数并回答。返回结论 text，以及结果页 shares（每项有 url 和 iframe 嵌入代码 embed；手机、电脑都能打开，打开时按打开人的权限实时查数）。追问时把上次返回的 conversation 传回来。',
+  description: '用自然语言问数据问题，由 ANBI 系统自己的 AI 查数并回答。返回结论 text，以及结果页 shares（每项有 url 和 iframe 嵌入代码 embed；手机、电脑都能打开，打开时按打开人的权限实时查数）。追问时把上次返回的 conversation 传回来。',
   inputSchema: {
     type: 'object',
     properties: {
@@ -40,10 +40,10 @@ export function createAsk(o: { llm: LlmProxy; sessions: Sessions; repo: Repo; tt
   async function makeAgent(engine: Engine, user: User, req: IncomingMessage): Promise<Agent> {
     const x = o.llm, headers = x.headers?.(user, req), common = { system: ASK_PROMPT, headless: true, instructions: x.instructions };
     if (x.protocol === 'openai') {
-      const { createOpenAIAgent } = await import('@dc-bi/ai/openai');
+      const { createOpenAIAgent } = await import('@anbi/ai/openai');
       return createOpenAIAgent(engine, { ...common, baseURL: x.upstream, model: x.model ?? fail('服务端没有配置模型名（llm.model）'), apiKey: x.apiKey, headers });
     }
-    const { createClaudeAgent } = await import('@dc-bi/ai/claude');
+    const { createClaudeAgent } = await import('@anbi/ai/claude');
     return createClaudeAgent(engine, { ...common, baseURL: x.upstream, apiKey: x.apiKey, model: x.model, fallbacks: x.fallbacks, defaultHeaders: headers });
   }
 

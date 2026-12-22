@@ -1,5 +1,5 @@
 // 导出：CSV 数据和 PNG 图片。下载方式可由接入方替换（例如在 Claude 工件里用 downloads 能力）。
-import type { Col, Engine, Host, Row, WidgetDef } from '@dc-bi/core';
+import type { Col, Engine, Host, Row, WidgetDef } from '@anbi/core';
 import { chartInstances } from './widgets/EChart';
 import { readColors } from './theme';
 

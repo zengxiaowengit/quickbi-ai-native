@@ -2,7 +2,7 @@
 //   - 只用文本协议（query），不用 execute / PREPARE：预编译语句不会应用 Ranger 的行过滤和脱敏（StarRocks #78176）
 //   - 每次查询用新连接，用完断开，不放回连接池：切换过身份的连接不能给下一个人用（#81876）
 // 不依赖具体驱动，传入 mysql2/promise 的 createConnection 即可。
-import { fail, type Row, type User } from '@dc-bi/core';
+import { fail, type Row, type User } from '@anbi/core';
 
 /** mysql2/promise 的 Connection 里用到的部分 */
 export interface StarRocksConnection {

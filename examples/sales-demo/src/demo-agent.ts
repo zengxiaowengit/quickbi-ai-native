@@ -1,8 +1,8 @@
 // 示例用的“演示助手”：没有接模型服务时，用关键词匹配几类常见说法，演示 AI 如何通过命令操作看板。
 // 它和真实模型走同一套工具（engineToolset → engine.run(..., 'ai')），界面上看到的步骤、日志、撤销都一样。
 // 指标和维度按当前数据集的名称认（另有示例数据集的几个口语说法），所以新建的数据集和看板也能问；真实使用请配置模型网关（见 README）。
-import { CALC_NAME, PRESETS, isTime, type CalcFn, type Engine, type Filter, type PresetKey, type WidgetDef } from '@dc-bi/core';
-import { engineToolset, type Agent, type SendOptions } from '@dc-bi/ai';
+import { CALC_NAME, PRESETS, isTime, type CalcFn, type Engine, type Filter, type PresetKey, type WidgetDef } from '@anbi/core';
+import { engineToolset, type Agent, type SendOptions } from '@anbi/ai';
 
 const MEASURE_WORDS: [RegExp, string][] = [
   [/利润率|毛利率/, 'rate'], [/客单价/, 'price'], [/运输成本|运费/, 'cost'],

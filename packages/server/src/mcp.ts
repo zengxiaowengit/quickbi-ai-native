@@ -1,7 +1,7 @@
 // MCP（Model Context Protocol）服务端，Streamable HTTP 传输、JSON 响应模式。
 // Claude Code 等客户端连上 /api/mcp 后，就能用和界面同一批命令查数、建看板、改配置、查历史、回滚。
 // 只实现工具相关的方法：initialize、tools/list、tools/call、ping。
-import { AI_GUIDE, type Tool, type User } from '@dc-bi/core';
+import { AI_GUIDE, type Tool, type User } from '@anbi/core';
 import type { AskResult } from './ask';
 import type { Sessions } from './sessions';
 
@@ -35,7 +35,7 @@ export async function handleMcp(msg: RpcReq, ctx: {
       return ok({
         protocolVersion: MCP_VERSIONS.includes(want) ? want : MCP_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'dc-bi', title: '数据可视化', version: ctx.version },
+        serverInfo: { name: 'anbi', title: 'ANBI', version: ctx.version },
         instructions: AI_GUIDE
       });
     }

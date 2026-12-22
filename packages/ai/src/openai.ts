@@ -1,7 +1,7 @@
 // OpenAI 兼容适配器：Chat Completions 接口 + 手写工具循环（流式）。
 // 通义千问、DeepSeek、智谱 GLM、Kimi、豆包、vLLM、Ollama 以及大多数公司模型网关都提供这个格式，接哪家只换地址和模型名。
 // 不依赖任何 SDK，只用 fetch。部署同 Claude 适配器：浏览器不保存 Key，baseURL 指向本服务的 /llm 转发或公司网关。
-import type { Engine } from '@dc-bi/core';
+import type { Engine } from '@anbi/core';
 import { engineToolset, SYSTEM_PROMPT, turnContext, type Agent, type SendOptions } from './agent';
 
 export interface OpenAIAgentOptions {

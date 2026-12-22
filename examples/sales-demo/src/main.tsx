@@ -1,16 +1,16 @@
 // 示例前端：连示例服务端（/api）。配置存在服务端数据库里，数据由服务端查询；人在界面上的操作和 AI 的操作走同一批命令。
 import { createRoot } from 'react-dom/client';
-import { BIError, createEngine, createHttpSource, createHttpStore, openShare, SHARE_BOARD, shareConfig, type Engine, type Settings, type ThemeMode, type User } from '@dc-bi/core';
-import { DcBI } from '@dc-bi/react';
-import { Assistant, type Agent } from '@dc-bi/ai';
-import '@dc-bi/react/styles.css';
-import '@dc-bi/ai/styles.css';
+import { BIError, createEngine, createHttpSource, createHttpStore, openShare, SHARE_BOARD, shareConfig, type Engine, type Settings, type ThemeMode, type User } from '@anbi/core';
+import { Anbi } from '@anbi/react';
+import { Assistant, type Agent } from '@anbi/ai';
+import '@anbi/react/styles.css';
+import '@anbi/ai/styles.css';
 import { createDemoAgent } from './demo-agent';
 import { INSTRUCTIONS } from './instructions';
 
 /** 演示用：地址加 ?user=viewer（只读）或 ?user=analyst 切换身份。生产环境由登录态决定，不需要这个头 */
 const who = new URLSearchParams(location.search).get('user');
-const headers = (): Record<string, string> => (who ? { 'x-dcbi-user': who } : {});
+const headers = (): Record<string, string> => (who ? { 'x-anbi-user': who } : {});
 
 type AssistantInfo = { protocol: 'openai' | 'anthropic'; path: string; model: string | null; fallbacks: boolean } | null;
 /**
@@ -21,10 +21,10 @@ async function makeAgent(engine: Engine, info: AssistantInfo): Promise<Agent> {
   if (!info) return createDemoAgent(engine);
   const baseURL = new URL(`./api${info.path}`, location.href).href;
   if (info.protocol === 'openai') {
-    const { createOpenAIAgent } = await import('@dc-bi/ai/openai');
+    const { createOpenAIAgent } = await import('@anbi/ai/openai');
     return createOpenAIAgent(engine, { baseURL, model: info.model ?? '', headers: headers(), instructions: INSTRUCTIONS });
   }
-  const { createClaudeAgent } = await import('@dc-bi/ai/claude');
+  const { createClaudeAgent } = await import('@anbi/ai/claude');
   return createClaudeAgent(engine, { baseURL, defaultHeaders: headers(), model: info.model ?? undefined, fallbacks: info.fallbacks, instructions: INSTRUCTIONS });
 }
 
@@ -57,7 +57,7 @@ async function sharePage(id: string, me: Me) {
   const http = { baseUrl: './api', headers }, embed = params.get('embed') === '1', theme = params.get('theme');
   const opened = await openShare(http, id).catch((e: BIError) => {
     const [title, text] = e.status === 410 ? ['链接已过期', '请联系分享人重新分享。'] : e.status === 404 ? ['打不开这个链接', e.message] : ['加载失败', e.message];
-    createRoot(document.getElementById('root')!).render(<div className="dcbi"><main><div className="blank big"><h1>{title}</h1><p>{text}</p></div></main></div>);
+    createRoot(document.getElementById('root')!).render(<div className="anbi"><main><div className="blank big"><h1>{title}</h1><p>{text}</p></div></main></div>);
     return null;
   });
   if (!opened) return;
@@ -69,11 +69,11 @@ async function sharePage(id: string, me: Me) {
   if (prefs?.theme) engine.state.theme = prefs.theme;
   // 打开时用分享时的条件；快捷区间（本月、近 30 天……）按打开时的数据重新算
   await engine.run('set_query', { range: s.range.preset ? { preset: s.range.preset } : { from: s.range.from, to: s.range.to }, filters: s.filters }).catch(() => {});
-  Object.assign(window, { dcbi: engine });
-  document.title = `${s.title} · 数据可视化`;
+  Object.assign(window, { anbi: engine });
+  document.title = `${s.title} · ANBI`;
   const fixed = theme === 'light' || theme === 'dark' ? (theme as ThemeMode) : undefined;
   createRoot(document.getElementById('root')!).render(
-    <DcBI engine={engine} brand="数据可视化" tag="分享" theme={fixed} share={{ text: s.text, expiresAt: s.expiresAt, embed, ...(s.board && { open: `./#${encodeURIComponent(s.board)}` }) }} />
+    <Anbi engine={engine} brand="ANBI" tag="分享" theme={fixed} share={{ text: s.text, expiresAt: s.expiresAt, embed, ...(s.board && { open: `./#${encodeURIComponent(s.board)}` }) }} />
   );
 }
 
@@ -91,8 +91,8 @@ async function main() {
     user: me.user, canEdit: me.canEdit, settings: me.settings,
     layout: { sidebar: innerWidth > 900, assistant: innerWidth > 1280 }
   }, dash);
-  // 浏览器里的自动化入口：浏览器类智能体或调试时可直接 dcbi.run('set_query', {...}, 'ai')
-  Object.assign(window, { dcbi: engine });
+  // 浏览器里的自动化入口：浏览器类智能体或调试时可直接 anbi.run('set_query', {...}, 'ai')
+  Object.assign(window, { anbi: engine });
   const assistant = (
     <Assistant
       agent={await makeAgent(engine, me.assistant ?? null)}
@@ -100,7 +100,7 @@ async function main() {
     />
   );
   // connect：目录底部“AI 接入”里给出 MCP、OpenAPI、工具接口的地址和一键复制的命令
-  createRoot(document.getElementById('root')!).render(<DcBI engine={engine} brand="数据可视化" tag="示例数据" assistant={assistant} connect={me.canAi ? { api: './api', ask: !!me.assistant } : undefined} />);
+  createRoot(document.getElementById('root')!).render(<Anbi engine={engine} brand="ANBI" tag="示例数据" assistant={assistant} connect={me.canAi ? { api: './api', ask: !!me.assistant } : undefined} />);
 }
 
 main().catch(e => {

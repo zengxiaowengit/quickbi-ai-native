@@ -26,18 +26,18 @@ pnpm dev          # http://localhost:5181
 
 - 自带模拟数仓和几个示例看板，不需要连 StarRocks。
 - 地址加 `?user=viewer` 是只读用户，加 `?user=analyst` 是另一个能编辑的用户，可以开两个窗口看实时同步。
-- 根目录的 `.mcp.json` 已经配好了本地服务（`dc-bi`）：用支持项目级 MCP 配置的客户端（如 Claude Code）打开这个仓库，确认启用后就能直接查数、改本地看板（要先 `pnpm dev`）。
+- 根目录的 `.mcp.json` 已经配好了本地服务（`anbi`）：用支持项目级 MCP 配置的客户端（如 Claude Code）打开这个仓库，确认启用后就能直接查数、改本地看板（要先 `pnpm dev`）。
 
 ## 2. 接自己的环境
 
 接入方做一次。示例服务端在 `examples/sales-demo/server/app.ts`，要换的只有三处：
 
 ```ts
-import { createApi, createDataService, createRepo, mysqlDb, openSqlite, starrocks } from '@dc-bi/server';
+import { createApi, createDataService, createRepo, mysqlDb, openSqlite, starrocks } from '@anbi/server';
 import mysql from 'mysql2/promise';
 
 // ① 配置库：单实例用 SQLite 文件；多实例用 MySQL
-const repo = await createRepo(openSqlite('/data/dc-bi.db'));   // 或 createRepo(mysqlDb(pool))
+const repo = await createRepo(openSqlite('/data/anbi.db'));   // 或 createRepo(mysqlDb(pool))
 
 // ② 取数：以当前用户的身份查 StarRocks，行列权限由 SR 生效
 const data = createDataService(repo, {
@@ -72,20 +72,20 @@ const api = createApi({
 ```bash
 cp examples/sales-demo/.env.example examples/sales-demo/.env.local    # 然后编辑 .env.local
 # 或者直接在启动命令前设置，例如：
-DCBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 DCBI_LLM_MODEL=qwen-plus DCBI_LLM_KEY=sk-... pnpm dev
+ANBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 ANBI_LLM_MODEL=qwen-plus ANBI_LLM_KEY=sk-... pnpm dev
 ```
 
 | 变量 | 说明 |
 |---|---|
-| `DCBI_LLM_URL` | 模型接口地址。设置了就启用模型助手 |
-| `DCBI_LLM_MODEL` | 模型名。OpenAI 兼容接口必填（如 `qwen-plus`、`deepseek-chat`、`glm-4.6`）；Anthropic 不填默认 `claude-opus-5-5` |
-| `DCBI_LLM_KEY` | 上游要的 Key，只留在服务端。网关自己注入 Key 时不填 |
-| `DCBI_LLM_PROTOCOL` | 接口格式 `openai` 或 `anthropic`。不填时按地址判断：`api.anthropic.com` 是 anthropic，其余都按 openai |
-| `DCBI_LLM_FALLBACKS` | 只对 anthropic：网关不支持 beta 参数时设为 `off`，关闭拒答后自动换模型 |
+| `ANBI_LLM_URL` | 模型接口地址。设置了就启用模型助手 |
+| `ANBI_LLM_MODEL` | 模型名。OpenAI 兼容接口必填（如 `qwen-plus`、`deepseek-chat`、`glm-4.6`）；Anthropic 不填默认 `claude-opus-5-5` |
+| `ANBI_LLM_KEY` | 上游要的 Key，只留在服务端。网关自己注入 Key 时不填 |
+| `ANBI_LLM_PROTOCOL` | 接口格式 `openai` 或 `anthropic`。不填时按地址判断：`api.anthropic.com` 是 anthropic，其余都按 openai |
+| `ANBI_LLM_FALLBACKS` | 只对 anthropic：网关不支持 beta 参数时设为 `off`，关闭拒答后自动换模型 |
 
 常见地址（OpenAI 兼容接口写到版本号为止，系统会在后面接 `/chat/completions`）：
 
-| 模型 | `DCBI_LLM_URL` |
+| 模型 | `ANBI_LLM_URL` |
 |---|---|
 | 公司模型网关 | 网关给的地址，如 `https://llm-gateway.example.com/v1` |
 | 通义千问 | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
@@ -98,7 +98,7 @@ DCBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 DCBI_LLM_MODEL=qw
 
 原理：浏览器把请求发到本系统的 `/api/llm/...`（OpenAI 兼容是 `/api/llm/chat/completions`，Anthropic 是 `/api/llm/v1/messages`），服务端加上 Key 转发给上游，流式结果原样返回。只有能用 AI 接口的用户能调用，别的网站发来的请求会被拒绝。页面启动时读 `/api/me` 里的 `assistant`，按其中的 `protocol` 选适配器，自动换成模型助手（助手标题旁显示模型名）。
 
-自己写服务端时，对应的是 `createApi({ llm: { protocol, upstream, apiKey, model } })`。页面上用 `@dc-bi/ai/openai` 的 `createOpenAIAgent` 或 `@dc-bi/ai/claude` 的 `createClaudeAgent`；业务口径（如“毛利指利润金额”）写在它们的 `instructions` 里，见 `examples/sales-demo/src/main.tsx`。别的接口格式：实现 `Agent` 接口（`send` / `reset` / `label`），工具执行用 `engineToolset(engine).run`。
+自己写服务端时，对应的是 `createApi({ llm: { protocol, upstream, apiKey, model } })`。页面上用 `@anbi/ai/openai` 的 `createOpenAIAgent` 或 `@anbi/ai/claude` 的 `createClaudeAgent`；业务口径（如“毛利指利润金额”）写在它们的 `instructions` 里，见 `examples/sales-demo/src/main.tsx`。别的接口格式：实现 `Agent` 接口（`send` / `reset` / `label`），工具执行用 `engineToolset(engine).run`。
 
 ## 5. 让外部 AI 操作 BI（MCP）
 
@@ -108,10 +108,10 @@ DCBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 DCBI_LLM_MODEL=qw
 - **Claude Code**：一条命令，之后所有项目都能用：
 
   ```bash
-  claude mcp add --transport http --scope user dc-bi https://<部署地址>/api/mcp
+  claude mcp add --transport http --scope user anbi https://<部署地址>/api/mcp
   ```
 - **团队共享**：把面板里的 `.mcp.json` 放进代码仓库根目录，支持项目级 MCP 配置的客户端（如 Claude Code）打开项目时会提示启用。
-- **身份**：MCP 请求和页面请求一样经过 `auth`。部署在登录网关后面、要在系统外带认证头时，接入方给 `<DcBI connect={{ api: './api', header: 'Authorization: Bearer <令牌>' }}>`，面板给出的命令里就会带上这个头。
+- **身份**：MCP 请求和页面请求一样经过 `auth`。部署在登录网关后面、要在系统外带认证头时，接入方给 `<Anbi connect={{ api: './api', header: 'Authorization: Bearer <令牌>' }}>`，面板给出的命令里就会带上这个头。
 - 连上之后可以直接说：“列出所有看板”“经营总览的销售趋势改成按周”“检查一下区域分析”。只读用户只拿到查看类工具。
 
 ## 6. 接到 Agent 平台或自己的 Agent（tools）
@@ -122,12 +122,12 @@ DCBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 DCBI_LLM_MODEL=qw
 
 1. `GET /api/tools?format=openai` 拿到工具定义，直接放进模型请求的 `tools`。`openai` 适用于通义千问、DeepSeek、GLM 等 OpenAI 兼容模型，`anthropic` 适用于 Claude，不填是 MCP 的写法。返回里的 `guide` 是规则说明，放进系统提示词。
 2. 模型要调用工具时，`POST /api/tools/<工具名>`，请求体就是工具参数：成功返回 `{ result }`，出错返回 `{ message }`。出错信息里带着可用的取值，原样交给模型，它会自己改正。
-3. 同一段对话用同一个请求头 `x-dcbi-session`，服务端会保留当前看板和查询条件。
+3. 同一段对话用同一个请求头 `x-anbi-session`，服务端会保留当前看板和查询条件。
 
 ```bash
 curl "https://<部署地址>/api/tools?format=openai"
 curl -X POST "https://<部署地址>/api/tools/query_data" -H "content-type: application/json" \
-  -H "x-dcbi-session: my-agent" -d '{"dims":["area"],"measures":["amount"],"sort":"amount","limit":5}'
+  -H "x-anbi-session: my-agent" -d '{"dims":["area"],"measures":["amount"],"sort":"amount","limit":5}'
 ```
 
 循环的写法：
@@ -137,7 +137,7 @@ tools, guide ← GET /api/tools?format=openai（或 anthropic）
 loop:
   回复 ← 模型(system = guide, tools, 对话)
   回复里没有工具调用 → 结束
-  每个工具调用：结果 ← POST /api/tools/<name>（请求体 = 参数，带 x-dcbi-session）
+  每个工具调用：结果 ← POST /api/tools/<name>（请求体 = 参数，带 x-anbi-session）
   把结果（或出错的 message）作为工具结果追加到对话
 ```
 
@@ -148,7 +148,7 @@ loop:
 典型场景：用户在手机 App 里问“今年华东各省销售额怎么样”，App 显示结论，下面是可以点、可以筛选的图。分两步：**问数由我们来答（MCP 的 `ask`）**，**结果页由 App 自己选怎么显示（链接或 iframe）**。
 
 ```
-手机 App ──MCP 调 ask──→ dc-bi：我们的 AI 查数（只读，按提问人的权限）→ 生成结果页
+手机 App ──MCP 调 ask──→ anbi：我们的 AI 查数（只读，按提问人的权限）→ 生成结果页
          ←── text（结论）+ shares[]（url、embed）+ conversation（追问用）
 显示：url 用浏览器或 WebView 打开；或者把 embed（iframe）放进 App 的页面
 ```
@@ -179,14 +179,14 @@ loop:
 | 方式 | 做法 | 适合 |
 |---|---|---|
 | 链接 | 用浏览器或 App 的 WebView 打开 `url` | 最快接入、原生 App、发到群里 |
-| iframe 嵌入 | 把 `embed` 放进页面。嵌入模式不显示顶栏；内容高度变化时向宿主发 `{ type: 'dc-bi:height', height }`，宿主据此调整 iframe 高度 | 自己的 H5 问数界面，图和对话排在一起 |
+| iframe 嵌入 | 把 `embed` 放进页面。嵌入模式不显示顶栏；内容高度变化时向宿主发 `{ type: 'anbi:height', height }`，宿主据此调整 iframe 高度 | 自己的 H5 问数界面，图和对话排在一起 |
 
-结果页在手机上自动是手机布局；能筛选、联动、下钻、看数据。地址加 `theme=dark` 或 `theme=light` 固定主题。打开链接的人要能登录本系统（嵌进别的网站时把那个站点加进 `DCBI_FRAME`），看到的数据按打开人自己的权限实时查，不是截图。
+结果页在手机上自动是手机布局；能筛选、联动、下钻、看数据。地址加 `theme=dark` 或 `theme=light` 固定主题。打开链接的人要能登录本系统（嵌进别的网站时把那个站点加进 `ANBI_FRAME`），看到的数据按打开人自己的权限实时查，不是截图。
 
 ```js
 // 宿主页面：按嵌入页的内容调整 iframe 高度
 addEventListener('message', e => {
-  if (e.origin === 'https://<部署地址的域名>' && e.data?.type === 'dc-bi:height') iframe.style.height = e.data.height + 'px';
+  if (e.origin === 'https://<部署地址的域名>' && e.data?.type === 'anbi:height') iframe.style.height = e.data.height + 'px';
 });
 ```
 
@@ -196,14 +196,14 @@ addEventListener('message', e => {
 
 **整个系统嵌进别的系统**
 
-- iframe：地址是 `https://<部署地址>/#<看板 id>`。默认只允许同源页面嵌入，要嵌进别的网站时设置 `DCBI_FRAME`（允许嵌入的站点，空格分隔）。
-- React 组件：自己就是 React 的系统直接用 `<DcBI engine={engine} theme="light" hash={false} />`，写法见 `examples/sales-demo/src/main.tsx`。
+- iframe：地址是 `https://<部署地址>/#<看板 id>`。默认只允许同源页面嵌入，要嵌进别的网站时设置 `ANBI_FRAME`（允许嵌入的站点，空格分隔）。
+- React 组件：自己就是 React 的系统直接用 `<Anbi engine={engine} theme="light" hash={false} />`，写法见 `examples/sales-demo/src/main.tsx`。
 
 ## 8. 上线
 
 ```bash
 pnpm build
-PORT=8080 DCBI_DB=/data/dc-bi.db node examples/sales-demo/dist-server/main.js
+PORT=8080 ANBI_DB=/data/anbi.db node examples/sales-demo/dist-server/main.js
 ```
 
 一个 Node 进程同时提供页面和接口，运行时只依赖 Node 自带模块（接 MySQL、StarRocks 时另装 `mysql2`）。启动目录下有 `.env.local` 时会读进来。
@@ -211,11 +211,11 @@ PORT=8080 DCBI_DB=/data/dc-bi.db node examples/sales-demo/dist-server/main.js
 | 变量 | 说明 |
 |---|---|
 | `PORT` | 端口，默认 8080 |
-| `DCBI_DB` | 配置库文件，默认 `.data/dc-bi.db` |
-| `DCBI_STATIC` | 页面目录，默认 `dist-server` 旁边的 `dist` |
-| `DCBI_PUBLIC_URL` | 对外的接口地址，如 `https://bi.example.com/api`。反向代理没有传 `X-Forwarded-Host` / `X-Forwarded-Proto` 时要填，OpenAPI 文档和分享链接里的地址用它（分享链接是它的上一级加 `?s=<id>`） |
-| `DCBI_FRAME` | 允许用 iframe 嵌入的站点 |
-| `DCBI_LLM_*` | 页面助手的模型，见第 4 步 |
+| `ANBI_DB` | 配置库文件，默认 `.data/anbi.db` |
+| `ANBI_STATIC` | 页面目录，默认 `dist-server` 旁边的 `dist` |
+| `ANBI_PUBLIC_URL` | 对外的接口地址，如 `https://bi.example.com/api`。反向代理没有传 `X-Forwarded-Host` / `X-Forwarded-Proto` 时要填，OpenAPI 文档和分享链接里的地址用它（分享链接是它的上一级加 `?s=<id>`） |
+| `ANBI_FRAME` | 允许用 iframe 嵌入的站点 |
+| `ANBI_LLM_*` | 页面助手的模型，见第 4 步 |
 
 - 健康检查：`GET /api/health`（不需要登录），返回当前修订号。
 - 多实例部署用 MySQL 配置库，另外要把各实例的提交广播出去，见 [已知限制](ARCHITECTURE.md#已知限制和后续工作)。
@@ -227,14 +227,14 @@ PORT=8080 DCBI_DB=/data/dc-bi.db node examples/sales-demo/dist-server/main.js
 | 接口返回 401“请先登录” | `auth` 返回了 null。检查登录态有没有带到 `/api` |
 | MCP 返回 403“不允许来自 … 的请求” | 浏览器从别的网站发起了请求。确实需要时把那个来源加进 `createApi({ allowedOrigins })` |
 | 修改返回 409 | 别人先改了同一个看板。页面会自动载入最新内容并提示；AI 会重新读取后再改 |
-| 助手标题旁显示“演示（无模型）” | 服务端没有设置 `DCBI_LLM_URL`（`/api/me` 里 `assistant` 是 null） |
-| 助手提示“连不上模型服务” | `DCBI_LLM_URL` 写错，或服务端访问不到网关 |
-| 启动时报“要写模型名” | OpenAI 兼容接口没有设 `DCBI_LLM_MODEL` |
-| 助手提示“模型服务出错（404）” | 地址多写或少写了 `/v1`：OpenAI 兼容接口写到版本号为止；也可能是 `DCBI_LLM_PROTOCOL` 和上游格式不一致 |
+| 助手标题旁显示“演示（无模型）” | 服务端没有设置 `ANBI_LLM_URL`（`/api/me` 里 `assistant` 是 null） |
+| 助手提示“连不上模型服务” | `ANBI_LLM_URL` 写错，或服务端访问不到网关 |
+| 启动时报“要写模型名” | OpenAI 兼容接口没有设 `ANBI_LLM_MODEL` |
+| 助手提示“模型服务出错（404）” | 地址多写或少写了 `/v1`：OpenAI 兼容接口写到版本号为止；也可能是 `ANBI_LLM_PROTOCOL` 和上游格式不一致 |
 | 助手只聊天，不查数也不改看板 | 模型不支持函数调用（tools），换一个支持的模型 |
-| Agent 平台导入 OpenAPI 后地址不对 | 反向代理没有传转发头，设置 `DCBI_PUBLIC_URL` |
-| 分享链接的地址不对（内网地址、少了路径） | 同上，设置 `DCBI_PUBLIC_URL`；页面不在接口的上一级时，自己写服务端用 `createApi({ pageUrl })` |
+| Agent 平台导入 OpenAPI 后地址不对 | 反向代理没有传转发头，设置 `ANBI_PUBLIC_URL` |
+| 分享链接的地址不对（内网地址、少了路径） | 同上，设置 `ANBI_PUBLIC_URL`；页面不在接口的上一级时，自己写服务端用 `createApi({ pageUrl })` |
 | 分享链接打开提示“链接已过期” | 分享时设了有效期，请分享人重新分享 |
-| 嵌入的 iframe 显示空白或拒绝连接 | 嵌入方的站点没有加进 `DCBI_FRAME` |
-| MCP 里没有 `ask` 工具 | 服务端没有配置模型（`DCBI_LLM_URL`） |
+| 嵌入的 iframe 显示空白或拒绝连接 | 嵌入方的站点没有加进 `ANBI_FRAME` |
+| MCP 里没有 `ask` 工具 | 服务端没有配置模型（`ANBI_LLM_URL`） |
 | 启动时打印 SQLite ExperimentalWarning | Node 24 的 `node:sqlite` 的提示，不影响使用 |

@@ -5,7 +5,7 @@
 //   demo.ads_customer_segment_d 客群日汇总：同一批行，另按年龄段、性别、客户分层（RFM）划分；成交客户、新客、订单数、成交金额
 // 它按数据集定义里的 column 映射字段，所以在界面上或由 AI 基于这两张表新建的数据集也能直接查。
 // 生产环境不用它：查询服务配置 execute(sql, user)，以当前用户身份在 StarRocks 上执行 toSql() 生成的 SQL。
-import { isTime, toDetailSql, toSql, type Column, type DataSource, type Dataset, type Filter, type Range, type Row } from '@dc-bi/core';
+import { isTime, toDetailSql, toSql, type Column, type DataSource, type Dataset, type Filter, type Range, type Row } from '@anbi/core';
 
 export const TABLE = 'demo.ads_sales_order_d', WECOM_TABLE = 'demo.ads_wecom_private_d', CUSTOMER_TABLE = 'demo.ads_customer_segment_d';
 const GEO: Record<string, Record<string, string[]>> = {

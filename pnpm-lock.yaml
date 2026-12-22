@@ -32,16 +32,16 @@ importers:
 
   examples/sales-demo:
     dependencies:
-      '@dc-bi/ai':
+      '@anbi/ai':
         specifier: workspace:*
         version: link:../../packages/ai
-      '@dc-bi/core':
+      '@anbi/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@dc-bi/react':
+      '@anbi/react':
         specifier: workspace:*
         version: link:../../packages/react
-      '@dc-bi/server':
+      '@anbi/server':
         specifier: workspace:*
         version: link:../../packages/server
       react:
@@ -56,10 +56,10 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.21.0
         version: 1.21.0
-      '@dc-bi/core':
+      '@anbi/core':
         specifier: workspace:*
         version: link:../core
-      '@dc-bi/react':
+      '@anbi/react':
         specifier: workspace:*
         version: link:../react
       react:
@@ -70,7 +70,7 @@ importers:
 
   packages/react:
     dependencies:
-      '@dc-bi/core':
+      '@anbi/core':
         specifier: workspace:*
         version: link:../core
       echarts:
@@ -85,10 +85,10 @@ importers:
 
   packages/server:
     dependencies:
-      '@dc-bi/ai':
+      '@anbi/ai':
         specifier: workspace:*
         version: link:../ai
-      '@dc-bi/core':
+      '@anbi/core':
         specifier: workspace:*
         version: link:../core
 

@@ -1,8 +1,8 @@
 {
-  "name": "@dc-bi/server",
+  "name": "@anbi/server",
   "version": "0.1.0",
-  "description": "数据可视化服务端：配置库（版本、历史、回收站、发布标签、变更推送）、查询服务、分享链接、给 AI 用的命令接口（MCP / HTTP）和服务端问数",
+  "description": "ANBI 服务端：配置库（版本、历史、回收站、发布标签、变更推送）、查询服务、分享链接、给 AI 用的命令接口（MCP / HTTP）和服务端问数",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@dc-bi/ai": "workspace:*", "@dc-bi/core": "workspace:*" }
+  "dependencies": { "@anbi/ai": "workspace:*", "@anbi/core": "workspace:*" }
 }
