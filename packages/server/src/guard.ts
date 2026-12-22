@@ -59,8 +59,8 @@ export function createGuard(o: GuardOptions) {
   }
 
   /** 这个人能用的取数接口 */
-  function source(user: User, rights: () => Rights): Required<DataSource> {
-    const src = o.data.forUser(user), editor = () => rights().need('edit');
+  function source(user: User, rights: () => Rights, signal?: AbortSignal): Required<DataSource> {
+    const src = o.data.forUser(user, signal), editor = () => rights().need('edit');
     const look = async <T extends { rows: unknown[] }>(purpose: AccessNote['purpose'], q: { dataset: string; board?: string; widget?: string }, exporting: boolean, run: () => Promise<T>): Promise<T> => withCall({ exporting }, async () => {
       const at = Date.now(), note = async (rows: number, error?: string) => {
         if (!o.onAccess || callInfo()!.sqls) return;
@@ -71,7 +71,7 @@ export function createGuard(o: GuardOptions) {
       };
       try { const r = await run(); await note(r.rows.length); return r; } catch (e) { await note(0, (e as Error).message).catch(() => {}); throw e; }
     });
-    // 只包一层检查，参数原样往下传（取消信号等也在里面）
+    // 只包一层检查，参数原样往下传
     return {
       ...src,
       async dateRange(...a) { await allow(rights(), a[0], a[1]); return src.dateRange(...a); },

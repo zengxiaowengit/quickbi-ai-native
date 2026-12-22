@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { serve } from '@anbi/server';
-import { fakeMysql, later, rsa, sign } from '../../../packages/server/test/fixtures';
+import { execute, fakeMysql, later, rsa, sign } from '../../../packages/server/test/fixtures';
 import { createProductionApp, publicUrls, reader, rolesFrom } from '../server/production';
 
 const key = rsa(), SERVICE = 's'.repeat(40);
@@ -23,7 +23,7 @@ function driver() {
     async createConnection(o: object) {
       const c = { user: (o as { user: string }).user, sqls: [] as string[], closed: false };
       sr.push(c);
-      return { async query(sql: string) { c.sqls.push(sql); return [/date_from/.test(sql) ? [{ date_from: '2026-01-01', date_to: '2026-03-31' }] : [{ area: '华东', fee: 1 }], null]; }, destroy() { c.closed = true; } };
+      return { async query(sql: string) { c.sqls.push(sql); return [/SELECT/.test(sql) ? await execute(sql.replace(/^\/\*.*\*\/\n/, '')) : [], null]; }, destroy() { c.closed = true; } };
     }
   };
 }
@@ -34,8 +34,8 @@ describe('环境变量', () => {
     expect(names(text('../../../deploy/env.example'))).toEqual(names(['app', 'main', 'production'].map(f => text(`../server/${f}.ts`)).join('\n')));
   });
   test('缺的和不对的一次列全，不带值里的密码', async () => {
-    const e = await createProductionApp({ PORT: '8080', ANBI_MYSQL_PORT: 'abc', ANBI_JWT_ISSUER: 'https://iam.example.com', ANBI_MENU_URL: 'https://menu.example.com' }, driver()).catch(e => (e as Error).message);
-    for (const k of ['ANBI_PUBLIC_URL', 'ANBI_MYSQL_HOST', 'ANBI_MYSQL_PORT：应为数字', 'ANBI_MYSQL_USER', 'ANBI_MYSQL_PASSWORD', 'ANBI_MYSQL_DATABASE', 'ANBI_IAM_ISSUER', 'ANBI_IAM_CLIENT_ID', 'ANBI_SR_HOST', 'ANBI_SR_SERVICE_USER', 'ANBI_ADMIN_USERS', 'ANBI_JWT_AUDIENCE', 'ANBI_JWT_PUBLIC_KEY 或 ANBI_JWT_JWKS_URL', 'ANBI_MENU_APP_CODE', 'ANBI_MENU_SECRET']) expect(e).toContain(k);
+    const e = await createProductionApp({ PORT: '8080', ANBI_MYSQL_PORT: 'abc', ANBI_JWT_ISSUER: 'https://iam.example.com', ANBI_MENU_URL: 'https://menu.example.com', ANBI_DICT_URL: 'https://dict.example.com' }, driver()).catch(e => (e as Error).message);
+    for (const k of ['ANBI_PUBLIC_URL', 'ANBI_MYSQL_HOST', 'ANBI_MYSQL_PORT：应为数字', 'ANBI_MYSQL_USER', 'ANBI_MYSQL_PASSWORD', 'ANBI_MYSQL_DATABASE', 'ANBI_IAM_ISSUER', 'ANBI_IAM_CLIENT_ID', 'ANBI_SR_HOST', 'ANBI_SR_SERVICE_USER', 'ANBI_ADMIN_USERS', 'ANBI_JWT_AUDIENCE', 'ANBI_JWT_PUBLIC_KEY 或 ANBI_JWT_JWKS_URL', 'ANBI_MENU_APP_CODE', 'ANBI_MENU_SECRET', 'ANBI_DICT_APP_CODE', 'ANBI_DICT_SECRET']) expect(e).toContain(k);
   });
   test('公开地址写页面的或接口的都行；必须是 https，本机除外', () => {
     const of = (u: string) => { const r = reader({ ANBI_PUBLIC_URL: u }); return { ...publicUrls(r), bad: r.missing }; };
@@ -50,6 +50,14 @@ describe('环境变量', () => {
     // 没写名单返回 undefined，由接口按默认规则（能编辑就能做）处理
     expect([can(u('wangwu'), 'publish'), can(u('wangwu'), 'shared-account'), can(u('zhao'), 'export')]).toEqual([undefined, false, true]);
   });
+});
+
+test('StarRocks 连不上时：/ready 不可用，说清影响，不带内部地址', async () => {
+  const d = driver(), app = await createProductionApp(ENV, { ...d, createConnection: async () => { throw Object.assign(new Error('connect ECONNREFUSED fe1:9030'), { code: 'ECONNREFUSED' }); } });
+  closers.push(() => app.close());
+  const r = await app.api.health.ready();
+  expect([r.status, r.checks.map(c => [c.id, c.status])]).toEqual(['down', [['db', 'ok'], ['starrocks', 'down']]]);
+  expect(JSON.stringify(r)).not.toContain('fe1');
 });
 
 test('整个服务拼起来：没登录去 IAM；带令牌能建看板、用自己的账号查数；服务令牌只读指定接口', async () => {
@@ -68,7 +76,8 @@ test('整个服务拼起来：没登录去 IAM；带令牌能建看板、用自�
   expect(saved.status).toBe(200);
   expect(await call('/data/query', token('lisi'), { dataset: 'a', dims: ['area'], measures: ['fee'], filters: [], range: { from: '2026-01-01', to: '2026-01-31' } })).toMatchObject({ status: 200 });
   const last = d.sr.findLast(c => c.sqls.length > 1)!;
-  expect([last.user, last.sqls[0], last.closed]).toEqual(['anbi_svc', "EXECUTE AS 'lisi' WITH NO REVERT", true]);
+  expect([last.user, last.sqls[0], last.closed]).toEqual(['anbi_svc', "EXECUTE AS 'lisi'@'%' WITH NO REVERT", true]);
+  expect(await call('/metrics')).toMatchObject({ status: 200, body: expect.stringContaining('anbi_starrocks_fe_down 0') });
 
   const log = await call('/access-log', SERVICE);
   expect([log.status, log.body.items.some((x: { user: string }) => x.user === 'lisi')]).toEqual([200, true]);

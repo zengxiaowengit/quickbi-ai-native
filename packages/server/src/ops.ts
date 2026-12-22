@@ -39,7 +39,7 @@ export function createMetrics() {
     onQuery(r: QueryRecord) {
       const c = callInfo();
       if (c) c.sqls++;
-      queries({ purpose: r.purpose, account: r.as, ok: r.error ? 0 : 1 });
+      queries({ purpose: r.purpose, account: r.as, result: r.signal?.aborted ? 'cancelled' : r.error ? 'error' : 'ok' });
       querySeconds({ purpose: r.purpose }, r.ms / 1000);
     },
     onAccess(a: AccessNote) { if (!a.error) hits({ purpose: a.purpose }); },

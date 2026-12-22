@@ -174,7 +174,7 @@ describe('健康检查和指标', () => {
     await a.call('li', 'GET', '/shares/abc123');
     await a.call('li', 'GET', '/wp-login.php');
     const text = (await a.call(null, 'GET', '/metrics')).body as string;
-    for (const x of ['anbi_http_requests_total{route="/data/query",method="POST",status="200"} 2', 'anbi_http_requests_total{route="/shares/*",method="GET",status="404"} 1', 'route="other"', 'anbi_queries_total{purpose="query",account="self",ok="1"} 1', 'anbi_query_cache_hits_total{purpose="query"} 1', 'anbi_query_seconds_count{purpose="query"} 1', '# TYPE anbi_http_request_seconds histogram', 'le="+Inf"']) expect(text).toContain(x);
+    for (const x of ['anbi_http_requests_total{route="/data/query",method="POST",status="200"} 2', 'anbi_http_requests_total{route="/shares/*",method="GET",status="404"} 1', 'route="other"', 'anbi_queries_total{purpose="query",account="self",result="ok"} 1', 'anbi_query_cache_hits_total{purpose="query"} 1', 'anbi_query_seconds_count{purpose="query"} 1', '# TYPE anbi_http_request_seconds histogram', 'le="+Inf"']) expect(text).toContain(x);
     expect(text).not.toMatch(/abc123|wp-login/);
     const out = { 'x-forwarded-for': '1.2.3.4' };
     expect((await a.call(null, 'GET', '/metrics', undefined, out)).status).toBe(401);

@@ -7,11 +7,13 @@
 //   GET  /config/history?key=                  文档历史           GET  /config/version?key=&v=  某个版本
 //   GET  /config/deleted?kind=                 回收站             GET|POST /config/releases   发布标签
 //   GET  /config/audit?limit=&before=          操作审计           GET  /config/events      变更推送（SSE）
+//   GET  /lineage?table=&column=&dataset=      血缘：库表字段 → 数据集 → 看板 → 图，给中台拉取
 //   GET|PUT /prefs                             个人偏好           POST /track              记下打开看板、导出
 //   GET  /access-log?user=&board=&kind=&from=&to=&ok=&before=&limit=   访问记录（要编辑或管理权限；中台可以用服务令牌读）
 //   POST /shares、GET /shares/<id>             分享链接：保存；打开（过期 410），返回要显示的看板和数据集
 //   POST /data/date-range|values|tree|query|detail|scope           查询服务
 //   POST /data/tables|table|preview                                建数据集：找表、表详情、预览（要编辑权限）
+//   POST /data/access                          申请数据权限
 //   GET  /tools?format=、POST /tools/<命令>     给脚本 / 智能体用的命令接口（会话头 x-anbi-session）；format=anthropic|openai 直接给出函数调用格式
 //   GET  /openapi.json                         同一批命令的 OpenAPI 文档，Agent 平台一键导入
 //   POST /mcp                                  MCP（Streamable HTTP），给支持 MCP 的客户端用
@@ -19,7 +21,7 @@
 //   POST /llm/chat/completions | /llm/v1/messages  页面助手的模型转发（配置了 llm 时，按上游格式二选一），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, SHARE_PREFIX, type CommandDef, type DocKind, type Settings, type TrackEvent, type User, type WidgetType } from '@anbi/core';
+import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, lineage, resolveShare, SHARE_PREFIX, type CommandDef, type DocKind, type Settings, type TrackEvent, type User, type WidgetType } from '@anbi/core';
 import type { Audit } from './audit';
 import type { DataService } from './data';
 import { ASK_TOOL, createAsk } from './ask';
@@ -247,6 +249,11 @@ export function createApi(o: ApiOptions) {
         // SQL 里有查询条件的取值，只给管理员看
         return send(res, 200, { items: all ? items : items.map(({ sql: _s, ...x }) => x) });
       }
+      // 给中台拉取：库表字段 → 数据集 → 看板 → 图。没有编辑权限的只看得到已发布的，看不到的看板不出现
+      case 'GET /lineage': {
+        const edit = await can('edit'), c = (await store.load()).config, s = (k: string) => q.get(k) || undefined;
+        return send(res, 200, lineage(edit ? c : { ...c, published: c.dashboards }, { table: s('table'), column: s('column'), dataset: s('dataset') }));
+      }
       case 'GET /prefs': return send(res, 200, { prefs: await store.loadPrefs() });
       case 'PUT /prefs': await store.savePrefs(await body()); return send(res, 200, { ok: true });
       case 'POST /track': {
@@ -285,7 +292,8 @@ export function createApi(o: ApiOptions) {
       return send(res, 200, opened);
     }
     if (m === 'POST' && path.startsWith('/data/')) {
-      const src = guard.source(user, () => rights), b = await body();
+      // 浏览器断开（页面关了、条件变了）就停掉还在跑的查询
+      const b = await body(), src = guard.source(user, () => rights, goneOf(res));
       switch (path) {
         case '/data/date-range': return send(res, 200, await src.dateRange(b.dataset, b.board));
         case '/data/values': return send(res, 200, { values: await src.values(b.dataset, b.field, b.within, b.board) });
@@ -293,6 +301,7 @@ export function createApi(o: ApiOptions) {
         case '/data/query': return send(res, 200, await src.query(b));
         case '/data/detail': return send(res, 200, await src.detail(b));
         case '/data/scope': return send(res, 200, await src.scope(b.dataset, b.board));
+        case '/data/access': return send(res, 200, await src.requestAccess(b));
         case '/data/tables': return send(res, 200, { tables: await src.tables(b.q) });
         case '/data/table': return send(res, 200, await src.table(b.name));
         case '/data/preview': return send(res, 200, await src.preview({ table: b.table, sql: b.sql, dataset: b.dataset }, b.limit));

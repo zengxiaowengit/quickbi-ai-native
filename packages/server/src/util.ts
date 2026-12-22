@@ -1,6 +1,6 @@
 // 服务端各模块共用的小工具。
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 export const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -21,6 +21,12 @@ export function every(ms: number, fn: () => Promise<unknown>, onError?: (e: unkn
 export function within<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
   let t: ReturnType<typeof setTimeout>;
   return Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(new Error(message)), ms); })]).finally(() => clearTimeout(t));
+}
+
+/** 公司内部平台的应用签名（待确认）：HMAC-SHA256(密钥, 方法 + 路径 + 毫秒时间 + 请求体)。path 带上查询参数 */
+export function appHeaders(o: { appCode: string; secret: string }, method: string, path: string, body = ''): Record<string, string> {
+  const time = String(Date.now());
+  return { 'x-app-code': o.appCode, 'x-timestamp': time, 'x-signature': createHmac('sha256', o.secret).update(method + path + time + body).digest('hex') };
 }
 
 /** 截到最多 n 个字符，空的返回 null。库里的列有长度上限，超长会整条写不进去 */

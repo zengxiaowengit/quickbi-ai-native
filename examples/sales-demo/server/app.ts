@@ -1,12 +1,13 @@
 // 示例服务端：配置库（SQLite 文件）+ 模拟数仓 + 演示用户。开发时由 Vite 挂在 /api 下，生产用 server/main.ts 启动。
-// 生产接入时换掉三处：数据库（mysqlDb）、取数（execute 以当前用户身份查 StarRocks）、认证（从登录态取用户）。
+// 生产接入时换掉三处：数据库（mysqlDb）、取数（createStarRocks、数据网关、平台字典，写法见 docs/GETTING-STARTED.md）、认证（从登录态取用户）。
 // 可配置的环境变量见 .env.example（复制成 .env.local 即可生效）。
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Settings, User } from '@anbi/core';
-import { createApi, createAudit, createDataService, createMenuAccess, createMetrics, createRepo, memoryMenu, openSqlite, type LlmProxy } from '@anbi/server';
-import { createMockExecute, mockDict, mockReady } from './mock-warehouse';
+import { createApi, createAudit, createDataService, createGatewayMeta, createMenuAccess, createMetrics, createRepo, createScopeSource, memoryMenu, openSqlite, type LlmProxy } from '@anbi/server';
+import { createMockGateway } from './mock-gateway';
+import { createMockExecute, mockDict } from './mock-warehouse';
 import { seedConfig } from './seed';
 import { INSTRUCTIONS } from '../src/instructions';
 
@@ -15,7 +16,11 @@ export const USERS: Record<string, User & { edit: boolean }> = {
   demo: { id: 'demo', name: '示例用户', edit: true },
   analyst: { id: 'analyst', name: '分析师小王', edit: true },
   viewer: { id: 'viewer', name: '只读访客', edit: false },
+  /** 只能看华东大区和上海、江苏、浙江三个分公司 */
   east: { id: 'east', name: '华东负责人', edit: false },
+  /** 还没有分配任何数据范围：查出来是 0 行 */
+  newcomer: { id: 'newcomer', name: '新同事', edit: false },
+  /** 只有一部分看板的菜单权限 */
   region: { id: 'region', name: '区域运营', edit: true },
   partner: { id: 'partner', name: '合作方', edit: false }
 };
@@ -42,7 +47,8 @@ export async function createDemoApp(o: { db?: string; latency?: number; llm?: Ll
   const repo = await createRepo(openSqlite(file));
   await repo.seed(seedConfig, '示例初始配置');
   const onError = (e: unknown) => console.error('[anbi]', e), audit = createAudit({ db: repo.db, sharedAccount: 'anbi_public', onError, scope: (u, ds, board) => data.forUser(u).scope(ds, board) }), metrics = createMetrics(), menu = createMenuAccess(repo, memoryMenu(grants()), { onError });
-  const execute = createMockExecute({ latency: o.latency }), data = createDataService(repo, { onQuery: q => { audit.onQuery(q); metrics.onQuery(q); }, execute, dict: mockDict, ready: mockReady(execute) });
+  const execute = createMockExecute({ latency: o.latency }), meta = createGatewayMeta({ url: 'http://gateway.demo/mcp', token: u => u.id, fetch: createMockGateway() });
+  const data = createDataService(repo, { execute, meta, dict: mockDict, scope: createScopeSource({ execute, meta }), onQuery: q => { audit.onQuery(q); metrics.onQuery(q); } });
   const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-anbi-user'] ?? '')] ?? USERS.demo;
   const api = createApi({
     repo, data, settings, audit, metrics, visible: menu.visible,

@@ -13,12 +13,14 @@ export function useWidgetData(e: Engine, w: WidgetDef) {
   const key = e.requestKey(w), [s, setS] = useState<{ key: string; d: WidgetData; busy: boolean }>({ key: '', d: EMPTY, busy: true });
   useEffect(() => {
     let live = true;
+    const ctrl = new AbortController();
     setS(x => ({ ...x, busy: true }));
-    e.widgetData(w).then(
+    e.widgetData(w, ctrl.signal).then(
       d => { if (live) setS({ key, d, busy: false }); },
       err => { if (live) setS({ key, d: { ...EMPTY, error: err.message }, busy: false }); }
     );
-    return () => { live = false; };
+    // 条件变了或者离开这个看板：旧查询不用再跑
+    return () => { live = false; ctrl.abort(); };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return { ...s, loaded: s.key !== '' };
 }

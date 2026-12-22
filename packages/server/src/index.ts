@@ -1,10 +1,14 @@
 export { openSqlite, mysqlDb, type SqlDb, type SqlExec, type SqlValue, type MysqlPoolLike } from './db';
 export { schemaSql } from './schema';
 export { createRepo, type Repo, type RepoOptions, type AuditEntry } from './repo';
-export { createDataService, type DataService, type DataServiceOptions, type MetaSource, type QueryCtx, type QueryRecord, type ReadySource } from './data';
-export { codecOf, type Codec, type DictItem, type DictSource } from './dict';
-export { accountOf, fieldsOf } from './access';
-export { starrocks, type StarRocksOptions, type StarRocksConnection } from './starrocks';
+export { createDataService, type DataService, type DataServiceOptions, type MetaSource, type QueryCtx, type QueryRecord } from './data';
+export { createGatewayMeta, type GatewayOptions } from './gateway';
+export { fileCopy } from './keep';
+export { codecOf, createHttpDict, type DictSource } from './dict';
+export { createScopeSource } from './scope';
+export { accountOf } from './access';
+export { createStarRocks, type StarRocks, type StarRocksConnection, type StarRocksConnectOptions, type StarRocksOptions } from './starrocks';
+export { QueryError } from './query-error';
 export { eventFor, viewOf, type Action, type ViewOptions } from './view';
 export { createSessions } from './sessions';
 export { createAudit } from './audit';

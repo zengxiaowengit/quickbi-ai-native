@@ -58,6 +58,34 @@ export const fund: Dataset = {
     active_clients: { label: '活跃客户数', additive: false, unit: '户', decimals: 0, desc: '当天有成交的客户，按营业部、客户类型去重算好，不能相加' }
   }
 };
+/** 客户成交明细：人数去重、比率都在底表上算，按哪个维度看、看多长时间都对 */
+export const clients: Dataset = {
+  id: 'clients', title: '客户成交', desc: '每个客户每天的成交额和手续费，看成交客户数、户均和费率用它', owner: '零售业务数据组', table: 'demo.dwd_client_trade_d', dateField: 'stat_date',
+  detail: ['day', 'company', 'branch', 'client_type', 'sector', 'turnover', 'fee'],
+  dims: {
+    company: { label: '分公司', column: 'company_id', dict: 'company' },
+    branch: { label: '营业部', column: 'branch_id', dict: 'branch', parent: 'company' },
+    client_type: { label: '客户类型', codes: { P: '自然人', G: '法人', S: '特殊法人' }, values: ['自然人', '法人', '特殊法人'] },
+    sector: { label: '品种板块', values: ['黑色', '能源化工', '农产品', '有色贵金属', '金融期货', '新能源'] }
+  },
+  measures: {
+    clients: { label: '成交客户数', agg: 'distinct', column: 'client_id', unit: '户', decimals: 0, desc: '有成交的客户，按客户号去重' },
+    turnover: { label: '成交额', unit: '元' }, fee: { label: '手续费收入', unit: '元' },
+    fee_avg: { label: '户均手续费', ratio: ['fee', 'clients'], unit: '元/户', desc: '手续费收入 / 成交客户数' },
+    fee_rate: { label: '费率（万分之）', expr: 'fee / turnover * 10000', decimals: 3, desc: '手续费收入 / 成交额 × 10000' }
+  }
+};
+/** 客户月汇总：一月一行。活跃客户数、活跃率是表里算好的，只在营业部 × 客户类型上原样显示；要合并时用去重列重新算 */
+export const clientMonth: Dataset = {
+  id: 'client_month', title: '客户月汇总', desc: '每月的客户总数、活跃客户数和活跃率', owner: '零售业务数据组', table: 'demo.ads_client_month_m', dateField: 'stat_month', timeGrain: 'month', grain: ['branch', 'client_type'],
+  dims: { company: { label: '分公司', column: 'company_id', dict: 'company' }, branch: { label: '营业部', column: 'branch_id', dict: 'branch', parent: 'company' }, client_type: { label: '客户类型', codes: { P: '自然人', G: '法人', S: '特殊法人' }, values: ['自然人', '法人', '特殊法人'] } },
+  measures: {
+    total: { label: '客户总数', column: 'total_clients', nature: 'stock', unit: '户', decimals: 0, desc: '月末客户数' },
+    active: { label: '活跃客户数', column: 'active_bm', agg: 'distinct', unit: '户', decimals: 0, desc: '当月有成交的客户，去重' },
+    active_rate: { label: '活跃率', ratio: ['active', 'total'], format: 'percent', desc: '活跃客户数 / 客户总数' },
+    active_done: { label: '活跃率（表里算好的）', column: 'active_rate', nature: 'rate', format: 'percent', desc: '只能按营业部 × 客户类型、逐月看，不能汇总' }
+  }
+};
 /** 实时成交表：一分钟一批 */
 export const trade: Dataset = {
   id: 'trade', title: '实时成交', desc: '全公司逐分钟成交，延迟约 1 分钟', table: 'demo.rt_trade_1m', dateField: 'stat_date', timeField: 'trade_time', realtime: true,
@@ -126,6 +154,26 @@ const dashboards: BIConfig['dashboards'] = {
         { id: 'rows', type: 'detail', title: '每日明细', tab: 'list', w: 12, dims: ['day', 'company', 'branch', 'client_type'], measures: ['equity', 'margin', 'turnover', 'fee', 'net_deposit', 'active_clients'] }
       ]
     },
+    clients: {
+      title: '客户经营', desc: '成交客户、户均贡献和活跃率。两个数据集共用上面的查询条件', dataset: 'clients',
+      controls: ['date', { id: 'org', kind: 'tree', label: '机构', levels: ['company', 'branch'] }, 'client_type'],
+      widgets: [
+        { id: 'kpi', type: 'kpi', title: '客户概况', w: 12, measures: ['clients', 'fee', 'fee_avg', 'fee_rate'], style: { note: '成交客户数按客户号去重，跨天、跨营业部不会重复计算。' } },
+        { id: 'active', type: 'combo', title: '活跃客户与活跃率', dataset: 'client_month', w: 8, dims: ['month'], measures: ['active', 'active_rate'] },
+        { id: 'sector', type: 'pie', title: '各板块手续费', w: 4, dims: ['sector'], measures: ['fee'], link: true },
+        { id: 'rank', type: 'rank', title: '营业部户均手续费', w: 5, dims: ['branch'], measures: ['fee_avg'], top: 10, link: true },
+        { id: 'month', type: 'cross', title: '分公司活跃情况', dataset: 'client_month', w: 7, dims: ['company', 'branch'], measures: ['total', 'active', 'active_rate'], subtotal: true }
+      ]
+    },
+    company: {
+      title: '公司日报', desc: '全公司口径，能打开的人看到的数都一样（用公共账号查）', dataset: 'fund', access: 'menu', controls: ['date', 'client_type'],
+      widgets: [
+        { id: 'kpi', type: 'kpi', title: '公司总体', w: 12, measures: ['equity', 'fee', 'net_deposit', 'new_clients'], style: { note: '权益取期末；其余为期间合计。' } },
+        { id: 'fee', type: 'trend', title: '手续费走势', w: 8, measures: ['fee'] },
+        { id: 'goal', type: 'goal', title: '各分公司目标完成率', w: 4, dims: ['company'], measures: ['fee'], target: 'fee_target', link: true },
+        { id: 'sum', type: 'cross', title: '分公司汇总', w: 12, dims: ['company'], measures: ['equity', 'fee', 'fee_target', 'net_deposit', 'new_clients'], bar: 'equity' }
+      ]
+    },
     live: {
       title: '实时成交', desc: '当天逐分钟成交，每 30 秒刷新', dataset: 'trade', controls: ['date', 'sector'], refresh: 30,
       widgets: [
@@ -140,10 +188,10 @@ const dashboards: BIConfig['dashboards'] = {
 export const seedConfig: BIConfig = {
   menu: [
     { id: 'analysis', title: '经营分析', items: ['overview', 'region', 'product'] },
-    { id: 'branch', title: '营业部', items: ['branch', 'live'] },
+    { id: 'branch', title: '营业部', items: ['company', 'branch', 'clients', 'live'] },
     { id: 'query', title: '明细查询', items: ['detail'] }
   ],
-  datasets: { sales, fund, trade },
+  datasets: { sales, fund, clients, client_month: clientMonth, trade },
   dashboards,
   published: structuredClone(dashboards)
 };

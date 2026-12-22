@@ -21,7 +21,7 @@ export const admin: User = { id: 'admin', name: '管理员' }, li: User = { id: 
 
 /** 按 SQL 的样子返回数据的假取数 */
 export const execute = async (sql: string): Promise<Row[]> => {
-  if (/date_from/.test(sql)) return [{ date_from: '2025-01-01', date_to: '2026-03-31' }];
+  if (/^SELECT DATE_FORMAT\((MIN|MAX)/.test(sql)) return [{ d: /MIN/.test(sql) ? '2025-01-01' : '2026-03-31' }];
   if (/COUNT\(\*\)/i.test(sql) && /total/.test(sql)) return [{ total: 3 }];
   return [{ area: '华东', fee: 1 }, { area: '华南', fee: 2 }];
 };

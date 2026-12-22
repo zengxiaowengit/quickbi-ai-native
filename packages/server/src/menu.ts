@@ -2,11 +2,10 @@
 // 查：按人缓存 5 分钟；菜单服务连不上时最多沿用 30 分钟内的结果，再久就提示稍后再试，不放行。
 // 登记：看板新建、改名、移动、发布、删除后在后台登记，失败了过一会儿再试，不影响保存。进度记在 anbi_menu_item，几个副本分着做。
 //       登记好之前，新看板只有创建的人看得到。
-import { createHmac } from 'node:crypto';
 import { BIError, docKey, type User } from '@anbi/core';
 import { isRace } from './db';
 import type { Repo } from './repo';
-import { clip, every, sha256 } from './util';
+import { appHeaders, clip, every, sha256 } from './util';
 
 /** 登记成菜单的一个看板 */
 export interface MenuBoard { id: string; title: string; folder: { id: string; title: string }; /** 创建人 */ owner: string; published: boolean }
@@ -148,14 +147,13 @@ export function memoryMenu(grants: Record<string, string[] | '*'>, fallback: str
  * 管理控制台的 HTTP 接口。接口两边还没有定稿，下面是按对接方案先写的，都待确认，定稿后只改这个函数：
  * - 地址（待确认）：GET /menus?user=<账号> → { menus: [编码] }，"*" 表示全部；POST /menus 登记，参数同 MenuBoard；POST /menus/remove { id }；GET /menus/all → { menus: [编码] }
  * - 菜单编码（待确认）：看板 id 前加 anbi:，免得和别的系统重复
- * - 签名（待确认）：沿用 字典平台 的应用签名，X-App-Code、X-Timestamp（毫秒）、X-Signature = HMAC-SHA256(密钥, 应用\n时间\n方法\n带参数的路径\n请求体) 的十六进制
+ * - 签名（待确认）：和平台字典用同一种应用签名，见 appHeaders
  */
 export function httpMenu(o: { url: string; appCode: string; secret: string; fetch?: typeof fetch }): MenuSource {
   const base = o.url.replace(/\/+$/, ''), prefix = 'anbi:', get = o.fetch ?? fetch;
   async function call<T>(method: 'GET' | 'POST', path: string, data?: object): Promise<T> {
-    const body = data ? JSON.stringify(data) : '', time = String(Date.now()), url = new URL(base + path);
-    const sign = createHmac('sha256', o.secret).update([o.appCode, time, method, url.pathname + url.search, body].join('\n')).digest('hex');
-    const res = await get(url, { method, redirect: 'error', signal: AbortSignal.timeout(5000), headers: { accept: 'application/json', 'x-app-code': o.appCode, 'x-timestamp': time, 'x-signature': sign, ...(data && { 'content-type': 'application/json' }) }, ...(data && { body }) });
+    const body = data ? JSON.stringify(data) : '', url = new URL(base + path);
+    const res = await get(url, { method, redirect: 'error', signal: AbortSignal.timeout(5000), headers: { accept: 'application/json', ...appHeaders(o, method, url.pathname + url.search, body), ...(data && { 'content-type': 'application/json' }) }, ...(data && { body }) });
     if (!res.ok) throw new Error(`菜单服务返回 ${res.status}`);
     return (await res.json()) as T;
   }

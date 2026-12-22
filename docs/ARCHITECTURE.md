@@ -105,7 +105,8 @@ React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订�
 
 ```ts
 const repo = await createRepo(mysqlDb(pool));             // 或 openSqlite('/data/anbi.db')
-const data = createDataService(repo, { execute: starrocks({ connect: user => mysql.createConnection(connOf(user)) }) });
+const sr = createStarRocks({ fe: ['fe1:9030', 'fe2:9030'], connect: mysql.createConnection, service, platform });
+const data = createDataService(repo, { execute: sr.execute, meta, dict, scope });   // 见“对接数据平台”
 const api = createApi({
   repo, data, settings,
   auth: req => userFromSession(req),                        // 返回 null → 401
@@ -131,7 +132,8 @@ const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、�
 | `GET /config/events` | SSE 变更推送（每 25 秒心跳，登录过期就断开） |
 | `POST /track`、`GET /access-log` | 页面上报打开和导出；查访问记录 |
 | `GET|PUT /prefs` | 个人偏好：`{ favorites, theme? }`，`theme` 只能是 `auto` / `light` / `dark` |
-| `POST /data/date-range|values|query|detail|columns` | 查询服务（见下） |
+| `POST /data/<接口>` | 查询服务（见下） |
+| `GET /lineage` | 血缘：表和字段用在哪些数据集、看板、图上（见“对接数据平台”）。没有编辑权限的只看到已发布的 |
 | `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-anbi-session`，同一会话保留查看状态。`GET /tools?format=openai|anthropic` 直接给出两种函数调用的工具格式，返回里的 `guide` 是规则说明 `AI_GUIDE` |
 | `GET /openapi.json` | 同一批命令的 OpenAPI 3.0 文档（每条命令一个 `POST /tools/<命令>`，说明里带 `AI_GUIDE`），Agent 平台从 URL 导入。地址按 `X-Forwarded-Host` / `X-Forwarded-Proto` 和挂载前缀推算，`publicUrl` 可以固定 |
 | `POST /mcp`、`GET /mcp`、`DELETE /mcp` | MCP（Streamable HTTP，JSON 响应）；`GET` 是清单变化的事件流 |
@@ -180,18 +182,42 @@ const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、�
 前端从不发送 SQL，只发送结构化请求。`createDataService` 的处理步骤：
 
 1. 从配置库读数据集定义（随配置变更自动失效），所以界面上或由 AI 新建、修改数据集后立即可查。
-2. 用 `validateQuery` / `validateDetail` 按数据集白名单校验请求，限制行数。
-3. 用 `toSql` / `toDetailSql` 等生成 SQL。字段名只取自数据集定义，取值经过转义。
-4. 调用接入方的 `execute(sql, user, ds)`，**以当前用户的身份**在 SR 上执行，行列权限由 SR 生效。驱动把 DECIMAL / BIGINT 返回成字符串时统一转数字。
-5. 日期范围、维度取值缓存 5 分钟，缓存键包含用户。`exposeSql: false` 时不把 SQL 返回给前端。
+2. 用 `validateQuery` / `validateDetail` 按数据集白名单校验请求，限制行数（默认 5000 行，到了上限会在 `notes` 里说明）。
+3. 决定用谁的账号：默认是打开人自己的；“只按菜单”（`access: 'menu'`）的已发布看板用公共账号，并且只能查这个看板用到的字段。
+4. 编码和名称互换：条件里的名称换成编码再查，结果里的编码换回名称。名称来自平台字典（`dims.dict`）或数据集里登记的枚举（`dims.codes`）；字典读不到时先显示编码并说明。
+5. 用 `toSql` 等生成 SQL，汇总、去重、比率的分子分母全部由 StarRocks 算，服务端不对明细做聚合。字段名只取自数据集定义，取值经过转义。
+6. 同样的查询共用一次执行；同时发来、只有指标不同的合并成一条；页面关了、条件变了就取消。结果缓存 5 分钟（实时数据集 10 秒），缓存键包含账号。
 
 | 路径 | 请求 | 返回 |
 |---|---|---|
-| `/date-range` | `{ dataset }` | `{ from, to }`（YYYY-MM-DD） |
-| `/values` | `{ dataset, field }` | `{ values: string[] }` |
-| `/query` | `{ dataset, dims, measures, range, filters, sort?, limit? }` | `{ rows, sql? }` |
+| `/date-range` | `{ dataset, board? }` | `{ from, to, time? }`。`to` 是日期列的最大值，实时表带 `time`（到分钟）。表有没有跑完由数据平台负责，这里有什么显示什么 |
+| `/values`、`/tree` | `{ dataset, field, within?, board? }`、`{ dataset, levels, board? }` | 下拉取值、树形取值。只扫最近一年 |
+| `/query` | `{ dataset, dims, measures, range, filters, having?, time?, sort?, limit?, board?, widget? }` | `{ rows, sql?, notes? }`。`notes` 说明哪个指标为什么不出数 |
 | `/detail` | 同上 + `{ offset, limit }` | `{ rows, total, sql? }` |
-| `/columns` | `{ table }` | `{ columns: [{ name, type, comment? }] }`（`SHOW FULL COLUMNS`，需要编辑权限，建数据集用） |
+| `/scope` | `{ dataset, board? }` | 用谁的账号查、按什么过滤、能看哪些值、为什么是 0 行 |
+| `/access` | `{ table, purpose, days, dim?, values? }` | 提交数据权限申请 |
+| `/tables`、`/table`、`/preview` | `{ q }`、`{ name }`、`{ table? \| sql? \| dataset? }` | 建数据集用：找表、表详情、预览。需要编辑权限 |
+
+### 口径怎么算
+
+- **先合并同一天的多行，再合并多天**。`agg`（求和、去重、最大……）管前一步，`time`（合计、日均、期末……）管后一步；数值性质 `nature` 决定默认值：发生额相加，时点值（余额、权益）取期末最后一个有数据的日子，不会把每天的余额加起来。
+- **比率用分子、分母两个指标写公式**（`ratio` 或 `expr`），先汇总再相除，小计、总计、换维度都对。
+- **去重人数在底表上算**：`agg: 'distinct'`。列是 BITMAP / HLL 时自动用 `BITMAP_UNION_COUNT` / `HLL_UNION_AGG`。
+- **表里算好的比率、去重数**（`nature: 'rate'`、`additive: false`）只在查询粒度和表的粒度（`grain`）一致时原样显示；要把多行合成一行时显示“—”并说明原因，不给错的数。
+- `examples/sales-demo/test/truth.test.ts` 用随机组合的条件、维度、指标和逐行计算的结果对数。
+
+### 对接数据平台
+
+| 接什么 | 用哪个 | 说明 |
+|---|---|---|
+| StarRocks | `createStarRocks` | 多个 FE 轮换；服务账号登录后 `EXECUTE AS` 切到本人账号（切不过去就不查，绝不退回服务账号）；排队（全部 16、每人 4）、超时、取消；报错换成人能看懂的话。`ping()`、`stats()` 给健康检查和监控用。每条 SQL 前有注释 `/* anbi qid=… board=… widget=… dataset=… user=… use=… */`，在 StarRocks 审计日志里能对上 |
+| 数据网关（问数 MCP） | `createGatewayMeta` | 找表、表和字段说明、登记的口径、权限申请。`as: 'user'`（默认）用当前用户的令牌，能标出他有没有权限；`as: 'service'` 用 ANBI 自己的令牌，只读说明。断了用上次读到的，并标出是哪天的 |
+| 平台字典 | `createHttpDict` | 应用签名（HMAC-SHA256）。本地留一份，每天同步，平台断了用本地的。接口定稿后如果路径不同，传 `path` |
+| 数据范围说明 | `createScopeSource` | 读行策略（`authz_scope.v_row_policy`、`authz_rule.v_row_rule`、`v_row_dim`）和本人的权限值（`user_data_scope`、`scope_all*` 角色）。只做说明，过滤由 StarRocks 完成 |
+
+- **选表建数据集**（`draft_dataset`）：给一张表或一条 SELECT，按登记的说明自动写好维度、指标、中文名、单位、数值性质、粒度、编码、上下级；算好的比率如果同表有分子分母就改成公式。拿不准的判断写进 `notes`，人核对后再保存。
+- **血缘**：`GET /lineage?table=&column=&dataset=`（命令 `list_lineage`）给出 表和字段 → 数据集（负责人）→ 看板（是否发布）→ 图、查询条件，结构带版本号（`version: 1`），供中台评估“改这张表影响谁”。SQL 数据集里确定不了是哪一列的，`column` 为 null。
+- 表或列不见了：报错说清是哪个数据集的哪个字段、用到哪一列、找谁。
 
 ## 组件的显示设置和快速计算
 
@@ -301,6 +327,7 @@ const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、�
 
 - **不要用服务端预编译（PREPARE / EXECUTE）**。[#78176](https://github.com/StarRocks/starrocks/issues/78176)：通过 PREPARE / EXECUTE 执行的语句不会应用 Ranger 的行过滤和列脱敏。所以 `toSql` 直接生成转义后的字面量。JDBC 不要开 `useServerPrepStmts`。
 - **不要用 PIVOT 语法**。[#78174](https://github.com/StarRocks/starrocks/issues/78174)：PIVOT 里的表同样不会应用行过滤和脱敏。交叉表由前端拼列，SQL 里只有 GROUP BY。修复 PR [#86846](https://github.com/StarRocks/starrocks/pull/86846) 合并前，不要改成用 PIVOT。
+- **SELECT 列表里不要写子查询**。[#82969](https://github.com/StarRocks/starrocks/issues/82969)：会绕过行策略和脱敏。生成的 SQL 不这样写，SQL 数据集保存时检查，写了不让保存。
 - **连接池不要用 `COM_CHANGE_USER` 切换用户**。[#81876](https://github.com/StarRocks/starrocks/issues/81876)：切换失败时服务端仍返回 OK，连接里还是上一个用户。可以按用户分连接池，或者用服务账号连接后执行 `EXECUTE AS <用户> WITH NO REVERT`（需要 IMPERSONATE 权限）。`WITH NO REVERT` 之后该连接不能切回原账号，用完要关闭，不能放回连接池。
 - **缓存键要包含用户**。查询服务如果有结果缓存，缓存键必须包含 SR 用户。否则一个人的查询结果会被另一个人看到。
 
@@ -389,7 +416,7 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 | 扩展什么 | 怎么做 |
 |---|---|
 | 数据库 | 实现 `SqlDb`（参数化 `all` / `run`、`tx`、`exec`、`close`），或直接用 `openSqlite` / `mysqlDb` |
-| 取数 | `createDataService(repo, { execute })` 接 SR，`execute` 可以用 `starrocks({ connect, runAs?, concurrency? })`：只走文本协议，每次查询用新连接、用完断开，可选用服务账号 `EXECUTE AS` 切换身份；前端用 `createHttpSource`。也可以自己实现 `DataSource` |
+| 取数 | `createDataService(repo, { execute, meta?, dict?, scope? })`。自带 StarRocks、数据网关、平台字典、数据范围四个实现（见“对接数据平台”），也可以各自换成自己的函数；前端用 `createHttpSource`，或自己实现 `DataSource` |
 | 认证、授权 | `createApi({ auth, authorize })` |
 | 组件类型 | `createEngine({ widgetTypes })` 定义取数和校验（`grain: true` 表示按时间粒度取数，卡片上出现日 / 周 / 月切换，取数时用 `c.grain()`），`registerRenderer` 定义渲染；服务端 `createRepo(db, { types })`、`createApi({ widgetTypes })` 传同一份，校验才一致 |
 | 命令 | `createEngine({ commands })` / `createApi({ commands })`，会自动出现在工具列表和 MCP 里 |
@@ -402,9 +429,9 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 
 ### 数据集约定
 
-- 一个看板绑定一个数据集（`dashboard.dataset`）。时间维度 `day` / `week` / `month` 由 `dateField` 自动生成，不需要在数据集里声明。
+- 看板有一个默认数据集（`dashboard.dataset`），组件可以用别的（`widget.dataset`），查询条件按维度的 key 对应。时间维度 `day` / `week` / `month` 由 `dateField` 自动生成，不需要在数据集里声明。
 - 维度用作系列（`series`）或交叉表列（`cols`）时，必须声明固定取值 `values`，最多 8 个。分类色只有 8 档，超过 8 个就分辨不清。
-- 指标支持 `sum` / `count`，以及比率 `ratio: [分子, 分母]`。比率先分别汇总再相除，所以小计和总计都正确。
+- 指标怎么汇总见“口径怎么算”。
 - 字段 key 是语义名，`column` 指向物理列（不填表示同名）。修改数据集时会检查所有用到它的看板，被组件用到的字段不能删。
 
 ## 部署
@@ -431,7 +458,7 @@ docker build -f deploy/Dockerfile -t <仓库>/anbi:<版本> .                  #
 - 限流按副本各算各的：有几个副本，总上限就是几倍。
 - MCP 的取消通知落到别的副本上时停不下正在执行的调用，要等客户端断开或超时。
 - 没有审批流：编辑权限内的修改立即生效，依靠版本历史、发布标签和回滚兜底。需要“改完先审核再生效”时，可以在 `authorize` 之外加草稿空间（另一组文档键）。
-- 只支持可加总的聚合（sum / count / 比率）。去重计数、中位数等需要服务端单独实现，计算总计时不能简单相加。
+- StarRocks、数据网关、平台字典只用假连接和模拟网关测过，还没有连过真实环境。平台字典接口还没有定稿。
 - ECharts 打包后约 214 KB（gzip），已经单独成块，可以按图表类型进一步拆分。
 - 交叉表和明细表没有做虚拟滚动，大数据量依赖服务端分页。
 - 还没有计算字段（在数据集之外新建指标）、维度分组（把几个取值合成一组）和季度 / 年粒度。

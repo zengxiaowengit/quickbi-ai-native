@@ -1,4 +1,4 @@
-// 数据口径和权限：编码转名称、平台账号只能查看板用到的字段、行范围、看的人只拿到已发布的内容、升级时补发布。
+// 数据口径和权限：编码转名称、公共账号只能查看板用到的字段、行范围、看的人只拿到已发布的内容、升级时补发布。
 import { describe, expect, test } from 'vitest';
 import { clone, type Dataset } from '@anbi/core';
 import { accountOf, codecOf, createRepo, eventFor, openSqlite, viewOf } from '@anbi/server';
@@ -16,11 +16,11 @@ describe('编码和名称', () => {
   });
 });
 
-describe('平台账号', () => {
+describe('公共账号', () => {
   const conf = clone(seedConfig);
   conf.published.region.access = 'menu';
   const sales = conf.datasets.sales;
-  test('只有已发布、权限方式是“只按菜单”的看板才用平台账号，而且只能查看板用到的字段', () => {
+  test('只有已发布、权限方式是“只按菜单”的看板才用公共账号，而且只能查看板用到的字段', () => {
     expect(accountOf(conf, 'region', sales, ['area', 'amount'])).toBe('platform');
     expect(accountOf(conf, 'overview', sales, ['area', 'amount'])).toBe('self');
     expect(accountOf(conf, undefined, sales, ['area'])).toBe('self');

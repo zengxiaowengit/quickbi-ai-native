@@ -156,7 +156,7 @@ pnpm check        # typecheck + test
 
 还没做：
 
-- 接真实环境：生产拼装已经写好（`examples/sales-demo/server/production.ts`，变量见 `deploy/env.example`），MySQL、StarRocks、公司 IAM 都只用假的测过，还没连过真实环境；管理控制台的菜单接口待确认。注意 [StarRocks 注意事项](docs/ARCHITECTURE.md#starrocks-注意事项)。
+- 接真实环境：生产拼装已经写好（`examples/sales-demo/server/production.ts`，变量见 `deploy/env.example`），MySQL、StarRocks、数据网关、平台字典、公司 IAM 都只用假的测过，还没连过真实环境；管理控制台的菜单接口待确认。见 [对接数据平台](docs/ARCHITECTURE.md#对接数据平台)。
 - 审批流：目前编辑权限内的修改立即生效，靠版本历史和发布标签兜底。
 - 用真实模型做评测：用典型问题和建看板任务检查回答和工具调用。
 - 计算字段、维度分组、季度 / 年粒度；ECharts 按图表类型拆包；交叉表、明细表的虚拟滚动。

@@ -30,12 +30,13 @@ RUN npm install --registry=${NPM_REGISTRY} --no-audit --no-fund --no-package-loc
 
 # ── 运行：没有源码、没有构建工具，不用 root ──
 FROM ${NODE_IMAGE}
-ENV NODE_ENV=production ANBI_MODE=production PORT=8080 TZ=Asia/Shanghai NODE_OPTIONS=--disable-warning=ExperimentalWarning
+ENV NODE_ENV=production ANBI_MODE=production PORT=8080 ANBI_COPY_DIR=/data TZ=Asia/Shanghai NODE_OPTIONS=--disable-warning=ExperimentalWarning
 WORKDIR /app
 COPY --from=driver /app/node_modules ./node_modules
 COPY --from=build /src/examples/sales-demo/dist ./dist
 COPY --from=build /src/examples/sales-demo/dist-server ./dist-server
-RUN echo '{"type":"module"}' > package.json
+# /data 放数据网关和平台字典的副本
+RUN echo '{"type":"module"}' > package.json && mkdir /data && chown 10001 /data
 USER 10001
 EXPOSE 8080
 # /health 只看进程活着没有，数据库断了不重启；要不要分流量看 /ready

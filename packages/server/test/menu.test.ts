@@ -163,7 +163,7 @@ test('管理控制台的接口：带应用签名，编码加前缀，返回的�
   await h.register({ id: 'one', title: '一', folder: { id: 'f', title: '目录' }, owner: 'li', published: true });
   for (const { url, init } of got) {
     const x = init.headers as Record<string, string>, u = new URL(url);
-    expect(x['x-signature']).toBe(createHmac('sha256', 's3cret').update(['anbi', x['x-timestamp'], init.method, u.pathname + u.search, init.body ?? ''].join('\n')).digest('hex'));
+    expect(x['x-signature']).toBe(createHmac('sha256', 's3cret').update(`${init.method}${u.pathname}${u.search}${x['x-timestamp']}${init.body ?? ''}`).digest('hex'));
   }
   expect(JSON.parse(String(got[1].init.body))).toMatchObject({ id: 'anbi:one', owner: 'li' });
   reply = { data: 'ok' };
