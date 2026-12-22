@@ -38,6 +38,11 @@ describe('级联', () => {
     // 取数层拿到的条件不带控件编号
     expect(asked.at(-1)).toEqual([{ field: 'area', values: ['华南'] }]);
   });
+  test('取值太多时按输入的字去查', async () => {
+    const e = await boot();
+    await e.controlValues(e.control('branch'), [{ field: 'area', values: ['华东'], control: 'area' }], '东').catch(() => {});
+    expect(asked.at(-1)).toEqual([{ field: 'area', values: ['华东'] }, { field: 'branch', values: ['东'], op: 'contains' }]);
+  });
   test('上级改了，下级和下下级选不到的取值一起去掉（和控件的先后顺序无关）', async () => {
     const e = await boot();
     await e.run('set_query', { filters: [{ field: 'branch', values: ['东一'], control: 'branch' }, { field: 'desk', values: ['东一甲'], control: 'desk' }] });
@@ -69,6 +74,14 @@ test('改控件的名称、范围时保留正在用的条件；改默认值时�
   expect(e.state.range).toMatchObject({ preset: 'last7', to: '2026-03-31' });
   await e.run('update_control', { control: 'd2', patch: { default: { preset: 'month' } } });
   expect(e.state.ranges.d2).toMatchObject({ preset: 'month', from: '2026-03-01' });
+});
+
+test('一次改几个日期控件', async () => {
+  const e = await boot();
+  await e.run('set_query', { ranges: { date: { preset: 'month' }, d2: { from: '2026-01-01', to: '2026-01-31' } } });
+  expect(e.state.range.preset).toBe('month');
+  expect(e.state.ranges.d2).toEqual({ from: '2026-01-01', to: '2026-01-31' });
+  await expect(e.run('set_query', { ranges: { area: { preset: 'month' } } })).rejects.toThrow('不是日期控件');
 });
 
 test('树形控件也能设成不影响某个数据集', () => {

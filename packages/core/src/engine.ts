@@ -207,14 +207,15 @@ export class Engine {
   /** 某个日期控件当前的区间 */
   rangeOf(c: PlacedControl): Range { return this.mainDate()?.id === c.id ? this.state.range : this.state.ranges[c.id] ?? this.defaultRange(c); }
   private defaultRange(c?: PlacedControl, dsId = this.board().dataset): Range { return this.presetRange(c?.default?.preset ?? (this.dataset(dsId).realtime ? 'last1' : this.settings.defaultRange), dsId); }
-  /** 级联和取值：控件现在能选哪些值。上级、上级的上级……设了条件的都算进去；filters 可以是还没提交的条件（界面上先改后查） */
-  async controlValues(c: PlacedControl, filters = this.state.filters): Promise<string[]> {
+  /** 级联和取值：控件现在能选哪些值。上级、上级的上级……设了条件的都算进去；filters 可以是还没提交的条件（界面上先改后查）；q 只要包含这些字的，取值太多一次列不全时用 */
+  async controlValues(c: PlacedControl, filters = this.state.filters, q = ''): Promise<string[]> {
     const within: Filter[] = [], seen = new Set([c.id]), all = this.allControls();
     for (let p = all.find(x => x.id === c.parent); p && !seen.has(p.id); p = all.find(x => x.id === p!.parent)) {
       seen.add(p.id);
       const f = filters.find(x => x.control === p!.id || (!x.control && x.field === p!.field));
       if (f && isActive(f)) { const { control: _c, ...x } = f; within.push(x); }
     }
+    if (q) within.push({ field: c.field!, values: [q], op: 'contains' });
     return this.values(c.field!, this.board().dataset, within.length ? within : undefined);
   }
   /** 当前页签；看板没有页签时为 null */

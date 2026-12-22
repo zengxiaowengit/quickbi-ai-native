@@ -46,13 +46,14 @@ export const viewCommands: Record<string, CommandDef> = {
   },
   set_query: {
     kind: 'view', title: '设置查询条件',
-    desc: '设置时间范围和筛选条件，作用于整个看板。筛选会自动对应到同字段的查询控件；有多个日期控件时用 control 指定改哪个。mode=merge（默认）只改提到的字段，values 为空表示清除该字段；replace 清掉其余条件。',
-    params: O({ range: RANGE, control: S('日期控件 id，不填时为看板的主日期'), filters: FILTERS, mode: S('合并方式', { enum: ['merge', 'replace'] }) }),
-    say: (a, e) => [a.range && rtxt(a.range), a.filters && ftxt(e, a.filters)].filter(Boolean).join('，'),
-    async run(a: { range?: Range; control?: string; filters?: Filter[]; mode?: 'merge' | 'replace' }, e) {
-      if (a.control && e.control(a.control).kind !== 'date') fail(`查询控件 ${a.control} 不是日期控件；筛选条件写在 filters 里`);
-      const r = a.range && e.checkRange(a.range), f = a.filters && await e.checkFilters(a.filters);
+    desc: '设置时间范围和筛选条件，作用于整个看板。筛选会自动对应到同字段的查询控件；有多个日期控件时用 control 指定改哪个，或用 ranges 一次改几个。mode=merge（默认）只改提到的字段，values 为空表示清除该字段；replace 清掉其余条件。',
+    params: O({ range: RANGE, control: S('日期控件 id，不填时为看板的主日期'), ranges: { type: 'object', description: '一次改几个日期控件：{ 控件 id: 时间范围 }' }, filters: FILTERS, mode: S('合并方式', { enum: ['merge', 'replace'] }) }),
+    say: (a, e) => [a.range && rtxt(a.range), ...Object.values(a.ranges ?? {}).map(r => rtxt(r as Range)), a.filters && ftxt(e, a.filters)].filter(Boolean).join('，'),
+    async run(a: { range?: Range; control?: string; ranges?: Record<string, Range>; filters?: Filter[]; mode?: 'merge' | 'replace' }, e) {
+      for (const id of [a.control, ...Object.keys(a.ranges ?? {})]) if (id && e.control(id).kind !== 'date') fail(`查询控件 ${id} 不是日期控件；筛选条件写在 filters 里`);
+      const r = a.range && e.checkRange(a.range), rs = Object.entries(a.ranges ?? {}).map(([id, x]) => [id, e.checkRange(x)] as const), f = a.filters && await e.checkFilters(a.filters);
       if (r) e.setRange(r, a.control);
+      for (const [id, x] of rs) e.setRange(x, id);
       if (f) { e.setFilters(a.filters!, f, a.mode === 'replace'); await e.trimChildren(); }
       e.state.link = null;
       resetPages(e);
