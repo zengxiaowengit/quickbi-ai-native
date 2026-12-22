@@ -1,5 +1,5 @@
 // 组件编辑器的计算：换类型时保留能保留的设置、字段能放进哪个位置、现在的字段适不适合某种图。不碰界面，单独测试。
-import { additive, canCalc, derived, isTime, MAX_SERIES, seriesDims, type CalcFn, type Dataset, type TimeAgg, type WidgetDef, type WidgetStyle, type WidgetType } from '@anbi/core';
+import { additive, canCalc, derived, isTime, MAX_SERIES, renameWidget, seriesDims, type CalcFn, type Dataset, type TimeAgg, type WidgetDef, type WidgetStyle, type WidgetType } from '@anbi/core';
 
 export const PREVIEW = '__preview';
 type Types = Record<string, WidgetType>;
@@ -74,6 +74,7 @@ export function addField(w: WidgetDef, type: WidgetType, ds: Dataset, k: string)
   const kind = fieldKind(ds, k), label = kind === 'time' ? '时间' : (ds.dims[k] ?? ds.measures[k]).label, ss = slots(w.type, type), used = ss.find(s => slotValue(w, s.key).includes(k));
   if (used) return used.min && slotValue(w, used.key).length <= used.min ? `「${used.label}」至少要 ${used.min} 个` : setSlot(w, used.key, slotValue(w, used.key).filter(x => x !== k));
   if (kind === 'measure' && !measureOk(w.type, ds, k)) return '明细表一行一条记录，不能放比率和公式指标';
+  if (kind === 'measure' && ONE_AXIS.includes(w.type) && w.measures?.length && unitOf(ds, k) !== unitOf(ds, w.measures[0])) return `「${label}」和现在的指标单位不同，不能用一个坐标轴。换成组合图就能一起放`;
   if (type.grain && kind === 'time') return { ...w, grain: k as WidgetDef['grain'] };
   const can = ss.filter(s => s.accept.includes(kind) && (s.key !== 'series' || seriesDims(ds).includes(k)) && (s.key !== 'cols' || kind === 'time' || seriesDims(ds).includes(k)));
   const free = can.find(s => slotValue(w, s.key).length < s.max && !(s.key === 'series' && (w.measures?.length ?? 0) > 1));
@@ -83,6 +84,25 @@ export function addField(w: WidgetDef, type: WidgetType, ds: Dataset, k: string)
   return can.length ? `「${can[0].label}」最多放 ${can[0].max} 个，先去掉一个` : `这种图放不下${kind === 'measure' ? '指标' : kind === 'time' ? '时间' : '这个维度'}「${label}」`;
 }
 
+const unitOf = (ds: Dataset, k: string) => (ds.measures[k].format === 'percent' ? '%' : ds.measures[k].unit ?? '');
+/** 只有一个数值轴的图，指标单位要一样 */
+const ONE_AXIS = ['trend', 'bar', 'waterfall'];
+/** 要把各类别加起来的图，指标必须能相加 */
+const SUMS = ['stack', 'pie', 'treemap', 'sankey'];
+/** 要么一个维度加一个指标，要么不放维度、放几个指标当步骤 */
+const STEPS = ['funnel', 'waterfall'];
+/** 按图的要求挑指标：先用现在的，不够的从数据集里补 */
+function pickMeasures(w: WidgetDef, type: string, t: WidgetType, ds: Dataset, split: boolean): string[] {
+  const own = (k: string) => Object.hasOwn(ds.measures, k), sum = SUMS.includes(type) || (type === 'area' && split) || (type === 'waterfall' && !!w.dims?.length), [min, max] = t.measures;
+  const ok = (k: string) => own(k) && measureOk(type, ds, k) && (!sum || additive(ds.measures[k])) && (type !== 'goal' || !!w.target || !derived(ds.measures[k])), all = Object.keys(ds.measures).filter(ok), out = (w.measures ?? []).filter(ok);
+  const one = t.series || split || (STEPS.includes(type) && !!w.dims?.length), hi = one ? 1 : max, lo = one ? min : STEPS.includes(type) ? 2 : type === 'radar' ? 3 : min;
+  // 组合图左右两个轴，最多两种单位
+  const units = type === 'combo' ? 2 : ONE_AXIS.includes(type) ? 1 : 99, res: string[] = [], fits = (k: string) => new Set([...res, k].map(x => unitOf(ds, x))).size <= units;
+  for (const k of out) if (res.length < hi && fits(k)) res.push(k);
+  for (const k of all) if (res.length < lo && !res.includes(k) && fits(k)) res.push(k);
+  return res;
+}
+
 /** 换类型：能用的设置都留着，不支持的去掉，缺的字段自动补上，换完马上能看到图 */
 export function toType(w: WidgetDef, type: string, types: Types, ds: Dataset): WidgetDef {
   const t = types[type], x: WidgetDef = { ...w, type }, series = seriesDims(ds), dimKeys = Object.keys(ds.dims), [dmin, dmax] = t.dims ?? [0, 0], [mmin, mmax] = t.measures;
@@ -90,13 +110,12 @@ export function toType(w: WidgetDef, type: string, types: Types, ds: Dataset): W
   const dims = (w.dims ?? []).filter(k => (Object.hasOwn(ds.dims, k) || isTime(k)) && (t.time || !isTime(k)));
   x.dims = dims.slice(0, dmax);
   for (const k of dimKeys) if (x.dims.length < dmin && !x.dims.includes(k)) x.dims.push(k);
-  x.measures = (w.measures ?? []).filter(m => measureOk(type, ds, m)).slice(0, mmax);
-  for (const m of Object.keys(ds.measures)) if (x.measures.length < mmin && !x.measures.includes(m) && measureOk(type, ds, m)) x.measures.push(m);
-  const split = w.series ?? w.cols;
-  if (t.series) { x.series = split && series.includes(split) && !x.dims.includes(split) ? split : series.find(s => !x.dims!.includes(s)); x.measures = x.measures.slice(0, 1); }
-  else if (t.split && split && series.includes(split) && x.measures.length <= 1 && !x.dims.includes(split)) x.series = split;
-  else delete x.series;
-  if (type === 'cross') { if (split && !x.dims.includes(split)) x.cols = split; } else for (const k of ['cols', 'bar', 'subtotal', 'collapse'] as const) delete x[k];
+  const split = [w.series, w.cols].find(k => k && series.includes(k) && !x.dims!.includes(k));
+  if (t.series) x.series = split ?? series.find(k => !x.dims!.includes(k)); else if (t.split && split && (w.measures?.length ?? 0) <= 1) x.series = split; else delete x.series;
+  if (!['goal', 'gauge'].includes(type)) { delete x.target; delete x.growth; }
+  x.measures = pickMeasures(x, type, t, ds, !!x.series);
+  if (type === 'detail' && !x.dims.length && !x.measures.length) { x.dims = dimKeys.slice(0, 4); x.measures = Object.keys(ds.measures).filter(m => measureOk(type, ds, m)).slice(0, 3); }
+  if (type === 'cross') { if (w.cols ?? split) x.cols = w.cols && !x.dims.includes(w.cols) ? w.cols : split; } else for (const k of ['cols', 'bar', 'subtotal', 'collapse'] as const) delete x[k];
   if (!['cross', 'detail'].includes(type)) delete x.freeze;
   if (!t.tips) delete x.tips;
   if (!t.top) delete x.top;
@@ -105,9 +124,8 @@ export function toType(w: WidgetDef, type: string, types: Types, ds: Dataset): W
   if (type !== 'trend') delete x.lastYear;
   if (type !== 'combo') { delete x.lines; delete x.right; }
   if (!['bar', 'stack'].includes(type)) delete x.horizontal;
-  if (!['stack', 'area'].includes(type)) delete x.percent;
+  if (type !== 'stack' && (type !== 'area' || !x.series)) delete x.percent;
   if (type !== 'pie') delete x.rose;
-  if (!['goal', 'gauge'].includes(type)) { delete x.target; delete x.growth; }
   if (type !== 'text') delete x.text;
   if (type !== 'web') delete x.url;
   x.calc = w.calc?.filter(c => t.calc?.includes(c.fn));
@@ -116,6 +134,18 @@ export function toType(w: WidgetDef, type: string, types: Types, ds: Dataset): W
   if (w.style) { const ok = new Set<string>(['note', 'formats', 'names', 'look', ...(t.styles ?? [])]); x.style = Object.fromEntries(Object.entries(w.style).filter(([k]) => ok.has(k))) as WidgetStyle; }
   if (t.still) for (const k of ['sort', 'filters', 'time', 'link', 'jump', 'href', 'drill'] as const) delete x[k];
   return settle(x, w);
+}
+/** 换数据集：按对应关系（旧字段 → 新字段，没有的是对不上）改名，对不上的字段从组件里去掉，缺的补上 */
+export function fitDataset(w: WidgetDef, map: Record<string, string | null | undefined>, types: Types, to: Dataset): WidgetDef {
+  const n = renameWidget(w, k => (Object.hasOwn(map, k) ? map[k] ?? '' : k)), ok = (k?: string) => !!k && (isTime(k) || Object.hasOwn(to.dims, k) || Object.hasOwn(to.measures, k)), m = (k: string) => Object.hasOwn(to.measures, k);
+  const vs = n.variants?.map(v => ({ ...v, ...(v.dims && { dims: v.dims.filter(ok) }), ...(v.measures && { measures: v.measures.filter(m) }) })).filter(v => v.dims?.length !== 0 && v.measures?.length !== 0);
+  const own = (o?: Record<string, unknown>) => o && Object.fromEntries(Object.entries(o).filter(([k]) => ok(k)));
+  const x: WidgetDef = {
+    ...n, tips: n.tips?.filter(m), filters: n.filters?.filter(f => ok(f.field)), calc: n.calc?.filter(c => c.m === undefined || m(c.m)), variants: vs && vs.length > 1 ? vs : undefined, target: n.target && m(n.target) ? n.target : undefined,
+    drill: n.drill?.every(ok) ? n.drill : undefined, series: ok(n.series) ? n.series : undefined, cols: ok(n.cols) ? n.cols : undefined, time: own(n.time) as Record<string, TimeAgg> | undefined, text: n.text?.replace(/\{\{(:\w+)?\}\}/g, '—'), href: n.href?.includes('{}') ? undefined : n.href,
+    ...(n.style && { style: { ...n.style, names: own(n.style.names) as Record<string, string> | undefined, formats: own(n.style.formats) as WidgetStyle['formats'] } })
+  };
+  return toType(x, w.type, types, to);
 }
 /** 换过来又换回去时，把中间因为放不下而去掉的设置找回来。before 是换之前的样子 */
 export function restore(w: WidgetDef, before: WidgetDef): WidgetDef {
@@ -130,10 +160,10 @@ export function fitType(w: WidgetDef, type: string, types: Types, ds: Dataset): 
   const t = types[type];
   if (t.still) return { state: 'ok', text: '不用选字段' };
   if (t.series && !seriesDims(ds).some(s => !(w.dims ?? []).includes(s) || Object.keys(ds.dims).length > 1)) return { state: 'no', text: `要有取值固定、不超过 ${MAX_SERIES} 个的维度才能用` };
-  const ms = Object.keys(ds.measures).filter(m => measureOk(type, ds, m)).length;
-  if (ms < t.measures[0]) return { state: 'no', text: `要有 ${t.measures[0]} 个指标` };
   if (Object.keys(ds.dims).length < (t.dims?.[0] ?? 0)) return { state: 'no', text: `要有 ${t.dims![0]} 个维度` };
-  const n = toType(w, type, types, ds), diff = (a: string[] = [], b: string[] = []) => a.filter(k => !b.includes(k)).length, d = [...(w.dims ?? []), ...(w.series ? [w.series] : []), ...(w.cols ? [w.cols] : [])], nd = [...(n.dims ?? []), ...(n.series ? [n.series] : []), ...(n.cols ? [n.cols] : [])];
+  const n = toType(w, type, types, ds), least = type === 'radar' && !n.series ? 3 : STEPS.includes(type) && !n.dims ? 2 : t.measures[0];
+  if ((n.measures?.length ?? 0) < least) return { state: 'no', text: SUMS.includes(type) ? '要有能相加的指标' : `要有 ${least} 个${ONE_AXIS.includes(type) ? '单位相同的' : ''}指标` };
+  const diff = (a: string[] = [], b: string[] = []) => a.filter(k => !b.includes(k)).length, d = [...(w.dims ?? []), ...(w.series ? [w.series] : []), ...(w.cols ? [w.cols] : [])], nd = [...(n.dims ?? []), ...(n.series ? [n.series] : []), ...(n.cols ? [n.cols] : [])];
   const lost = [[diff(d, nd), '维度'], [diff(w.measures, n.measures), '指标']] as const, more = [[diff(nd, d), '维度'], [diff(n.measures, w.measures), '指标']] as const;
   const say = (xs: typeof lost | typeof more) => xs.filter(([c]) => c).map(([c, k]) => `${c} 个${k}`).join('、');
   if (say(more)) return { state: 'fill', text: `会补上 ${say(more)}` };
