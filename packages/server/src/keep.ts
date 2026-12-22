@@ -1,5 +1,5 @@
 // 带副本的缓存：上游（数据网关、平台字典）断了时，用上一次的结果，不让看板跟着不能用。
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -12,7 +12,7 @@ export function fileCopy(dir: string): LocalCopy {
   const at = (key: string) => join(dir, `${createHash('sha256').update(key).digest('hex').slice(0, 32)}.json`);
   return {
     async load(key) { try { const x = JSON.parse(await readFile(at(key), 'utf8')); return x && typeof x.at === 'number' ? { v: x.v, at: x.at } : null; } catch { return null; } },
-    async save(key, x) { await mkdir(dir, { recursive: true }); const f = at(key), t = `${f}.${process.pid}.tmp`; await writeFile(t, JSON.stringify({ key, ...x })); await rename(t, f); }
+    async save(key, x) { await mkdir(dir, { recursive: true }); const f = at(key), t = `${f}.${randomUUID()}.tmp`; await writeFile(t, JSON.stringify({ key, ...x })); await rename(t, f); }
   };
 }
 

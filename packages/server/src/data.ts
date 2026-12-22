@@ -195,7 +195,11 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
           return r?.d ? r : read();
         }, life(ds, maxAge), sig)
       ]);
-      if (!last?.d) fail(`数据集「${ds.title}」里没有数据，或者${as === 'platform' ? '公共账号' : '你'}没有权限看`);
+      if (!last?.d) {
+        // 一行都查不到：先看是不是数据权限的原因
+        const why = (await src.scope(ds.id, board).catch(() => null))?.summary;
+        fail(`数据集「${ds.title}」里没有查到数据${why ? `。${why}` : `，或者${as === 'platform' ? '公共账号' : '你'}没有权限看`}`);
+      }
       const to = String(last.d), from = first ? String(first) : to;
       return { from: from < to ? from : to, to, ...(last.t && { time: String(last.t) }) };
     }
@@ -232,6 +236,7 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
           const notes = Object.fromEntries(expandMeasures(ds, q.measures).filter(k => !derived(ds.measures[k])).flatMap(k => { const t = blockedReason(ds, k, q.dims, q.filters, { time: q.time?.[k], range: q.range }); return t ? [[k, t]] : []; }));
           // 到了行数上限：后面的行没有显示，要说一声。只要前几行的（前 N 项）不算
           if (q.limit === maxRows && rows.length >= maxRows) notes._rows = `结果超过 ${maxRows} 行，只显示前 ${maxRows} 行（合计仍是全部数据的合计）。可以加筛选条件，或者减少维度`;
+          if (codec.missing.length) notes._dict = `平台字典暂时读不到，${codec.missing.map(k => `“${ds.dims[k].label}”`).join('、')}先显示编码`;
           // 给人看的 SQL 只有自己这几个指标，和实际合并执行的结果一样
           const shown = o.exposeSql === false ? '' : await sqlOf(ds, x, ctx);
           return { rows, ...(shown && { sql: shown }), ...(Object.keys(notes).length && { notes }) };

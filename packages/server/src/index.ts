@@ -3,7 +3,8 @@ export { createRepo, schemaSql, type Repo, type RepoOptions, type AuditEntry } f
 export { createDataService, type DataService, type DataServiceOptions, type MetaSource, type QueryCtx, type QueryRecord } from './data';
 export { createGatewayMeta, type GatewayMeta, type GatewayOptions } from './gateway';
 export { fileCopy, type LocalCopy } from './keep';
-export { codecOf, type Codec, type DictItem, type DictSource } from './dict';
+export { codecOf, createHttpDict, type DictItem, type DictSource, type HttpDictOptions } from './dict';
+export { createScopeSource, type ScopeOptions } from './scope';
 export { accountOf, fieldsOf } from './access';
 export { createStarRocks, sqlTag, type StarRocks, type StarRocksAccount, type StarRocksConnection, type StarRocksConnectOptions, type StarRocksOptions } from './starrocks';
 export { QueryError, explainError, type QueryErrorKind } from './query-error';

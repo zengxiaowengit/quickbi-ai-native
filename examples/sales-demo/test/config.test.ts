@@ -166,7 +166,7 @@ describe('数据集', () => {
     };
     lookup.set('orders', ds);
     await e.run('save_dataset', { dataset: ds }, 'ai');
-    expect((await e.run('list_datasets', {})).map((d: { id: string }) => d.id)).toEqual(['sales', 'fund', 'trade', 'orders']);
+    expect((await e.run('list_datasets', {})).map((d: { id: string }) => d.id)).toEqual(['sales', 'fund', 'clients', 'client_month', 'trade', 'orders']);
     await e.run('create_dashboard', { title: '简版', dataset: 'orders', widgets: [{ type: 'bar', title: '大区 GMV', w: 12, dims: ['region'], measures: ['gmv'] }] }, 'ai');
     const d = await e.widgetData(e.widget('bar1')), all = await source.query({ dataset: 'sales', range: e.state.range, filters: [], dims: ['area'], measures: ['amount'] });
     expect(new Map(d.rows.map(r => [r.region, r.gmv]))).toEqual(new Map(all.rows.map(r => [r.area, r.amount])));

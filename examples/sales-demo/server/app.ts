@@ -5,7 +5,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Settings, User } from '@anbi/core';
-import { createApi, createDataService, createRepo, openSqlite, type LlmProxy } from '@anbi/server';
+import { createApi, createDataService, createGatewayMeta, createRepo, createScopeSource, openSqlite, type LlmProxy } from '@anbi/server';
+import { createMockGateway } from './mock-gateway';
 import { createMockExecute, mockDict } from './mock-warehouse';
 import { seedConfig } from './seed';
 import { INSTRUCTIONS } from '../src/instructions';
@@ -15,7 +16,10 @@ export const USERS: Record<string, User & { edit: boolean }> = {
   demo: { id: 'demo', name: '示例用户', edit: true },
   analyst: { id: 'analyst', name: '分析师小王', edit: true },
   viewer: { id: 'viewer', name: '只读访客', edit: false },
-  east: { id: 'east', name: '华东负责人', edit: false }
+  /** 只能看华东大区和上海、江苏、浙江三个分公司 */
+  east: { id: 'east', name: '华东负责人', edit: false },
+  /** 还没有分配任何数据范围：查出来是 0 行 */
+  newcomer: { id: 'newcomer', name: '新同事', edit: false }
 };
 export const settings: Partial<Settings> = { controls: ['date', 'area', 'type', 'channel', 'level'], trendColor: 'cn', defaultRange: 'year' };
 
@@ -37,7 +41,8 @@ export async function createDemoApp(o: { db?: string; latency?: number; llm?: Ll
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const repo = await createRepo(openSqlite(file));
   await repo.seed(seedConfig, '示例初始配置');
-  const execute = createMockExecute({ latency: o.latency }), data = createDataService(repo, { execute, dict: mockDict });
+  const execute = createMockExecute({ latency: o.latency }), meta = createGatewayMeta({ url: 'http://gateway.demo/mcp', token: u => u.id, fetch: createMockGateway() });
+  const data = createDataService(repo, { execute, meta, dict: mockDict, scope: createScopeSource({ execute, meta }) });
   const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-anbi-user'] ?? '')] ?? USERS.demo;
   const api = createApi({
     repo, data, settings,

@@ -114,6 +114,6 @@ describe('查询服务', () => {
     const x = service(async sql => (sql.includes('MIN(dt)') ? [{ d: '2020-01-01' }] : sql.includes('WHERE') ? [{ d: null }] : [{ d: '2021-05-06' }]), { cacheTtl: 1 });
     expect(await x.user().dateRange('t')).toEqual({ from: '2020-01-01', to: '2021-05-06' });
     expect(x.log.filter(s => s.includes('MAX(dt)')).map(s => s.includes('WHERE dt >='))).toEqual([true, false]);
-    await expect(service(async () => []).user().dateRange('t')).rejects.toThrow('没有数据，或者你没有权限看');
+    await expect(service(async () => []).user().dateRange('t')).rejects.toThrow('没有查到数据，或者你没有权限看');
   });
 });
