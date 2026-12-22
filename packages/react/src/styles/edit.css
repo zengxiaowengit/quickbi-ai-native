@@ -67,7 +67,7 @@
 .anbi .k-tabs button[aria-selected=true]{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
 .anbi input.k-sw[type=checkbox]{appearance:none;width:34px;height:20px;border-radius:10px;background:var(--mute);position:relative;margin:0;cursor:pointer;transition:background .15s;flex:none}
 .anbi .k-sw::after{content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
-.anbi .k-sw:checked{background:var(--pri)}.anbi .k-sw:checked::after{transform:translateX(14px)}
+.anbi input.k-sw[type=checkbox]:checked{background:var(--pri)}.anbi .k-sw:checked::after{transform:translateX(14px)}
 .anbi .k-sw:disabled{opacity:.45;cursor:default}
 .anbi .k-num{position:relative;display:inline-flex;align-items:center}
 .anbi .k-num i{position:absolute;right:8px;font-style:normal;font-size:12px;color:var(--ink2);pointer-events:none}
@@ -166,7 +166,7 @@
 .anbi .we-n{margin:0;font-size:12px;color:var(--ink2);line-height:1.6}
 .anbi .we-form .cfg{min-height:420px;margin-top:8px}
 .anbi .we-r{background:var(--bg);padding:16px;overflow:auto;display:flex;flex-direction:column;gap:12px}
-.anbi .we-r>.card{border-color:var(--line);flex:none}
+.anbi .we-r>.card{border-color:var(--line);flex:none;height:auto}
 .anbi .we-scope{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12px;color:var(--ink2)}
 .anbi .we-scope dd{margin:0;color:var(--ink)}
 .anbi .we-scope small{font-size:12px;color:var(--ink2);margin-left:8px}

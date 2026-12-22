@@ -22,7 +22,7 @@ export function DatasetPanel({ id, onClose, onSaved }: { id?: string; onClose():
         <nav className="dsl" aria-label="数据集列表">
           <button type="button" className="new" aria-current={cur === '' || undefined} onClick={() => void go('')}>+ 新建数据集</button>
           {list.length > 8 && <input type="search" className="inp" placeholder="搜索" aria-label="搜索数据集" value={q} onChange={ev => setQ(ev.target.value)} />}
-          {list.filter(d => !k || `${d.title} ${d.table ?? ''} ${d.desc ?? ''}`.toLowerCase().includes(k)).map(d => <button type="button" key={d.id} aria-current={cur === d.id || undefined} onClick={() => void go(d.id)}><b>{d.title}</b><small>{d.table ?? 'SQL'} · {used(d.id) ? `${used(d.id)} 个看板在用` : '没有看板在用'}</small></button>)}
+          {list.filter(d => !k || `${d.title} ${d.table ?? ''} ${d.desc ?? ''}`.toLowerCase().includes(k)).map(d => <button type="button" key={d.id} aria-current={cur === d.id || undefined} onClick={() => void go(d.id)}><b>{d.title}</b><small>{used(d.id) ? `${used(d.id)} 个看板在用` : '没有看板在用'} · {d.table ?? 'SQL'}</small></button>)}
         </nav>
         <DatasetForm key={cur || '_new'} id={cur || undefined} dirty={v => { dirty.current = v; }} onSaved={x => { setCur(x); onSaved?.(x); }} onDeleted={() => setCur(Object.keys(e.conf.datasets)[0] ?? '')} />
       </div>
