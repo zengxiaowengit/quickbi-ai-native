@@ -116,7 +116,7 @@
 .anbi .tv .gap{padding:0;border:0}
 .anbi .tv tfoot td{position:sticky;bottom:0;z-index:2;background:var(--line2);border:0}
 .anbi .tv tfoot .pin{z-index:3;background:var(--line2)}
-.anbi .tw{width:20px;height:20px;margin-left:-6px;color:var(--ink2);vertical-align:-5px;display:inline-grid;place-items:center;border-radius:4px}
+.anbi .tw{width:20px;height:20px;margin-left:-6px;color:var(--ink2);vertical-align:middle;margin-top:-2px;display:inline-grid;place-items:center;border-radius:4px}
 .anbi .tw::before{content:"";width:6px;height:6px;border:solid;border-width:0 1.5px 1.5px 0;transform:translateX(-1px) rotate(-45deg)}
 .anbi .tw[aria-expanded=true]::before{transform:translateY(-2px) rotate(45deg)}
 .anbi .tw:hover{background:var(--line2)}

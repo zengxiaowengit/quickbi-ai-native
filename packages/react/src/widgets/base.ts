@@ -226,28 +226,32 @@ export function refValue(w: WidgetDef, vals: (number | null | undefined)[]): num
 export function refLine(w: WidgetDef, C: Colors, f: Fmt, m: string, v: number | null, vals: unknown[], hz = false) {
   const r = w.style?.ref, k = Math.ceil(vals.length * 0.15), start = v != null && extent(vals.slice(-k))[1] > v && extent(vals.slice(0, k))[1] <= v;
   if (!r || v == null) return null;
-  return { [hz ? 'xAxis' : 'yAxis']: v, lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { show: true, color: C.ink2, fontSize: 11, backgroundColor: fade(C.card, 0.86), padding: [2, 4], borderRadius: 3, position: hz ? 'end' : start ? 'insideStartTop' : 'insideEndTop', formatter: `${r.label ?? (r.value === 'avg' ? '平均' : '参考线')} ${f(v, m)}` } };
+  return { [hz ? 'xAxis' : 'yAxis']: v, lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { show: true, color: C.ink2, fontSize: 11, backgroundColor: C.card, padding: [2, 4], borderRadius: 3, position: hz ? 'end' : start ? 'insideStartTop' : 'insideEndTop', formatter: `${r.label ?? (r.value === 'avg' ? '平均' : '参考线')} ${f(v, m)}` } };
 }
 /** markLine：辅助线，加上联动时选中的时间点 */
 export const lines = (...xs: (object | null | false | undefined)[]) => { const data = xs.filter(Boolean); return data.length ? { silent: true, symbol: 'none', animation: false, label: { show: false }, data } : undefined; };
 
-/** 类别轴放不下时的滚动条：只能拖动，不能缩放，样式接近普通滚动条。手机上直接在图上左右滑也能滚 */
+/**
+ * 类别轴放不下时的滚动条：只能拖动，不能缩放，样式接近普通滚动条。横向的也能直接按住图左右拖（手机上就是滑动）；
+ * 纵向的不能，免得手指停在图上时整页滚不动。filterMode empty：滚动时数值轴保持全部数据的刻度，不同位置的柱子可以直接比较
+ */
 export function scrollbar(C: Colors, axisIndex: 'xAxisIndex' | 'yAxisIndex', from: number, to: number, at: object) {
-  const v = axisIndex === 'yAxisIndex';
-  return {
-    // filterMode empty：滚动时数值轴保持全部数据的刻度，不同位置的柱子高度可以直接比较
-    type: 'slider', [axisIndex]: 0, orient: v ? 'vertical' : 'horizontal', startValue: from, endValue: to, zoomLock: true, filterMode: 'empty',
-    showDetail: false, brushSelect: false, showDataShadow: false, handleSize: 0, moveHandleSize: 0,
+  const v = axisIndex === 'yAxisIndex', range = { [axisIndex]: 0, orient: v ? 'vertical' : 'horizontal', startValue: from, endValue: to, zoomLock: true, filterMode: 'empty' };
+  return [{
+    type: 'slider', ...range, showDetail: false, brushSelect: false, showDataShadow: false, handleSize: 0, moveHandleSize: 0,
     borderColor: 'transparent', backgroundColor: C.line2, fillerColor: C.mute, fillerOpacity: 0.5, borderRadius: 4, ...(v ? { width: 6 } : { height: 6 }), ...at
-  };
+  }, ...(v ? [] : [{ type: 'inside', ...range, ...DRAG }])];
 }
-/** 缩略轴（style.zoom）：可以拖动两端缩放，下面有整体走势 */
+/** 按住图左右拖；滚轮留给页面滚动，手指上下滑也不拦 */
+const DRAG = { zoomOnMouseWheel: false, moveOnMouseWheel: false, preventDefaultMouseMove: false };
+/** 缩略轴（style.zoom）：可以拖动两端缩放，下面有整体走势；按住 Ctrl 滚动滚轮、两指捏合也能缩放 */
 export function zoomBar(C: Colors, from: number, to: number, at: object) {
-  return {
-    type: 'slider', xAxisIndex: 0, startValue: from, endValue: to, filterMode: 'empty', height: 22, showDetail: false, brushSelect: false, moveHandleSize: 0, borderColor: 'transparent', borderRadius: 4,
+  const range = { xAxisIndex: 0, startValue: from, endValue: to, filterMode: 'empty' };
+  return [{
+    type: 'slider', ...range, height: 22, showDetail: false, brushSelect: false, moveHandleSize: 0, borderColor: 'transparent', borderRadius: 4,
     backgroundColor: C.line2, fillerColor: fade(C.pri, 0.12), dataBackground: { lineStyle: { color: C.mute, width: 1, opacity: 0.7 }, areaStyle: { color: C.mute, opacity: 0.15 } }, selectedDataBackground: { lineStyle: { color: C.pri, width: 1 }, areaStyle: { color: C.pri, opacity: 0.12 } },
     handleIcon: 'path://M2,0 h4 a2,2 0 0 1 2,2 v12 a2,2 0 0 1 -2,2 h-4 a2,2 0 0 1 -2,-2 v-12 a2,2 0 0 1 2,-2 z', handleSize: '78%', handleStyle: { color: C.card, borderColor: C.mute, borderWidth: 1 }, emphasis: { handleStyle: { borderColor: C.pri } }, ...at
-  };
+  }, { type: 'inside', ...range, ...DRAG, zoomOnMouseWheel: 'ctrl' }];
 }
 
 /** 数值都是 0 时柱子看不见，在绘图区中间注明，免得以为没画出来 */
@@ -310,7 +314,7 @@ export function fitCategories({ w, C, cats, hz = false, time, partial, minBand, 
     const from = time ? Math.max(0, n - cap) : 0, bar = { left: 8 + valueW, right: grid.right, bottom: grid.bottom };
     if (on) extra = slider ? 30 : 16;
     return {
-      dataZoom: slider ? [zoomBar(C, scroll ? from : 0, scroll ? from + cap - 1 : n - 1, bar)] : scroll ? [scrollbar(C, hz ? 'yAxisIndex' : 'xAxisIndex', from, from + cap - 1, hz ? { right: 2, top: grid.top, bottom: grid.bottom + 4 } : bar)] : [],
+      dataZoom: slider ? zoomBar(C, scroll ? from : 0, scroll ? from + cap - 1 : n - 1, bar) : scroll ? scrollbar(C, hz ? 'yAxisIndex' : 'xAxisIndex', from, from + cap - 1, hz ? { right: 2, top: grid.top, bottom: grid.bottom + 4 } : bar) : [],
       grid: hz ? { right: grid.right + (scroll ? 14 : 0) } : { bottom: grid.bottom + extra },
       [hz ? 'yAxis' : 'xAxis']: { axisLabel }
     };

@@ -1,10 +1,10 @@
 // 没有横纵轴的图：环图、矩形树图、漏斗图、仪表盘、雷达图、桑基图；以及散点图和热力图。
 import { additive, type Row } from '@anbi/core';
 import {
-  axisWidth, calcTips, catAxis, clip, dash, extent, extraTips, finite, hit, isPct, k2, lines, mix, nameOf, nothing, op, pin, placeLabel, plain, readable, refValue, scrollbar, share, textWidth, tickFmt, tip,
+  axisWidth, calcTips, catAxis, clip, dash, extent, extraTips, finite, hit, isPct, k2, lines, mix, nameOf, nearAxis, nothing, op, pin, placeLabel, plain, readable, refValue, scrollbar, share, textWidth, tickFmt, tip,
   untilText, valAxis, widest, wrap, type ChartInput, type ChartSpec, type Rect
 } from './base';
-import { periodText, periodTitle } from './dates';
+import { periodText, periodTitle, slash } from './dates';
 import { measureColors, valueColors } from './palette';
 import type { Cell } from './types';
 
@@ -223,7 +223,7 @@ export function sankey(x: ChartInput): ChartSpec {
     },
     nav: { n: nodes.length, text: i => plain(tipNode(nodes[i])) },
     // 节点多时间距小一些；名称放在节点旁边的空处，最后一列放在左边
-    fit: ({ width, height }) => { const gap = Math.max(2, Math.min(14, (height * 0.35) / deepest)), lw = Math.max(48, width / dims.length - 40); return { series: [{ nodeGap: gap, label: { formatter: (p: any) => clip(p.data.v, Math.min(150, lw)) } }] }; },
+    fit: ({ width, height }) => { const gap = Math.max(2, Math.min(14, (height * 0.35) / deepest)), lw = Math.max(48, width / dims.length - 40); return { series: [{ nodeGap: gap, labelLayout: { hideOverlap: true }, label: { formatter: (p: any) => clip(p.data.v, Math.min(150, lw)) } }] }; },
     option: {
       legend: { show: false }, title: skipped ? footnote(C, `另有 ${skipped} 项为 0 或负数，没有画出`) : undefined,
       tooltip: { trigger: 'item', formatter: (p: any) => (p.dataType === 'edge' ? tip(`${p.data.a} → ${p.data.b}`, [{ c: p.data.i ? C.mute : paint(p.data.a), n: nameOf(d, m, ds), v: f(p.data.value, m), x: share(p.data.value, total) }]) : tipNode(p.data)) },
@@ -281,11 +281,11 @@ export function scatter(x: ChartInput): ChartSpec {
       legend: { show: false }, grid: { ...g, containLabel: false },
       title: note ? { text: note, left: g.left, top: 8, textStyle: { color: C.ink2, fontSize: 11, fontWeight: 'normal', overflow: 'truncate' } } : undefined,
       tooltip: { trigger: 'item', formatter: (p: any) => (p.componentType !== 'series' || p.seriesType !== 'scatter' ? '' : tipAt(order[p.dataIndex])) },
-      xAxis: valAxis(C, tx, { scale: true, boundaryGap: gapOf(mx), name: X, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: C.ink2 }, axisLabel: { color: C.ink2, formatter: tx, hideOverlap: true } }),
-      yAxis: valAxis(C, ty, { scale: true, boundaryGap: gapOf(my), ...(st?.min != null && { min: st.min }), ...(st?.max != null && { max: st.max }) }),
+      xAxis: valAxis(C, tx, { scale: true, boundaryGap: gapOf(mx), ...nearAxis(extent(rows.map(r => r[mx]))), name: X, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: C.ink2 }, axisLabel: { color: C.ink2, formatter: tx, hideOverlap: true } }),
+      yAxis: valAxis(C, ty, { scale: true, boundaryGap: gapOf(my), ...nearAxis(extent(rows.map(r => r[my]))), ...(st?.min != null && { min: st.min }), ...(st?.max != null && { max: st.max }) }),
       graphic: quad ? [corner(Q[2][0], { left: g.left + 8, top: g.top + 6 }, 0), corner(Q[3][0], { right: g.right + 8, top: g.top + 6 }, 1), corner(Q[0][0], { left: g.left + 8, bottom: g.bottom + 6 }, 2), corner(Q[1][0], { right: g.right + 8, bottom: g.bottom + 6 }, 3)] : [],
       series: [{
-        type: 'scatter', itemStyle: { borderColor: C.card, borderWidth: 1.5 }, large: rows.length > 2000, animation: rows.length <= 500,
+        type: 'scatter', itemStyle: { borderColor: C.card, borderWidth: 1.5 }, large: rows.length > 2000 && !mz, animation: rows.length <= 500,
         label: { show: names, formatter: (p: any) => clip(p.name, 96, 11), position: 'top', color: C.ink2, fontSize: 11 }, labelLayout: { hideOverlap: true }, emphasis: { scale: 1.2 },
         markLine: quad ? { ...lines({ xAxis: ax }, { yAxis: ay }), lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 } } : undefined,
         data: order.map(i => { const r = rows[i]; return { name: String(r[k]), value: [r[mx], r[my]], symbolSize: size(i), itemStyle: { color: colorOf(r), opacity: op(sel, r[k]) * (mz ? 0.72 : 1) } }; })
@@ -305,8 +305,8 @@ export function heat(x: ChartInput): ChartSpec {
   const vals = cells.map(r => r[m] as number), lo = vals.reduce((a, b) => Math.min(a, b)), hi = vals.reduce((a, b) => Math.max(a, b)), same = lo === hi, div = lo < 0 && hi > 0, A = Math.max(-lo, hi), [vmin, vmax] = div ? [-A, A] : same ? [lo - 1, hi + 1] : [lo, hi];
   // 格子里的文字：按格子实际的颜色选对比度更高的那种（深浅主题的色阶方向相反，不能只看数值大小）
   const ramp = div ? C.div : C.heat, ink = (v: number) => readable(mix(ramp, (v - vmin) / (vmax - vmin || 1)), C.ink, C.card);
-  // 列名：同一年内省略年份，第一格和换年的那一格写上
-  const oneYear = !g || new Set(xs.map(v => v.slice(0, 4))).size === 1, text = (v: string, i: number) => (!g ? v : g === 'week' ? `${+v.slice(5, 7)}/${+v.slice(8, 10)}` : g === 'day' ? `${+v.slice(5, 7)}/${+v.slice(8, 10)}` : g === 'month' ? (oneYear || (i && xs[i - 1]?.slice(0, 4) === v.slice(0, 4)) ? `${+v.slice(5)}月` : `${v.slice(2, 4)}年${+v.slice(5)}月`) : periodText(v, g, !oneYear));
+  // 列名：同一年内省略年份，第一格和换年的那一格写上；同一天的小时、分钟只写时刻
+  const one = (n: number) => new Set(xs.map(v => v.slice(0, n))).size === 1, oneYear = !g || one(4), oneDay = !!g && one(10), text = (v: string, i: number) => (!g ? v : oneDay && v.length > 10 ? v.slice(11, 16) : g === 'week' || g === 'day' ? slash(v) : g === 'month' ? (oneYear || (i && xs[i - 1]?.slice(0, 4) === v.slice(0, 4)) ? `${+v.slice(5)}月` : `${v.slice(2, 4)}年${+v.slice(5)}月`) : periodText(v, g, !oneYear));
   const label = new Map(xs.map((v, i) => [v, text(v, i)])), yw = Math.min(widest(ys), 120), vw = widest(cells.slice(0, 2000).map(r => f(r[m], m, 'short')), 10), labels = w.style?.labels !== false, top = 8, legendH = same ? 0 : 36, xi = new Map(xs.map((v, i) => [v, i])), yi = new Map(ys.map((v, i) => [v, i]));
   const tipAt = (r: Row) => { const v = String(r[col]); return tip(`${r[k]} · ${g ? periodTitle(v, g) : v}`, [{ c: mix(ramp, (r[m] - vmin) / (vmax - vmin || 1)), n: nameOf(d, m, ds), v: f(r[m], m) }, ...extraTips(x, r)], g && v === d.partial ? untilText(e, ds) : undefined); };
   return {
@@ -322,16 +322,16 @@ export function heat(x: ChartInput): ChartSpec {
       if (zy) aw -= 14;
       if (zx) ah -= 14;
       const ny = zy ? Math.max(1, Math.floor(ah / 18)) : ys.length, nx = zx ? Math.max(1, Math.floor(aw / 24)) : xs.length, ch = Math.max(1, Math.min(40, ah / ny)), cw = Math.max(1, Math.min(120, aw / nx)), gw = Math.floor(cw * nx), gh = Math.floor(ch * ny);
-      // 列名是系列取值时可能很长：先折行，折不下再省略
-      const two = !g && [...label.values()].some(v => widest([v]) > cw), xh = two ? 38 : 24, h = two ? Math.min(gh, ah - 14) : gh, colName = (v: string) => { const t = label.get(v) ?? v; return g ? t : wrap(t, cw - 4, two ? 2 : 1) ?? clip(t, cw - 4); };
+      // 列名是系列取值时可能很长：先折成最多三行，折不下再省略
+      const colName = (v: string) => { const t = label.get(v) ?? v; return g ? t : wrap(t, cw - 4, 3) ?? clip(t, cw - 4); }, more = g ? 0 : Math.max(...xs.map(v => colName(v).split('\n').length)) - 1, xh = 24 + more * 15, h = Math.min(gh, ah - more * 15);
       return {
         grid: { left, top, width: gw, height: h, containLabel: false },
         xAxis: { axisLabel: { formatter: colName, interval: g ? 'auto' : 0 } }, yAxis: { axisLabel: { formatter: (v: string) => clip(v, left - 16), interval: ch >= 12 ? 0 : 'auto' } },
-        visualMap: { left, top: top + h + xh + (zx ? 14 : 0) + 4, bottom: 'auto', itemHeight: Math.min(160, width * 0.35) },
+        visualMap: { left: left - widest([f(vmin, m)]), top: top + h + xh + (zx ? 14 : 0) + 4, bottom: 'auto', itemHeight: Math.min(160, width * 0.35) },
         series: [{ label: { show: labels && cw - 4 >= vw && ch >= 16 } }],
         dataZoom: [
-          ...(zy ? [scrollbar(C, 'yAxisIndex', 0, ny - 1, { left: left + gw + 6, top, height: h })] : []),
-          ...(zx ? [scrollbar(C, 'xAxisIndex', g ? xs.length - nx : 0, g ? xs.length - 1 : nx - 1, { left, width: gw, top: top + h + xh })] : [])
+          ...(zy ? scrollbar(C, 'yAxisIndex', 0, ny - 1, { left: left + gw + 6, top, height: h }) : []),
+          ...(zx ? scrollbar(C, 'xAxisIndex', g ? xs.length - nx : 0, g ? xs.length - 1 : nx - 1, { left, width: gw, top: top + h + xh }) : [])
         ]
       };
     },

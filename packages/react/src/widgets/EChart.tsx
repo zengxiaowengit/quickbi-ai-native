@@ -15,11 +15,12 @@ echarts.use([
 /** 页面上的图表实例，按组件 id 登记，导出图片时使用 */
 export const chartInstances = new Map<string, echarts.ECharts>();
 
-interface Zoom { type: string; startValue: number; endValue: number; zoomLock?: boolean }
-/** 滚动、缩放过的位置保留下来：改变大小、刷新数据后不跳回开头。停在最后的，仍然停在最后 */
-export function keepZoom(next: Zoom[], cur: Zoom | undefined, n: number): Zoom[] {
-  if (!cur || !finite(cur.startValue) || !finite(cur.endValue)) return next;
+interface Zoom { xAxisIndex?: unknown; startValue: number; endValue: number; zoomLock?: boolean }
+/** 滚动、缩放过的位置保留下来：改变大小、刷新数据后不跳回开头。停在最后的，仍然停在最后。xn、yn 是横轴、纵轴的类别数 */
+export function keepZoom(next: Zoom[], old: Zoom[], xn: number, yn: number): Zoom[] {
   return next.map(z => {
+    const cur = old.find(o => (o.xAxisIndex == null) === (z.xAxisIndex == null)), n = z.xAxisIndex == null ? yn : xn;
+    if (!cur || !finite(cur.startValue) || !finite(cur.endValue)) return z;
     const size = z.zoomLock ? z.endValue - z.startValue : Math.min(n - 1, cur.endValue - cur.startValue), from = cur.endValue >= n - 1 ? n - 1 - size : Math.max(0, Math.min(cur.startValue, n - 1 - size));
     return { ...z, startValue: from, endValue: from + size };
   });
@@ -42,8 +43,8 @@ export function EChart({ option, spec, onPick, label, regId }: { option: Record<
   const box = (): Box | null => { const el = ref.current; return el && el.clientWidth > 0 && el.clientHeight > 0 ? { width: el.clientWidth, height: el.clientHeight } : null; };
   // 按尺寸补充的配置：字号（sizedText）+ 图表自己的 fit。keep 为 true 时保留滚动位置
   const sized = (c: echarts.ECharts, b: Box, keep: boolean): Record<string, any> => {
-    const x = now.current.spec.fit?.(b), o = x ? deepMerge(sizedText(b), x) : sizedText(b), n = catOf(now.current.option)?.data.length ?? 0;
-    return keep && o.dataZoom?.length ? { ...o, dataZoom: keepZoom(o.dataZoom, (c.getOption() as any)?.dataZoom?.[0], n) } : o;
+    const x = now.current.spec.fit?.(b), o = x ? deepMerge(sizedText(b), x) : sizedText(b), all = now.current.option;
+    return keep && o.dataZoom?.length ? { ...o, dataZoom: keepZoom(o.dataZoom, (c.getOption() as any)?.dataZoom ?? [], all.xAxis?.data?.length ?? 0, all.yAxis?.data?.length ?? 0) } : o;
   };
   const draw = (c: echarts.ECharts, first = false) => {
     const o = now.current.option, b = box(), cats = catOf(o)?.data.join('\u0001') ?? '';

@@ -6,7 +6,7 @@ const QUARTER = ['一', '二', '三', '四'], WEEKDAY = ['日', '一', '二', '�
 /** 6月18日 */
 export const dayText = (s: string) => `${+s.slice(5, 7)}月${+s.slice(8, 10)}日`;
 /** 6/18 */
-const slash = (s: string) => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`;
+export const slash = (s: string) => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`;
 /** 当年第几周：周一到周日为一周，1 月 4 日所在的是第 1 周（国家标准 GB/T 7408）。返回 [年, 周] */
 export function weekOf(monday: string): [number, number] {
   const mid = addDays(monday, 3), y = +mid.slice(0, 4);

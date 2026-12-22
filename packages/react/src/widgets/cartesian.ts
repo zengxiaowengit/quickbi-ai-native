@@ -98,7 +98,7 @@ function overTime({ e, w, d, sel, C, f }: ChartInput, area: boolean): ChartSpec 
     }];
   });
   // 线不多、宽度够时在线尾写名称，不用来回对图例
-  const ends = !stacked && !labels && cur.length > 1 && cur.length <= 4 && !now.some(l => l.extra), endW = ends ? Math.min(110, widest(cur.map(l => l.name), 11)) : 0;
+  const ends = !stacked && !labels && cur.length > 1 && cur.length <= 4 && !now.some(l => l.extra) && extent(shown).some(Boolean), endW = ends ? Math.min(110, widest(cur.map(l => l.name), 11)) : 0;
   return {
     pickOf: p => { const l = owner[p.seriesIndex]; return p.componentType === 'series' && l && p.dataIndex != null ? hit(g, xs[p.dataIndex], l.m, l.v ? [{ field: s!, value: l.v }] : []) : null; },
     pickAt: i => (xs[i] ? hit(g, xs[i], ms.length === 1 ? m : undefined) : null),
@@ -277,7 +277,7 @@ export function waterfall({ e, w, d, sel, C, f }: ChartInput): ChartSpec {
     option: {
       legend: { show: false }, grid, graphic: zeroNote(C, vals.every(v => !v), '数值都是 0'),
       tooltip: { axisPointer: shadow(C), formatter: (ps: any[]) => tipAt(ps[0].dataIndex) },
-      xAxis: catAxis(C, cats), yAxis: valAxis(C, tick, { boundaryGap: [vals.some(v => v < 0) && labels ? '10%' : 0, 0], ...axisRange(w.style?.axis, vals) }),
+      xAxis: catAxis(C, cats), yAxis: valAxis(C, tick, { boundaryGap: [vals.some(v => v < 0) && labels ? '10%' : 0, labels ? '8%' : 0], ...axisRange(w.style?.axis, vals) }),
       series: [{
         type: 'custom', clip: true, encode: { x: 0, y: [1, 2] }, data: rows.map((r, i) => [i, r.from, r.to]),
         renderItem: (p: any, api: any) => {
