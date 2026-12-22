@@ -1,0 +1,100 @@
+/* 编辑：弹窗、表单、数据集、版本、接入面板 */
+.anbi .dsnote{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px;padding:8px 10px;border-radius:4px;background:var(--line2);color:var(--ink2);font-size:13px}
+.anbi .dsnote svg{width:14px;height:14px;flex:none}
+.anbi .dsnote .link{margin-left:auto}
+.anbi .dsrow{display:flex;align-items:center;gap:10px}.anbi .dsrow .sel,.anbi .dsrow select{flex:1;min-width:0}.anbi .dsrow .link{flex:none}
+
+/* 编辑弹窗与表单 */
+.anbi dialog.modal.sm{width:min(480px,calc(100vw - 32px))}
+.anbi dialog.modal.md{width:min(820px,calc(100vw - 32px))}
+.anbi dialog.modal.lg{width:min(1240px,calc(100vw - 32px));height:calc(100vh - 48px)}
+.anbi .modal .dh .seg{margin-right:8px}
+.anbi .df{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--line);flex-wrap:wrap}
+.anbi .df .err{flex:1;margin:0;min-height:0;font-size:13px}
+.anbi .df .gap{flex:1}
+.anbi .form{display:flex;flex-direction:column;gap:14px}
+.anbi .fld{display:flex;flex-direction:column;gap:6px;border:0;margin:0;padding:0;min-width:0}
+.anbi .fl{font-size:13px;color:var(--ink2);padding:0}
+.anbi .fld small{font-size:12px;color:var(--ink2)}
+.anbi .inp{height:32px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);padding:0 8px;width:100%}
+.anbi textarea.inp{height:auto;padding:6px 8px;resize:vertical}
+.anbi .inp:hover:not(:disabled),.anbi .inp:focus{border-color:var(--pri)}
+.anbi .inp:disabled{opacity:.55}
+.anbi .ck{display:flex;align-items:center;gap:8px;cursor:pointer}
+.anbi .ck input,.anbi .fld input[type=checkbox]{accent-color:var(--pri);width:15px;height:15px;margin:0}
+.anbi .cks{display:flex;flex-wrap:wrap;gap:8px 16px}
+.anbi .picker{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.anbi .pk{display:inline-flex;align-items:center;gap:2px;background:var(--pri-bg);color:var(--pri);border-radius:4px;padding:2px 4px 2px 8px;font-size:13px}
+.anbi .pk button{width:20px;height:20px;border-radius:3px;color:var(--pri);line-height:1}
+.anbi .pk button:hover{background:var(--card)}
+.anbi .pk button:first-child{margin-left:-6px}
+.anbi .inp.add{width:auto;min-width:120px;color:var(--ink2)}
+.anbi .editor{display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr);gap:20px;height:100%;min-height:0}
+.anbi .editor .form{overflow:auto;padding-right:6px}
+.anbi .editor .preview{background:var(--bg);border-radius:6px;padding:12px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.anbi .editor .preview .cap{font-size:12px;color:var(--ink2)}
+.anbi .editor .preview .card{border-color:var(--line)}
+.anbi .modal.lg .db-body{min-height:0;display:flex;flex-direction:column}
+.anbi .modal.lg .db-body>.editor,.anbi .modal.lg .db-body>.dsp{flex:1}
+.anbi .frow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed var(--line2)}
+.anbi .frow b{font-weight:600;font-size:13px;min-width:4em}
+.anbi .frow .picker{flex:1}
+.anbi .fmts{display:flex;flex-direction:column;gap:6px}
+.anbi .fmt{display:grid;grid-template-columns:5em 1fr 1fr;gap:6px;align-items:center;font-size:13px}
+
+/* 数据集 */
+.anbi .dsp{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;min-height:0}
+.anbi .dsl{display:flex;flex-direction:column;gap:2px;overflow:auto;border-right:1px solid var(--line);padding-right:12px}
+.anbi .dsl button{text-align:left;padding:8px 10px;border-radius:4px;display:flex;flex-direction:column}
+.anbi .dsl button small{color:var(--ink2);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .dsl button:hover{background:var(--hover)}
+.anbi .dsl button[aria-current]{background:var(--pri-bg);color:var(--pri)}
+.anbi .dsl .new{color:var(--pri);margin-top:6px}
+.anbi .dsf{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;padding-right:6px}
+.anbi .dsh{display:flex;align-items:center;justify-content:space-between}
+.anbi .dsf .df{padding:12px 0 0}
+.anbi .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.anbi .fgrid .wide,.anbi .form .wide{grid-column:1/-1}
+.anbi .inl{display:flex;gap:6px}
+.anbi .fields{max-height:none}
+.anbi .fields td{padding:4px 6px}
+.anbi .fields td small{color:var(--ink2);font-size:11px}
+.anbi .fields .inp{height:28px;min-width:72px}
+.anbi .fields tr.off td:first-child{opacity:.5}
+.anbi .ratio{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.anbi .ratio .inp{width:auto;flex:1 1 90px}
+
+/* 版本、回收站、发布、检查 */
+.anbi .bar{display:flex;gap:8px;align-items:end;margin-bottom:12px;flex-wrap:wrap}
+.anbi .bar .fld{flex:1}
+.anbi .bar.rel .inp{flex:1}
+.anbi .vlist{list-style:none;margin:0;padding:0}
+.anbi .vlist li{border-bottom:1px solid var(--line2);padding:8px 0}
+.anbi .vrow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:13px}
+.anbi .vno{font-variant-numeric:tabular-nums;min-width:2.5em}
+.anbi .vtx{flex:1;min-width:12em}
+.anbi .vrow time{color:var(--ink2);font-variant-numeric:tabular-nums}
+.anbi .acts{display:flex;gap:12px}
+.anbi .who{color:var(--ink2);display:inline-flex;gap:4px;align-items:center}
+.anbi .badge{font-size:11px;line-height:16px;padding:0 5px;border-radius:3px;background:var(--pri-bg);color:var(--pri);font-weight:600}
+.anbi .diff{margin:6px 0 0 3.5em;font-size:13px;color:var(--ink2);background:var(--bg);padding:8px 10px;border-radius:4px}
+.anbi .chk td.wrap{white-space:normal;color:var(--ink2)}
+.anbi .chk td small{color:var(--ink2)}
+.anbi .share-form .fld{margin-top:12px}
+
+/* AI 接入面板 */
+.anbi .conn section{margin-top:16px}
+.anbi .conn h3{margin:0 0 2px;font-size:14px}
+.anbi .conn .note{margin-bottom:6px}
+.anbi .conn .cbox{display:flex;gap:8px;align-items:flex-start}
+.anbi .conn pre{flex:1;min-width:0;padding:10px 12px;white-space:pre-wrap;word-break:break-all}
+.anbi .conn .cbox .btn{flex:none;min-width:76px}
+@media(max-width:600px){.anbi .conn .cbox{flex-direction:column;align-items:stretch;gap:6px}.anbi .conn pre{font-size:12px;padding:8px 10px}.anbi .conn .cbox .btn{align-self:flex-end;height:30px;padding:0 12px}}
+
+@media(max-width:900px){
+.anbi .editor,.anbi .dsp,.anbi .fgrid{grid-template-columns:1fr}
+.anbi .editor{height:auto}
+.anbi .editor .form,.anbi .dsf{overflow:visible;padding-right:0}
+.anbi .modal .dh{flex-wrap:wrap}
+.anbi .dsl{border-right:0;padding-right:0;max-height:160px}
+}

@@ -10,7 +10,7 @@ import { charts, contrastOf, readable } from '../src/widgets/charts';
 import type { Colors } from '../src/theme';
 import { bootScenario, LIGHT } from './scenarios';
 
-const css = readFileSync(join(import.meta.dirname, '../src/styles.css'), 'utf8');
+const css = readFileSync(join(import.meta.dirname, '../src/styles/base.css'), 'utf8');
 /** 一个规则块里的 CSS 变量 */
 const vars = (selector: string) => {
   const at = css.indexOf(selector + '{');

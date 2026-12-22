@@ -1,0 +1,117 @@
+/* 指标卡 */
+.anbi .kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.anbi .kpis>div{padding:2px 16px}
+.anbi .kpis>div+div{border-left:1px solid var(--line2)}
+.anbi .kpis>div:first-child{padding-left:0}
+.anbi .kpis p{margin:0;color:var(--ink2);font-size:13px}
+.anbi .kpis b{display:block;font-size:26px;line-height:1.35;font-weight:600;white-space:nowrap}
+.anbi .cmp{display:flex;flex-wrap:wrap;gap:0 12px;font-size:12px;color:var(--ink2)}
+.anbi .cmp span{white-space:nowrap}
+.anbi .up{color:var(--up)}.anbi .down{color:var(--down)}
+.anbi .spark{width:100%;height:30px;margin-top:6px;overflow:visible}
+
+/* 排行与目标 */
+.anbi .rank{list-style:none;margin:0;padding:0;height:100%;display:flex;flex-direction:column;justify-content:flex-start;gap:2px}
+.anbi .rank.spread{justify-content:space-between;gap:0}
+.anbi .rank button,.anbi .rank .ri{width:100%;display:grid;grid-template-columns:22px var(--nw,72px) 1fr var(--vw,76px);gap:8px;align-items:center;text-align:left;padding:4px;border-radius:4px}
+.anbi .rank button:hover{background:var(--hover)}
+.anbi .rank i{font-style:normal;font-size:12px;width:20px;height:20px;border-radius:3px;display:grid;place-items:center;background:var(--line2);color:var(--ink2)}
+.anbi .rank li:nth-child(-n+3) i{background:var(--pri);color:var(--on)}
+.anbi .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .track{height:10px;background:var(--line2);border-radius:2px;position:relative}
+.anbi .track u{display:block;height:100%;background:var(--c,var(--s1));border-radius:0 4px 4px 0}
+.anbi .rank em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.anbi .rank em small{margin-left:4px;color:var(--down);font-size:11px}
+.anbi .rank.cx button,.anbi .rank.cx .ri{grid-template-columns:22px var(--nw,72px) 1fr var(--vw,76px) var(--xw,auto)}
+.anbi .rank .cxv{display:flex;gap:10px;font-size:12px;color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.anbi .rank .cxv small{flex:none;display:flex;justify-content:space-between;gap:4px;font-size:inherit}
+.anbi .rank i.blank{background:none}
+.anbi .track u.mute{background:var(--mute)}
+.anbi .goal button,.anbi .goal .ri{grid-template-columns:var(--nw,44px) 1fr 96px}
+/* 有目标的轨道是指标颜色的浅色，表示离目标还差多少；没有目标的是中性空轨道，不会被看成有进度 */
+.anbi .goal .track{border-radius:5px;overflow:hidden;background:color-mix(in srgb,var(--c,var(--s1)) 22%,var(--card))}
+.anbi .goal .track.nogoal{background:var(--line2)}
+.anbi .goal .track u{border-radius:5px}
+.anbi .gsum{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.anbi .gsum b{font-size:24px;font-weight:600}
+.anbi .gsum span{font-size:12px;color:var(--ink2)}
+.anbi .list{display:flex;flex-direction:column}
+/* 条目多于组件高度时列表内滚动，目标完成率的汇总行不跟着滚 */
+.anbi .list .rank{flex:1;min-height:0;overflow:auto}
+.anbi .rank li{flex:none}
+.anbi .list>.sub{margin:6px 0 0}
+.anbi .off{opacity:.35}
+
+/* 表格 */
+.anbi .scroll{overflow:auto;max-height:520px;border-bottom:1px solid var(--line2)}
+.anbi table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
+.anbi th,.anbi td{padding:7px 12px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line2)}
+.anbi th{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--pri);font-weight:600;z-index:1}
+.anbi thead.two tr:first-child th{border-bottom:1px solid var(--line2);height:34px}
+.anbi thead.two tr:nth-child(2) th{top:34px}
+.anbi thead.two th[rowspan]{border-bottom:1px solid var(--pri)!important}
+.anbi th.n,.anbi td.n{text-align:right;font-variant-numeric:tabular-nums}
+.anbi th.c{text-align:center;border-left:1px solid var(--line2)}
+.anbi th button{font-weight:600}
+.anbi th button:hover{color:var(--pri)}
+.anbi td[rowspan]{vertical-align:top;background:var(--card)}
+.anbi tbody tr:hover td.n{background:var(--hover)}
+.anbi td button:hover{color:var(--pri);text-decoration:underline}
+.anbi td .db{display:inline-block;width:64px;height:8px;background:var(--line2);margin-right:8px;vertical-align:middle;border-radius:0 2px 2px 0}
+.anbi td .db u{display:block;height:100%;background:var(--c,var(--s1));border-radius:0 2px 2px 0}
+.anbi td .db u.neg{background:var(--up)}
+.anbi tfoot td{position:sticky;bottom:0;background:var(--bg);font-weight:600;border:0}
+.anbi .neg{color:var(--up)}
+/* 条件格式：颜色 + 图标 + 悬停说明 */
+.anbi .t-good{color:var(--good);background:color-mix(in srgb,var(--good) 9%,transparent)}
+.anbi .t-warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 11%,transparent)}
+.anbi .t-bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 9%,transparent)}
+.anbi .kpis b.t-good,.anbi .kpis b.t-warn,.anbi .kpis b.t-bad{background:none}
+.anbi .tone{font-style:normal;font-weight:700;font-size:11px;margin-right:4px}
+.anbi .kpis .tone{font-size:15px;vertical-align:3px}
+.anbi .pager{display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:flex-end;padding-top:10px;font-size:13px;color:var(--ink2)}
+.anbi .pager button{min-width:28px;height:28px;border-radius:4px}
+.anbi .pager button:hover:not(:disabled){background:var(--hover)}
+.anbi .pager button[aria-current]{border:1px solid var(--pri);color:var(--pri)}
+.anbi .pager select,.anbi .pager input{height:28px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);padding:0 6px;margin:0 4px}
+.anbi .pager input{width:56px}
+
+@container(max-width:1080px){
+.anbi .kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 0}
+.anbi .kpis>div:nth-child(3n+1){border-left:0;padding-left:0}
+}
+@media(max-width:900px){
+.anbi .modal.lg .db-body{display:block}
+}
+@media(pointer:coarse){
+.anbi .pager input,.anbi .pager select{height:44px;font-size:16px}
+.anbi .pager button{min-width:40px;height:40px}
+}
+@container(max-width:520px){
+.anbi .kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 0}
+.anbi .kpis>div:nth-child(n){border-left:1px solid var(--line2);padding:0 0 0 8px}
+.anbi .kpis>div:nth-child(3n+1){border-left:0;padding-left:0}
+.anbi .kpis p{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.anbi .kpis b{font-size:18px;line-height:1.4;overflow:hidden;text-overflow:ellipsis}
+.anbi .kpis .tone{font-size:12px;vertical-align:2px}
+.anbi .cmp{font-size:11px;gap:0 8px}
+.anbi .spark{height:20px;margin-top:4px}
+.anbi .gsum{gap:8px;margin-bottom:6px}
+.anbi .gsum b{font-size:20px}
+.anbi .rank button,.anbi .rank .ri{grid-template-columns:20px var(--nw,64px) 1fr var(--vw,64px);gap:6px;padding:3px 2px}
+.anbi .rank i{width:18px;height:18px;font-size:11px}
+.anbi .rank.cx button,.anbi .rank.cx .ri{grid-template-columns:20px var(--nw,64px) 1fr var(--vw,64px) var(--xw,auto)}
+.anbi .goal button,.anbi .goal .ri{grid-template-columns:var(--nw,44px) 1fr 84px}
+.anbi .track{height:8px}
+.anbi table{font-size:12px}
+.anbi th,.anbi td{padding:6px 8px}
+.anbi thead.two tr:first-child th{height:30px}
+.anbi thead.two tr:nth-child(2) th{top:30px}
+.anbi td .db{width:36px;height:6px;margin-right:6px}
+.anbi .scroll{max-height:440px}
+.anbi .pager{gap:2px;font-size:12px;padding-top:8px}
+.anbi .pager .jump{display:none}
+.anbi .pager button{min-width:30px;height:30px}
+/* 输入框、下拉框保持 16px：小于 16px 时 iOS 点开会自动放大页面 */
+.anbi .pager select{height:32px}
+}

@@ -1,0 +1,37 @@
+/* 查询控件 */
+.anbi .query{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:var(--card);border-radius:4px;padding:12px 16px;box-shadow:0 1px 0 var(--line)}
+.anbi .ctl{display:flex;align-items:center;gap:8px}
+.anbi .ctl>span{color:var(--ink2);white-space:nowrap}
+.anbi .sel{height:32px;min-width:116px;max-width:240px;border:1px solid var(--line);border-radius:4px;padding:0 26px 0 10px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:linear-gradient(45deg,transparent 50%,var(--ink2) 50%) right 14px top 14px/5px 5px no-repeat,linear-gradient(-45deg,transparent 50%,var(--ink2) 50%) right 9px top 14px/5px 5px no-repeat}
+.anbi .sel:hover,.anbi .sel[aria-expanded=true]{border-color:var(--pri)}
+/* “筛选”：只在窄屏出现，收起 / 展开第一个以外的查询条件 */
+.anbi .qmore{display:none;align-items:center;gap:4px}
+.anbi .qmore i{font-style:normal;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--pri);color:var(--on);font-size:11px;line-height:16px;text-align:center}
+.anbi .qmore::after{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-left:2px}
+.anbi .qmore[aria-expanded=true]::after{transform:translateY(1px) rotate(-135deg)}
+.anbi .chips{display:flex;flex-wrap:wrap;gap:8px}
+.anbi .chips:not(:empty){padding-top:10px}
+.anbi .chip{background:var(--pri-bg);color:var(--pri);border-radius:4px;padding:3px 10px;font-size:13px}
+.anbi .chip.ai::after{content:none}.anbi .chip.ai{display:inline-flex;align-items:center;gap:4px;background:none;border:1px solid var(--pri)}.anbi .chip.ai svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round}
+.anbi .chip::after{content:" ×"}
+
+@media(pointer:coarse){
+.anbi .sel{height:44px;background-position-y:20px}
+}
+@container(max-width:520px){
+.anbi .query{position:static;gap:8px;padding:8px 10px}
+.anbi .ctl{flex:1 1 0;gap:6px}
+.anbi .ctl>span{font-size:12px}
+.anbi .sel{flex:1;min-width:0;max-width:none}
+.anbi .sel{height:34px;font-size:13px;background-position-y:15px}
+.anbi .ctl.qacts{flex:none;order:1}
+.anbi .ctl.x{order:2;display:none;flex:1 1 calc(50% - 4px);flex-direction:column;align-items:stretch;gap:2px}
+.anbi .query.open .ctl.x{display:flex}
+.anbi .ctl.x .sel{flex:none;width:100%}
+.anbi .query:not(.open) .rst{display:none}
+.anbi .qmore{display:inline-flex}
+.anbi .chips{gap:6px}
+.anbi .chips:not(:empty){padding-top:8px}
+.anbi .chip{font-size:12px;padding:2px 8px}
+}

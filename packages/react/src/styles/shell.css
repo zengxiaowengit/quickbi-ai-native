@@ -1,0 +1,116 @@
+/* 顶栏 */
+.anbi .top{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;background:var(--card);border-bottom:1px solid var(--line)}
+.anbi .top strong{font-size:16px}
+.anbi .brand{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.anbi .tag{white-space:nowrap}
+.anbi .tag{font-size:12px;color:var(--ink2);border:1px solid var(--line);border-radius:3px;padding:1px 6px}
+.anbi .top .gap{flex:1}
+.anbi .user{display:flex;align-items:center;gap:6px;color:var(--ink2);font-size:13px;padding-left:6px}
+.anbi .user i{width:24px;height:24px;border-radius:50%;background:var(--pri-bg);color:var(--pri);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:600}
+.anbi .ai-btn{height:30px;padding:0 10px;border-radius:4px;border:1px solid var(--line);display:flex;align-items:center;gap:6px;color:var(--ink2)}
+.anbi .ai-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4}
+.anbi .ai-btn[aria-pressed=true]{background:var(--pri-bg);color:var(--pri);border-color:transparent}
+
+/* 外框 */
+.anbi .shell{flex:1;min-height:0;display:flex;position:relative}
+.anbi .side{width:208px;flex:none;background:var(--card);border-right:1px solid var(--line);padding:12px 8px;overflow:auto}
+.anbi .side input{width:100%;height:32px;border:1px solid var(--line);border-radius:4px;background:var(--card);padding:0 8px;margin-bottom:8px}
+.anbi .side h2{font-size:12px;font-weight:400;color:var(--ink2);margin:12px 8px 4px}
+.anbi .side a{display:block;padding:8px;border-radius:4px;color:var(--ink);text-decoration:none}
+.anbi .side a:hover{background:var(--hover)}
+.anbi .side a[aria-current]{background:var(--pri-bg);color:var(--pri);font-weight:600}
+.anbi .noside .side{display:none}
+.anbi .veil{display:none}
+.anbi main{flex:1;overflow:auto;padding:0 16px 24px;container-type:inline-size}
+.anbi .aside{width:380px;flex:none;border-left:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;min-height:0}
+.anbi .noai .aside{display:none}
+.anbi .head{display:flex;align-items:center;gap:4px;padding:12px 0 8px}
+.anbi h1{font-size:20px;line-height:1.3;margin:0}
+.anbi .asof{margin-left:auto;color:var(--ink2);font-size:13px;margin-right:6px;white-space:nowrap}
+.anbi .back{color:var(--pri);background:var(--card);border:1px solid var(--line);border-radius:4px;height:28px;padding:0 10px;margin-right:8px;flex:none}
+.anbi .star[aria-pressed=true]{color:var(--s4)}
+.anbi .star[aria-pressed=true] svg{fill:currentColor}
+
+/* 保存状态、目录管理 */
+.anbi .save{font-size:12px;color:var(--ink2);white-space:nowrap;display:flex;gap:6px;align-items:center}
+.anbi .save.bad{color:var(--bad)}
+.anbi .ai-btn svg{flex:none}
+.anbi .side .si{display:flex;align-items:center;border-radius:4px}
+.anbi .side .si a{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .side h2{display:flex;align-items:center;justify-content:space-between;min-height:24px}
+.anbi .icon.mini{width:24px;height:24px;opacity:.7}
+.anbi .icon.mini:hover{opacity:1}
+.anbi .side-new{display:flex;gap:6px;margin-bottom:4px}
+.anbi .side-new .btn{flex:1;height:30px;padding:0 8px;font-size:13px}
+.anbi .side .empty{padding:2px 8px;margin:0}
+.anbi .side{display:flex;flex-direction:column}
+.anbi .side-foot{position:sticky;bottom:-12px;margin:auto -8px -12px;padding:6px 8px 12px;border-top:1px solid var(--line);background:var(--card);display:flex;flex-direction:column}
+.anbi .side-foot h3{font-size:12px;font-weight:400;color:var(--ink2);margin:6px 8px 4px}
+.anbi .side-foot button{display:flex;align-items:center;gap:8px;text-align:left;padding:8px;border-radius:4px;color:var(--ink)}
+.anbi .side-foot svg,.anbi .dsnote svg{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.anbi .side-foot button svg{width:16px;height:16px;flex:none;color:var(--ink2)}
+.anbi .side-foot button:hover{background:var(--hover);color:var(--pri)}
+.anbi .side-foot button:hover svg{color:var(--pri)}
+.anbi .side-foot .n{margin-left:auto;min-width:20px;padding:0 6px;border-radius:10px;background:var(--line2);color:var(--ink2);font-size:12px;line-height:18px;text-align:center}
+.anbi .edit-tools{display:flex;gap:6px;margin-left:12px;flex-wrap:wrap}
+.anbi .edit-tools .btn{height:30px;padding:0 12px}
+.anbi .bdesc{margin:-4px 0 8px;color:var(--ink2);font-size:13px}
+.anbi .blank{background:var(--card);border-radius:4px;margin-top:12px;padding:40px 24px;text-align:center;color:var(--ink2)}
+.anbi .blank.big{margin-top:24px;padding:64px 24px}
+.anbi .blank h1{color:var(--ink);margin-bottom:8px}
+.anbi .blank .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+
+.anbi .toast{position:absolute;left:50%;bottom:32px;transform:translateX(-50%);display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--card);border-radius:4px;padding:8px 16px;z-index:60;width:max-content;max-width:calc(100% - 32px);box-shadow:var(--shade)}
+.anbi .toast button{color:var(--h1);font-weight:600;flex:none;white-space:nowrap}
+
+.anbi.focus .top,.anbi.focus .side,.anbi.focus .aside{display:none}
+/* 分享页：结论和有效期；嵌入时高度随内容，由宿主页面的 iframe 决定 */
+.anbi .share-note{margin:-2px 0 10px}
+.anbi .share-note .concl{margin:0 0 4px;padding:10px 12px;border-left:3px solid var(--pri);background:var(--card);border-radius:0 6px 6px 0;font-size:14px;line-height:1.6;white-space:pre-wrap}
+.anbi .share-note .note{margin:0}
+.anbi.shared .side,.anbi.shared .veil{display:none}
+.anbi.embed{height:auto;overflow:visible}
+.anbi.embed .shell{flex:none}
+.anbi.embed main{overflow:visible}
+
+@media(max-width:1180px){
+.anbi .aside{position:absolute;inset:0 0 0 auto;z-index:30;box-shadow:var(--shade);width:min(380px,100%)}
+.anbi .shell:not(.noai) .veil{display:block;position:absolute;inset:0;z-index:20;background:rgba(10,14,22,.35)}
+}
+@media(max-width:900px){
+.anbi .edit-tools{margin-left:0}
+.anbi .head{flex-wrap:wrap}
+.anbi .side{position:absolute;inset:0 auto 0 0;z-index:30;box-shadow:var(--shade)}
+.anbi .shell:not(.noside) .veil{display:block;position:absolute;inset:0;z-index:20;background:rgba(10,14,22,.35)}
+.anbi .user span,.anbi .ai-btn span{display:none}
+}
+@media(pointer:coarse){
+.anbi .btn{height:44px;background-position-y:20px}
+.anbi .btn.pri{background:var(--pri)}
+.anbi .side a{padding-block:12px}
+.anbi .icon{width:44px;height:44px}
+.anbi .side input{height:44px;font-size:16px}
+}
+@media(max-width:600px){
+.anbi{font-size:13px}
+.anbi .top{height:44px;gap:0;padding:0 4px 0 2px}
+.anbi .top strong{font-size:15px;margin-left:2px}
+.anbi .tag{display:none}
+.anbi:not(.editing) .top .hist{display:none}
+.anbi .top .icon{width:36px;height:36px}
+.anbi .top .ai-btn{height:36px;padding:0 9px;border-color:transparent}
+.anbi .user{padding-left:4px}
+.anbi .user i{width:26px;height:26px}
+.anbi main{padding:0 8px 16px}
+.anbi .side{width:min(264px,82vw)}
+.anbi .side a{padding-block:9px}
+.anbi .side input{height:36px}
+}
+@container(max-width:520px){
+.anbi .head{padding:8px 0 4px;gap:0}
+.anbi h1{font-size:17px}
+.anbi .head .icon{width:32px;height:32px}
+.anbi .asof{display:none}
+.anbi .bdesc{font-size:12px;margin:-2px 0 6px;line-height:1.45}
+.anbi .btn{height:34px;font-size:13px;background-position-y:15px}
+.anbi .btn{padding:0 12px}
+}

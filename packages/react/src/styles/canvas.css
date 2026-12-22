@@ -1,0 +1,49 @@
+/* 栅格与卡片 */
+.anbi .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;padding-top:12px}
+.anbi .card{grid-column:span var(--w);background:var(--card);border-radius:4px;padding:12px 16px 14px;display:flex;flex-direction:column;border:1px solid transparent;transition:border-color .3s,box-shadow .3s}
+.anbi .card:hover{border-color:var(--bar)}
+.anbi .card.src{border-color:var(--pri)}
+.anbi .card.flash{border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-bg)}
+.anbi .ch{display:flex;align-items:center;gap:8px;min-height:28px;margin-bottom:8px;flex-wrap:wrap}
+.anbi h3{font-size:14px;margin:0}
+.anbi .ch .tools{margin-left:auto;display:flex;align-items:center;gap:8px}
+.anbi .ch .icon{width:28px;height:28px;margin-right:-8px}
+.anbi .ch .info{width:24px;height:24px;margin:0 0 0 -4px;color:var(--mute)}
+.anbi .ch .info svg{width:14px;height:14px}
+.anbi .notes{max-width:320px;padding:4px 10px 6px;font-size:13px}
+.anbi .notes p{margin:0 0 8px}
+.anbi .notes dl{margin:0;display:grid;gap:6px}
+.anbi .notes dt{font-weight:600}
+.anbi .notes dd{margin:0;color:var(--ink2)}
+.anbi .stp{width:248px}
+.anbi .stp .kv{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px}
+.anbi .stp .kv>span{color:var(--ink2);font-size:13px}
+.anbi .stp .cap+.opt,.anbi .stp .opt+.cap,.anbi .stp .kv+.cap{margin-top:4px}
+.anbi .stp .hint{margin:6px 10px 4px;font-size:12px;color:var(--ink2)}
+.anbi .crumb{font-size:13px;color:var(--ink2);display:flex;gap:4px}
+.anbi .crumb button{color:var(--pri)}
+.anbi .body{flex:1 1 auto;transition:opacity .15s;position:relative}
+.anbi .body.busy{opacity:.45}
+.anbi .body.fix{height:var(--h)}
+.anbi .plot{width:100%;height:100%}
+.anbi .none{height:100%;min-height:120px;display:grid;place-items:center;color:var(--ink2);text-align:center;padding:0 16px}
+.anbi.editing .card{border:1px dashed var(--line)}
+.anbi.editing .card:hover{border-color:var(--pri)}
+
+@container(max-width:820px){
+.anbi .card{grid-column:span 12}
+}
+@media(pointer:coarse){
+.anbi .ch .icon{width:44px;height:44px}
+.anbi .seg button{padding:10px 12px}
+}
+@container(max-width:520px){
+.anbi .grid{gap:8px;padding-top:8px}
+.anbi .card{padding:10px 12px 12px}
+.anbi .ch{min-height:24px;margin-bottom:6px;gap:4px 6px}
+.anbi .ch .tools{gap:6px}
+.anbi .ch .icon{width:30px;height:30px;margin-right:-8px}
+.anbi .ch .info{width:22px;height:22px}
+.anbi .seg button{padding:2px 8px;font-size:12px;white-space:nowrap}
+.anbi .body.fix{height:max(180px,calc(var(--h) * .8))}
+}

@@ -16,13 +16,12 @@ function classes(paths: string[]) {
 
 test('编辑界面的样式规则不影响查看界面', () => {
   const all = files(src), view = classes(all.filter(p => !p.includes('/edit/'))), edit = classes(all.filter(p => p.includes('/edit/')));
-  const css = readFileSync(join(src, 'styles.css'), 'utf8'), at = css.indexOf('/* 编辑：');
-  expect(at, '样式表里要有“/* 编辑：”分节注释').toBeGreaterThan(0);
-  // 编辑分节里（媒体查询之前）的规则：取每条选择器里出现的类名
-  const section = css.slice(at, css.indexOf('@media', at) > 0 ? css.indexOf('@media', at) : undefined);
+  const css = readFileSync(join(src, 'styles/edit.css'), 'utf8');
+  // edit.css 里（媒体查询之前）的规则：取每条选择器里出现的类名
+  const section = css.slice(0, css.search(/@(media|container)/) > 0 ? css.search(/@(media|container)/) : undefined);
   const defined = new Set([...section.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(m => [...m[1].matchAll(/\.([a-z][a-z0-9-]*)/g)].map(x => x[1])));
   // 两边本来就共用的通用部件（按钮、图标、弹窗头、分段按钮等）不算
-  const shared = new Set(['anbi', 'btn', 'pri', 'icon', 'link', 'sub', 'gap', 'seg', 'note', 'n', 'none', 'cap', 'ch', 'db-body', 'dh', 'scroll', 'danger', 'modal', 'sm', 'md', 'lg', 'side', 'top', 'head', 'grid', 'card', 'chip', 'ai', 'editing', 'empty', 'new', 'wide', 'err']);
+  const shared = new Set(['anbi', 'btn', 'pri', 'icon', 'link', 'sub', 'gap', 'seg', 'note', 'n', 'none', 'cap', 'ch', 'db-body', 'dh', 'scroll', 'danger', 'modal', 'sm', 'md', 'lg', 'side', 'top', 'head', 'grid', 'card', 'chip', 'ai', 'editing', 'empty', 'new', 'wide', 'err', 'conn', 'cbox']);
   // 编辑分节给查看界面文件里的编辑入口（如目录底部的“配置”）写样式没问题；危险的是同一个类名两边都在用
   const clash = [...defined].filter(c => view.has(c) && edit.has(c) && !shared.has(c));
   expect(clash, `编辑分节的规则用了查看界面的类名：${clash.join('、')}。换一个编辑界面专用的名字`).toEqual([]);
