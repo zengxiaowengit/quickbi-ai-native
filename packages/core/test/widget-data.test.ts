@@ -81,6 +81,11 @@ describe('组件取数', () => {
     expect([k.rows[0].value, k.rows[0].spark.length, k.recent]).toEqual([4, 30, { from: '2026-05-17', to: '2026-06-15' }]);
     expect((await load(facts, { type: 'trend', measures: ['fee'], grain: 'minute' }, one)).axis).toEqual(['2026-06-15 09:30']);
   });
+  test('粒度只留画得出走势的：看一个月时按月只有一个点，改成按日；选年、选月时照样按月', async () => {
+    const facts = ['2026-05-20', '2026-06-01', '2026-06-15'].map(d => F(d, '华东', 1)), w = { type: 'trend', measures: ['fee'], grain: 'month' as const };
+    expect((await load(facts, w, { from: '2026-06-01', to: '2026-06-15' })).axis).toHaveLength(15);
+    expect((await load(facts, w, { from: '2026-05-01', to: '2026-06-15' })).axis).toEqual(['2026-05', '2026-06']);
+  });
   test('一行数据都没有：年累计趋势、多指标瀑布图也算没有数据，不画成 0', async () => {
     expect(hasData(await load([], { type: 'trend', measures: ['fee'], calc: [{ fn: 'ytd' }] }))).toBe(false);
     expect(hasData(await load([], { type: 'waterfall', measures: ['fee', 'cost'] }))).toBe(false);

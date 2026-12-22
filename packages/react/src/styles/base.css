@@ -26,6 +26,7 @@
 .anbi{height:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.5 var(--font);overflow:hidden;position:relative}
 .anbi *{box-sizing:border-box;min-width:0}
 .anbi button,.anbi input,.anbi select,.anbi textarea{font:inherit;color:inherit}
+.anbi select{appearance:none;padding-right:26px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237b8794' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 7px center!important;background-size:16px!important}
 .anbi button{cursor:pointer;background:none;border:0;padding:0}
 .anbi button:disabled{cursor:default;opacity:.4}
 .anbi :focus-visible{outline:2px solid var(--pri);outline-offset:1px}

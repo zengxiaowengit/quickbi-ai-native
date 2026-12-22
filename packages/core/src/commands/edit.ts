@@ -11,7 +11,7 @@ import { fromTemplate, TEMPLATES, type TemplateId } from '../templates';
 import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, ID_RE, MAX_WIDGETS } from '../validate';
-import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newId, putInMenu, randomId, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
+import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, fieldNames, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newId, putInMenu, randomId, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
 
 /** 当前看板的草稿。修改类命令都改草稿，和页面上正在看草稿还是已发布的内容无关 */
 const draft = (e: Engine, c: BIConfig = e.conf): Dashboard => c.dashboards[e.state.dash];
@@ -392,7 +392,7 @@ export const editCommands: Record<string, CommandDef> = {
   update_widget: {
     kind: 'edit', title: '修改组件', desc: '改组件，只传要改的属性，null 表示删除该属性。style 里的各项也只传要改的；数组（dims、measures、calc、filters、tips、rules）整体替换，要追加先用 get_state 读出原来的。返回改后的值。',
     params: O({ widget: WID, patch: { type: 'object', description: '要改的属性，写法同 add_widget 的 widget' } }, ['widget', 'patch']),
-    say: (a, e) => `${find(e, a.widget).title}：${Object.keys(a.patch ?? {}).map(k => FIELD_NAMES[k] ?? k).join('、')}`,
+    say: (a, e) => `${find(e, a.widget).title}：${fieldNames(Object.keys(a.patch ?? {}))}`,
     run(a: { widget: string; patch: Record<string, unknown> }, e) {
       const n = patchAll(e, [{ widget: a.widget, patch: a.patch }])[0] as unknown as Record<string, unknown>;
       return { page: 1, focus: a.widget, widget: a.widget, updated: Object.fromEntries(Object.keys(a.patch).map(k => [k, n[k] ?? null])), ...layoutOf(e) };

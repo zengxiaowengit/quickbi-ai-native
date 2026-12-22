@@ -18,7 +18,7 @@ import type {
   EngineEvent, Filter, Grain, Host, Layout, Listener, LogEntry, NumFormat, PresetKey, QueryRequest, Range, Row, Rule, Settings, SortSpec, State, TrackEvent, User, ViewState, WidgetData, WidgetDef
 } from './types';
 import { isActive } from './sql';
-import { addDays, addMonths, addYears, BIError, clone, ConflictError, fail, iso, list, num, pct, presetRange, short, spanDays } from './util';
+import { addDays, addMonths, addYears, BIError, clone, ConflictError, fail, iso, list, num, pct, periods, presetRange, short, spanDays } from './util';
 import { checkConfig, checkFilterDef, checkWidget, datasetOf, dimsOf, grainsOf, isTime, seriesDims, TIME_DIMS } from './validate';
 import { builtinWidgets, type DataCtx, type WidgetType } from './widgets';
 
@@ -362,8 +362,14 @@ export class Engine {
     if (info && r.to > info.to && r.from <= info.to) r = { ...r, to: info.to };
     return r;
   }
+  /** 现在的时间范围画得出走势（至少两个点）的粒度。都画不出时给全部 */
+  grainsFor(w: WidgetDef): Grain[] {
+    const r = this.rangeFor(w), all = grainsOf(this.dsOf(w)), fit = all.filter(g => periods(r, g, 2).length > 1);
+    return fit.length ? fit : all;
+  }
+  /** 选的粒度在这个时间范围里只剩一个点时，换成自动的 */
   grainOf(w: WidgetDef): Grain {
-    const r = this.rangeFor(w), n = spanDays(r), ok = grainsOf(this.dsOf(w)), g = this.vs(w.id).grain ?? w.grain ?? (n <= 1 && ok.includes('hour') ? 'hour' : n <= 45 ? 'day' : n <= 180 ? 'week' : n <= 1500 ? 'month' : 'year');
+    const n = spanDays(this.rangeFor(w)), ok = this.grainsFor(w), want = this.vs(w.id).grain ?? w.grain, g = want && ok.includes(want) ? want : (n <= 1 && ok.includes('hour') ? 'hour' : n <= 45 ? 'day' : n <= 180 ? 'week' : n <= 1500 ? 'month' : 'year');
     return ok.includes(g) ? g : ok[0];
   }
   /** 环比（紧挨着的上一段，天数相同）或同比（去年同期）的区间；数据里没有时返回 null */

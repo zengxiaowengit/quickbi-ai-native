@@ -282,6 +282,7 @@
 .anbi .ds-table td:first-child{width:30px}
 .anbi .ds-table td small{display:block;font-size:11px;color:var(--ink2)}
 .anbi .ds-table .inp{height:28px;min-width:96px}
+.anbi .ds-table select.inp{width:96px}
 .anbi .ds-table tr:not(.ds-more)>td:nth-child(2)>.inp{margin-left:-9px}
 .anbi .ds-table tr:not(.ds-more)>td>.inp:not(:hover):not(:focus){border-color:transparent;background:none}
 .anbi .ds-table tr.off td{color:var(--ink2)}

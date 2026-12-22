@@ -119,10 +119,12 @@ export const isPct = (ds: Dataset, m?: string) => !!m && ds.measures[m]?.format 
 export const nameOf = (d: WidgetData, k: string, ds: Dataset) => d.cols.find(c => c.key === k)?.label ?? ds.measures[k]?.label ?? k;
 /** 指标为什么没有出数（WidgetData.notes 里以指标名开头的那一条） */
 export const whyNot = (d: WidgetData, ds: Dataset, m: string | undefined) => (m ? d.notes?.find(n => n.startsWith(ds.measures[m]?.label ?? '\u0000')) : undefined);
+/** 写出来是 0.0 的变化不算涨跌：不带箭头、不上色 */
+const flat = (v: number) => Math.abs(v) < 0.0005;
 export const diffText = (ds: Dataset, v: number | null | undefined, m: string) =>
-  v == null || !isFinite(v) ? '—' : `${v > 0 ? '▲' : v < 0 ? '▼' : ''}${Math.abs(v * 100).toFixed(1)}${isPct(ds, m) ? 'pp' : '%'}`;
+  v == null || !isFinite(v) ? '—' : `${flat(v) ? '' : v > 0 ? '▲' : '▼'}${Math.abs(v * 100).toFixed(1)}${isPct(ds, m) ? 'pp' : '%'}`;
 /** 涨跌的颜色类名：红涨绿跌，settings.trendColor = intl 时反过来 */
-export const trendCls = (e: Engine, v: number | null | undefined) => (!v || !isFinite(v) ? '' : v > 0 === (e.settings.trendColor !== 'intl') ? 'up' : 'down');
+export const trendCls = (e: Engine, v: number | null | undefined) => (v == null || !isFinite(v) || flat(v) ? '' : v > 0 === (e.settings.trendColor !== 'intl') ? 'up' : 'down');
 
 /** 数据标签默认显示的图表类型（散点图点多时默认不显示名称，热力图格子放不下时自动隐藏） */
 export const DEFAULT_LABELS = new Set(['pie', 'scatter', 'heat', 'treemap', 'funnel', 'waterfall']);

@@ -55,7 +55,7 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
       ...(e.canExport ? [{ label: '导出 Excel', run: save('xlsx') }, { label: '导出 CSV', run: save('csv') }, ...(kind === 'table' ? [] : [{ label: '导出图片', run: save('png') }])] : [])
     ]
   ];
-  const items = groups.filter(g => g.length).flatMap((g, i) => (i ? ['-' as const, ...g] : g)), unit = still ? '' : unitOf(e, x), bare = isBare(w), grains = t?.grain && !(w.type === 'heat' && x.series) ? e.grains(ds) : [];
+  const items = groups.filter(g => g.length).flatMap((g, i) => (i ? ['-' as const, ...g] : g)), unit = still ? '' : unitOf(e, x), bare = isBare(w), grains = t?.grain && !(w.type === 'heat' && x.series) ? e.grainsFor(x) : [];
   if (bare && !edit) return null;
   return (
     <div className="ch">

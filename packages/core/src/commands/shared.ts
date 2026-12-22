@@ -129,11 +129,12 @@ export const DATASET: Schema = {
 };
 
 /** 组件属性的中文名，用于操作记录和提示 */
-export const FIELD_NAMES: Record<string, string> = {
+const FIELD_NAMES: Record<string, string> = {
   type: '类型', title: '标题', w: '宽度', h: '高度', dims: '维度', measures: '指标', series: '系列', cols: '列维度', drill: '下钻', link: '联动', jump: '跳转',
   top: '前 N 项', other: '其他', growth: '目标系数', percent: '占比显示', horizontal: '横向', bar: '数据条', filters: '组件筛选', tips: '提示信息', calc: '快速计算', style: '样式', variants: '组件内切换', dataset: '数据集', tab: '所在页签', x: '位置', y: '位置', href: '外部链接', sort: '默认排序',
   target: '目标指标', lastYear: '去年同期', lines: '画成线的指标', right: '右轴指标', rose: '玫瑰图', subtotal: '小计', collapse: '默认折叠', freeze: '冻结列', range: '时间范围', grain: '时间粒度', time: '多天合并方式', text: '内容', url: '网址'
 };
+export const fieldNames = (ks: string[]) => [...new Set(ks.map(k => FIELD_NAMES[k] ?? k))].join('、');
 export const round = (r: Row) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'spark').map(([k, v]) => [k, typeof v === 'number' ? +v.toPrecision(6) : v]));
 /** 一个条件的说法：区域=华东、浙江；销售额≥100 */
 const fdesc = (e: Engine, f: Filter, ds?: Dataset) => {
@@ -189,7 +190,7 @@ export function boardDiff(a: Dashboard | null, b: Dashboard | null) {
     const x = ia.get(id);
     if (!x) continue;
     const ks = [...new Set([...Object.keys(x), ...Object.keys(w)])].filter(k => JSON.stringify((x as any)[k]) !== JSON.stringify((w as any)[k]));
-    if (ks.length) out.push(`「${w.title}」：${ks.map(k => FIELD_NAMES[k] ?? k).join('、')}`);
+    if (ks.length) out.push(`「${w.title}」：${fieldNames(ks)}`);
   }
   if (!out.length && a.widgets.map(w => w.id).join() !== b.widgets.map(w => w.id).join()) out.push('组件顺序');
   return out.join('；') || '没有差别';

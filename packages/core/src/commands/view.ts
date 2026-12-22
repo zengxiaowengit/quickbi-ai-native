@@ -137,7 +137,7 @@ export const viewCommands: Record<string, CommandDef> = {
       const sortable = [...(x.measures ?? []), ...(x.dims ?? [])];
       if (v.sort && !sortable.includes(v.sort.key!)) fail(`不能按 ${v.sort.key} 排序。可用：${sortable.join('、')}`);
       if (v.grain && !t?.grain) fail('只有趋势图、面积图和热力图能切换时间粒度');
-      if (v.grain && !e.grains(e.dsOf(w)).includes(v.grain)) fail(`这个数据集能用的时间粒度：${e.grains(e.dsOf(w)).join('、')}`);
+      if (v.grain && !e.grainsFor(e.eff(w)).includes(v.grain)) fail(`现在的时间范围能用的粒度：${e.grainsFor(e.eff(w)).join('、')}`);
       if (v.lastYear != null && (x.type !== 'trend' || x.series)) fail('只有不拆系列的趋势图能叠加去年同期');
       if (v.open && x.type !== 'cross') fail('只有交叉表能展开收起');
       if (v.hidden && !v.hidden.every(k => x.measures?.includes(k))) fail('只能隐藏该组件的指标列');
