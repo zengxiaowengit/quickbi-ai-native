@@ -89,15 +89,20 @@ export function clip(s: unknown, max: number, size = 12) {
   while (j > i && k + w(cs[j - 1]) <= room - h) k += w(cs[--j]);
   return `${cs.slice(0, i).join('')}…${cs.slice(j).join('')}`;
 }
-/** 按宽度折行，最多 lines 行；英文单词、数字不从中间断开。放不下返回 null */
+/** 按宽度折行，最多 lines 行；英文单词、数字不从中间断开。各行尽量一样长，不让最后一行只剩一个字。放不下返回 null */
 export function wrap(s: unknown, max: number, lines = 2, size = 12): string | null {
+  const out = fold(s, max, lines, size);
+  if (!out || out.length < 2) return out && out[0];
+  for (let best = out; ;) { max -= size / 2; const next = fold(s, max, best.length, size); if (!next) return best.join('\n'); best = next; }
+}
+function fold(s: unknown, max: number, lines: number, size: number): string[] | null {
   const parts = String(s ?? '').match(/[\w.%+-]+|\s+|[^\w\s]/gu) ?? [], out = [''];
   for (const p of parts) {
     if (textWidth(out.at(-1)! + p, size) * 1.06 <= max) out[out.length - 1] += p;
     else if (textWidth(p.trim(), size) * 1.06 > max || out.length >= lines) return null;
     else out.push(p.trimStart());
   }
-  return out.map(x => x.trim()).join('\n');
+  return out.map(x => x.trim());
 }
 
 /** 深合并配置：对象逐层合并；数组按下标合并，空数组表示清空。和 ECharts 的 setOption 合并方式一致 */
@@ -158,6 +163,8 @@ export const plain = (html: string) => html.replace(/<\/(p|b|em|span)>/g, ' ').r
 
 // ———————————————————— 公共样式 ————————————————————
 
+/** 图例里的名称，太长时省略 */
+export const legendName = (v: string) => clip(v, 160);
 export function baseOption(C: Colors) {
   return {
     color: C.s, backgroundColor: 'transparent', textStyle: { fontFamily: C.font, color: C.ink2, fontSize: 12 },
@@ -165,7 +172,7 @@ export function baseOption(C: Colors) {
     animationDuration: reduced ? 0 : 240, animationDurationUpdate: reduced ? 0 : 200, animationEasing: 'cubicOut',
     grid: { left: 4, right: 16, top: 34, bottom: 4, containLabel: true },
     // 系列多时图例分页，不会挤出画布
-    legend: { type: 'scroll', top: 0, left: 0, icon: 'roundRect', itemWidth: 12, itemHeight: 8, itemGap: 14, textStyle: { color: C.ink2, fontSize: 12 }, formatter: (v: string) => clip(v, 132), pageIconColor: C.ink2, pageIconInactiveColor: C.line, pageIconSize: 10, pageTextStyle: { color: C.ink2 } },
+    legend: { type: 'scroll', top: 0, left: 0, icon: 'roundRect', itemWidth: 12, itemHeight: 8, itemGap: 14, textStyle: { color: C.ink2, fontSize: 12 }, formatter: legendName, pageIconColor: C.ink2, pageIconInactiveColor: C.line, pageIconSize: 10, pageTextStyle: { color: C.ink2 } },
     tooltip: { trigger: 'axis', confine: true, transitionDuration: 0.12, backgroundColor: C.card, borderWidth: 0, padding: [8, 12, 9], textStyle: { color: C.ink, fontSize: 13, fontFamily: C.font }, extraCssText: 'border-radius:var(--radius-s,6px);box-shadow:var(--shade,0 6px 24px rgba(15,23,42,.16))', axisPointer: { type: 'line', lineStyle: { color: C.mute, width: 1, type: 'solid' } } }
   };
 }

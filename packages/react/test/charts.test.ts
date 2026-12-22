@@ -75,6 +75,8 @@ describe('坐标轴', () => {
   test('折行不拆开数字和英文单词，放不下返回 null', () => {
     expect(wrap('第12营业部', 40)).toBe('第12\n营业部');
     expect(wrap('Q3Revenue2026', 40)).toBeNull();
+    // 放得下 4 个字，也不折成“上海浦东／区”
+    expect([wrap('上海浦东区', 52), wrap('上海', 52)]).toEqual(['上海浦\n东区', '上海']);
   });
 });
 

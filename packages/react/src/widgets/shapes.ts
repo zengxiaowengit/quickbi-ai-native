@@ -1,7 +1,7 @@
 // 没有横纵轴的图：环图、矩形树图、漏斗图、仪表盘、雷达图、桑基图；以及散点图和热力图。
 import { additive, type Row } from '@anbi/core';
 import {
-  axisWidth, calcTips, catAxis, clip, dash, extent, extraTips, finite, hit, isPct, k2, LEGEND_GAP, legendHeight, lines, mix, nameOf, nearAxis, nothing, op, pin, placeLabel, plain, readable, refValue, scrollbar, share, textWidth, tickFmt, tip,
+  axisWidth, calcTips, catAxis, clip, dash, extent, extraTips, finite, hit, isPct, k2, LEGEND_GAP, legendHeight, legendName, lines, mix, nameOf, nearAxis, nothing, op, pin, placeLabel, plain, readable, refValue, scrollbar, share, textWidth, tickFmt, tip,
   untilText, valAxis, widest, wrap, type ChartInput, type ChartSpec, type Rect
 } from './base';
 import { periodText, periodTitle, slash } from './dates';
@@ -181,7 +181,7 @@ export function radar(x: ChartInput): ChartSpec {
     pickOf: p => (p.componentType === 'series' && objs[p.dataIndex] ? hit(s ?? k, objs[p.dataIndex], s ? ms[0] : undefined) : null),
     nav: { n: objs.length, text: j => plain(tipAt(j)) },
     fit: ({ width, height }) => {
-      const lw = Math.min(width * 0.24, widest(used)), name = widest(used) > lw ? 38 : 22, keys = legend ? legendHeight(objs.map(v => clip(v, 132)), width) + 4 : 0, t = under ? 0 : keys, b = (note ? 20 : 0) + (under ? keys : 0), r = Math.max(20, Math.min((width - lw * 2 - 20) / 2, (height - t - b - name * 2) / 2));
+      const lw = Math.min(width * 0.24, widest(used)), name = widest(used) > lw ? 38 : 22, keys = legend ? legendHeight(objs.map(legendName), width) + 4 : 0, t = under ? 0 : keys, b = (note ? 20 : 0) + (under ? keys : 0), r = Math.max(20, Math.min((width - lw * 2 - 20) / 2, (height - t - b - name * 2) / 2));
       return { legend: { itemGap: LEGEND_GAP }, radar: { center: ['50%', t + (height - t - b) / 2], radius: r, axisName: { formatter: (v: string) => wrap(v, lw, 2) ?? clip(v, lw) } } };
     },
     option: {
