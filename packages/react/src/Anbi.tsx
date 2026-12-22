@@ -177,10 +177,10 @@ function Shell(p: AnbiProps) {
   return (
     <div ref={setRoot} className={`anbi${l.fullscreen ? ' focus' : ''}${l.edit && !look ? ' editing' : ''}${look ? ` previewing pv-${look}` : ''}${share ? ' shared' : ''}${embed ? ' embed' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
       <UIContext.Provider value={ui}><StageContext.Provider value={stage}><SideContext.Provider value={sides}>
-        {look ? <PreviewBar /> : !embed && <TopBar brand={p.brand ?? 'ANBI'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} />}
+        {look ? <PreviewBar /> : !embed && <TopBar brand={p.brand ?? 'ANBI'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} lost={!!missing} />}
         {!missing && <EditBar />}
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
-          {!look && <Sidebar />}
+          {!look && <Sidebar lost={!!missing} />}
           <div className="veil" onClick={() => act('set_layout', { sidebar: innerWidth > 900 && l.sidebar, assistant: innerWidth > 1180 && l.assistant })} />
           <main data-scroll={embed ? undefined : ''}>
             {missing ? <Missing id={missing} onClose={() => setMissing('')} /> : look === 'phone' && board ? <PhoneFrame>{board}</PhoneFrame> : board || <Empty />}

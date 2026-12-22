@@ -7,7 +7,8 @@ import { Icon } from './icons';
 const THEMES = [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const;
 
 /** fixedTheme：接入方固定了主题时不显示切换入口 */
-export function TopBar({ brand, tag, assistant, extra, fixedTheme }: { brand: ReactNode; tag?: ReactNode; assistant: boolean; extra?: ReactNode; fixedTheme?: boolean }) {
+/** lost：地址里的看板打不开，这时没有能编辑的看板 */
+export function TopBar({ brand, tag, assistant, extra, fixedTheme, lost }: { brand: ReactNode; tag?: ReactNode; assistant: boolean; extra?: ReactNode; fixedTheme?: boolean; lost?: boolean }) {
   const e = useEngine(), ui = useUI(), l = e.state.layout, back = e.undoStack.at(-1), next = e.redoStack.at(-1);
   return (
     <header className="top">
@@ -15,8 +16,8 @@ export function TopBar({ brand, tag, assistant, extra, fixedTheme }: { brand: Re
       <strong className="brand">{brand}</strong>{tag && <span className="tag">{tag}</span>}
       <span className="gap" />
       {extra}
-      {!l.edit && <SaveState />}
-      {e.canEdit && <>
+      {!l.edit && !lost && <SaveState />}
+      {e.canEdit && !lost && <>
         {l.edit && <>
           <button className="icon hist" aria-label="撤销看板修改" title={back ? `撤销：${back.text}` : '没有可以撤销的修改'} disabled={!back} onClick={() => ui.act('undo')}><Icon.undo /></button>
           <button className="icon hist" aria-label="重做" title={next ? `重做：${next.text}` : '没有可以重做的修改'} disabled={!next} onClick={() => ui.act('redo')}><Icon.redo /></button>

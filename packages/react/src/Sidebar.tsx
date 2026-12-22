@@ -9,17 +9,17 @@ import { Icon } from './icons';
 /** 拖动时要放到哪：看板放进目录 g 的第 i 个前面；目录（board 为空）放到第 i 个前面 */
 interface Drop { id: string; board: boolean; g: string; i: number }
 
-export function Sidebar() {
+export function Sidebar({ lost }: { lost?: boolean }) {
   const e = useEngine(), { side, setSide } = useSide(), edit = useEditing(), lib = edit && e.hasBoard() && side === 'library';
   return (
     <nav className="side" aria-label={lib ? '组件库' : '看板目录'}>
       {edit && e.hasBoard() && <div className="seg side-tab"><button aria-pressed={!lib} onClick={() => setSide('boards')}>看板目录</button><button aria-pressed={lib} onClick={() => setSide('library')}>组件库</button></div>}
-      {lib ? <Library /> : <Boards />}
+      {lib ? <Library /> : <Boards lost={lost} />}
     </nav>
   );
 }
 
-function Boards() {
+function Boards({ lost }: { lost?: boolean }) {
   const e = useEngine(), ui = useUI(), [q, setQ] = useState(''), conf = e.conf, k = q.trim().toLowerCase(), edit = useEditing(), box = useRef<HTMLDivElement>(null), [drop, setDrop] = useState<Drop | null>(null), dragged = useRef(false);
   const groups = [{ id: '_fav', title: '我的收藏', items: e.state.favorites.filter(id => conf.dashboards[id]) }, ...conf.menu];
   // 是否发布要逐个比较内容，配置没变时不重算
@@ -92,7 +92,7 @@ function Boards() {
                 const st = states.get(id);
                 return (
                   <div key={id} {...slot} data-i={own ? i : undefined} className={`si${own ? line(g.id, i, g.items.length, true) : ''}${drop?.id === id && own ? ' moving' : ''}`}>
-                    <a href={`#${encodeURIComponent(id)}`} draggable={false} aria-current={id === e.state.dash ? 'page' : undefined} onPointerDown={own ? ev => drag(ev, id, true) : undefined} onClick={ev => {
+                    <a href={`#${encodeURIComponent(id)}`} draggable={false} aria-current={id === e.state.dash && !lost ? 'page' : undefined} onPointerDown={own ? ev => drag(ev, id, true) : undefined} onClick={ev => {
                       if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
                       ev.preventDefault();
                       if (dragged.current) return;

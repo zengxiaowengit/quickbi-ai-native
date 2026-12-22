@@ -31,7 +31,7 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
   const close = (r?: boolean) => { if (r) pop?.el.focus(); setPop(null); };
   const cond = still ? null : e.conditions(x), link = e.state.link?.widget === w.id ? e.state.link : null, hidden = new Set(st.hidden ?? []), ms = x.measures ?? [];
   // 说明、口径、这次查询的提示都收在 ⓘ 里；有提示时 ⓘ 旁边多一个点
-  const d = data.d, descs = ms.map(m => [e.label(m, ds), ds.measures[m]?.desc] as const).filter(([, v]) => v), note = w.style?.note, tips = [...(d.notes ?? []), ...(d.partial ? [`${d.partial} 还没过完，数会继续涨，不要和完整的一期直接比`] : [])];
+  const d = data.d, descs = ms.map(m => [e.label(m, ds), ds.measures[m]?.desc] as const).filter(([, v]) => v), note = w.style?.note, tips = [...(d.notes ?? []), ...(d.partial ? [`${d.partial} 还没过完，数还会变，不要和完整的一期直接比`] : [])];
   const vs = [d.compare?.pop && `环比：和 ${d.compare.pop.from} 至 ${d.compare.pop.to} 比`, d.compare?.yoy && `同比：和 ${d.compare.yoy.from} 至 ${d.compare.yoy.to} 比`].filter(Boolean) as string[];
   const view = (mode: string) => () => void ui.act('show_widget', { widget: w.id, mode }), save = (format: string) => () => void ui.act('export_widget', { widget: w.id, format });
   const groups: MenuEntry[][] = [
