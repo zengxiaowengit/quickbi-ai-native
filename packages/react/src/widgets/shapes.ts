@@ -31,7 +31,7 @@ export function pie(x: ChartInput): ChartSpec {
     nav: { n: rows.length, text: i => plain(tipAt(i)) },
     // 外侧标签要放得下最长的名称：按宽度收小圆环，收到太小（中间的合计放不下）时改用下方的图例
     fit: ({ width, height }) => {
-      const foot = note ? 22 : 0, h = height - foot, side = Math.min(width / 2 - lw - 26, h / 2 - 34), on = labels && side >= (rose ? 48 : 58), list = !on && labels && legend, room = h - (list ? 48 : 12), r = Math.max(24, Math.min(on ? side : Infinity, Math.min(width - 16, room) / 2)), cy = (list ? 6 : (h - r * 2) / 2) + r;
+      const foot = note ? 22 : 0, h = height - foot, side = Math.min(width / 2 - lw - 30, h / 2 - 34), on = labels && side >= (rose ? 48 : 58), list = !on && labels && legend, room = h - (list ? 48 : 12), r = Math.max(24, Math.min(on ? side : Infinity, Math.min(width - 16, room) / 2)), cy = (list ? 6 : (h - r * 2) / 2) + r;
       return {
         legend: { show: list, bottom: foot },
         title: sums ? [{ top: cy - 22, textStyle: { fontSize: Math.min(20, Math.max(13, (r * 1.24) / Math.max(4, textWidth(f(total, m), 1)))) } }] : [],
@@ -47,7 +47,7 @@ export function pie(x: ChartInput): ChartSpec {
       tooltip: { trigger: 'item', formatter: (p: any) => tipAt(p.dataIndex) },
       series: [{
         type: 'pie', radius: ['46%', '66%'], center: ['50%', '50%'], ...(rose && { roseType: 'area' }), avoidLabelOverlap: true, minShowLabelAngle: rose ? 0 : 4, minAngle: rose ? 0 : 1, itemStyle: { borderColor: C.card, borderWidth: one ? 0 : 2 },
-        label: { show: labels, color: C.ink2, formatter: (p: any) => `${clip(p.name, 96)}\n${pct(p.value)}`, lineHeight: 16, minMargin: 4 },
+        label: { show: labels, color: C.ink2, formatter: (p: any) => `${clip(p.name, 96)}\n${pct(p.value)}`, lineHeight: 16, minMargin: 4, bleedMargin: 0 },
         labelLine: { show: labels, length: 14, length2: 8, lineStyle: { color: C.mute } }, emphasis: { scaleSize: 4 },
         data: rows.map(r => ({ name: r.name, value: r.value, itemStyle: { color: r.other ? C.mute : colors[named.indexOf(r.name)], opacity: op(sel, r.name) } }))
       }]
@@ -327,7 +327,7 @@ export function heat(x: ChartInput): ChartSpec {
       return {
         grid: { left, top, width: gw, height: h, containLabel: false },
         xAxis: { axisLabel: { formatter: colName, interval: g ? 'auto' : 0 } }, yAxis: { axisLabel: { formatter: (v: string) => clip(v, left - 16), interval: ch >= 12 ? 0 : 'auto' } },
-        visualMap: { left: left - widest([f(vmin, m)]), top: top + h + xh + (zx ? 14 : 0) + 4, bottom: 'auto', itemHeight: Math.min(160, width * 0.35) },
+        visualMap: { left: Math.max(0, left - widest([f(vmin, m)])), top: top + h + xh + (zx ? 14 : 0) + 4, bottom: 'auto', itemHeight: Math.min(160, width * 0.35) },
         series: [{ label: { show: labels && cw - 4 >= vw && ch >= 16 } }],
         dataZoom: [
           ...(zy ? scrollbar(C, 'yAxisIndex', 0, ny - 1, { left: left + gw + 6, top, height: h }) : []),

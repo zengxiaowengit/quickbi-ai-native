@@ -177,7 +177,8 @@ export const sizedText = ({ width }: Box) => {
 };
 export const catAxis = (C: Colors, data: unknown[], x: object = {}) => ({ type: 'category', data, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: { color: C.ink2, hideOverlap: true, lineHeight: 15 }, ...x });
 export const valAxis = (C: Colors, fmt: (v: number) => string, x: object = {}) => ({ type: 'value', splitNumber: 4, axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: C.line, type: 'dashed', opacity: 0.6 } }, axisLabel: { color: C.ink2, formatter: fmt }, ...x });
-export const shadow = (C: Colors) => ({ type: 'shadow', shadowStyle: { color: C.line2, opacity: 0.7 } });
+/** 鼠标所在的那一格，垫在柱子下面（ECharts 默认盖在上面，柱子会变浅） */
+export const shadow = (C: Colors) => ({ type: 'shadow', z: 0, shadowStyle: { color: C.line2, opacity: 0.8 } });
 export const nothing = (empty = '当前条件下没有数据'): ChartSpec => ({ option: {}, pickOf: () => null, empty });
 
 /** 图例位置：top（默认）、bottom、none；同时调整绘图区留白 */

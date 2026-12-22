@@ -153,7 +153,7 @@ function otherRow(c: DataCtx, total: Row, top: Row[], k: string): Row {
   return o;
 }
 
-/** 默认顺序：时间按先后；有固定取值的按登记的顺序；其他按第一个指标降序。组件设置了 sort 时按它 */
+/** 默认顺序：时间按先后；有固定取值的按登记的顺序（排行榜除外，它总是按数值排名次）；其他按第一个指标降序。组件设置了 sort 时按它 */
 function orderRows(c: DataCtx, rows: Row[], lv: string): Row[] {
   const s = c.st.sort ?? c.w.sort, cmp = (a: unknown, b: unknown) => (a == null ? 1 : b == null ? -1 : a < b ? -1 : a > b ? 1 : 0);
   if (isTime(lv) && (!s || s.key === lv)) return [...rows].sort((a, b) => cmp(a[lv], b[lv]) * (s?.desc ? -1 : 1));
@@ -165,7 +165,7 @@ function orderRows(c: DataCtx, rows: Row[], lv: string): Row[] {
     const sum = new Map([...groupBy(rows, lv)].map(([k, xs]) => [k, xs.reduce((t, r) => t + (r[s.key] ?? 0), 0)]));
     return [...rows].sort((a, b) => (sum.get(a[lv])! - sum.get(b[lv])!) * (s.desc ? -1 : 1));
   }
-  if (c.ds.dims[lv]?.values) return [...rows].sort((a, b) => at(a[lv]) - at(b[lv]));
+  if (c.ds.dims[lv]?.values && c.w.type !== 'rank') return [...rows].sort((a, b) => at(a[lv]) - at(b[lv]));
   return orderBy(rows, lv, c.m[0], !!c.w.series);
 }
 const orderBy = (rows: Row[], lv: string, m: string, split: boolean) => {
