@@ -46,7 +46,7 @@ export function PublishDialog({ onClose }: { onClose(): void }) {
             {rest.length > 0 && <><p className="sub">{errors.length ? '另外' : '没有错误，'}有 {rest.length} 条建议，不影响发布。</p><ul className="pub-l">{rest.map(row)}</ul></>}
             {!check.problems.length && <p className="pub-ok"><Icon.check />{check.widgets.length} 个组件都正常</p>}
           </>}
-        <label className="pub-note"><span>这次改了什么（选填，写进发布记录）</span><input className="inp" maxLength={200} value={note} onChange={ev => setNote(ev.target.value)} onKeyDown={ev => { if (ev.key === 'Enter' && !ev.nativeEvent.isComposing && check && !errors.length) void go(); }} /></label>
+        <label className="pub-note"><span>这次改了什么（选填，写进发布记录）</span><input maxLength={200} value={note} onChange={ev => setNote(ev.target.value)} onKeyDown={ev => { if (ev.key === 'Enter' && !ev.nativeEvent.isComposing && check && !errors.length) void go(); }} /></label>
       </div>
     </Modal>
   );
