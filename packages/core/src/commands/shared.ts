@@ -154,6 +154,10 @@ export const layoutOf = (e: Engine) => {
 /** 看板用到的全部数据集 id */
 export const usedSets = (d: Dashboard) => [...new Set([d.dataset, ...d.widgets.map(w => w.dataset ?? d.dataset)])];
 export const boardsUsing = (c: BIConfig, ds: string) => Object.entries(c.dashboards).filter(([id, d]) => usedSets(d).includes(ds) || (c.published[id] && usedSets(c.published[id]).includes(ds)));
+/** 自动起看板 id。看不到全部看板的人用随机的，免得撞上他看不到的看板 */
+export const newBoardId = (e: Engine, c: BIConfig) => newId(e.partial ? `board_${Math.random().toString(36).slice(2, 8)}_` : 'board', x => Object.hasOwn(c.dashboards, x));
+/** 看板用公共账号查数时，能打开的人看到的都是公共账号能看的数：设置和发布都要有这个权限 */
+export const needSharedAccount = (e: Engine, what: string) => { if (!e.canSharedAccount) fail(`你没有“用公共账号查数”的权限，不能${what}：这样能打开看板的人看到的都是公共账号能看的数。请让有权限的人来做`); };
 export const newId = (prefix: string, taken: (id: string) => boolean) => { let i = 1; while (taken(`${prefix}${i}`)) i++; return `${prefix}${i}`; };
 export const folder = (c: BIConfig, id: string) => c.menu.find(g => g.id === id) ?? fail(`没有目录 ${id}。可用：${c.menu.map(g => `${g.id}（${g.title}）`).join('、') || '（还没有目录，先用 create_folder 新建）'}`);
 export const removeFromMenu = (c: BIConfig, id: string) => c.menu.forEach(g => { g.items = g.items.filter(x => x !== id); });

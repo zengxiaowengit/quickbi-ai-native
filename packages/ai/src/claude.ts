@@ -3,7 +3,7 @@
 // 部署：浏览器不保存 API Key。baseURL 指向公司的模型网关，由网关校验登录态并注入 Key。
 import Anthropic from '@anthropic-ai/sdk';
 import type { Engine } from '@anbi/core';
-import { engineToolset, MAX_HISTORY, recap, SYSTEM_PROMPT, tooLong, turnContext, type Agent, type SendOptions, type Turn } from './agent';
+import { engineToolset, MAX_HISTORY, recap, SYSTEM_PROMPT, tooLong, turnContext, type Agent, type Memory, type SendOptions, type Turn } from './agent';
 
 type Message = Anthropic.Beta.BetaMessageParam;
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -32,8 +32,8 @@ export interface ClaudeAgentOptions {
   system?: string;
   /** 服务端用：去掉只在界面上有意义的命令 */
   headless?: boolean;
-  /** 接着之前的对话（只有文字）：会话被回收、页面刷新后还能追问 */
-  history?: Turn[];
+  /** 接着之前的对话 */
+  memory?: Memory;
   /** 对话超过这么多字符时换新的一段，只带文字摘要 */
   maxHistory?: number;
 }
@@ -49,11 +49,12 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
   });
   const model = o.model ?? 'claude-opus-5-5', toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
   const system = (o.system ?? SYSTEM_PROMPT) + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
-  let history: Message[] = [], turns: Turn[] = [...(o.history ?? [])];
+  let history = (o.memory?.messages ?? []) as Message[], turns: Turn[] = [...(o.memory?.turns ?? [])];
 
   return {
     label: model,
     reset() { history = []; turns = []; },
+    memory: () => ({ messages: history, turns: turns.slice(-20) }),
     async send(text: string, ev: SendOptions = {}) {
       if (JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
       const before = history, start = history.length, ask = (): Anthropic.Beta.BetaContentBlockParam[] => [{ type: 'text', text: `${history.length ? '' : recap(turns)}${turnContext(engine)}` }, { type: 'text', text }];

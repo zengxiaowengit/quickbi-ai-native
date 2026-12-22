@@ -4,7 +4,7 @@
 //   prompts    现成的流程：做报表、检查、核对数字
 //   resources  数据集说明、看板定义、组件写法，读了就能照着写
 import { AI_GUIDE, AI_PROMPTS, BIError, errorForModel, fail, forModel, layerTools, LEVEL_NAME, unwrapCall, type Engine, type Tool, type User } from '@anbi/core';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import type { AskResult } from './ask';
 import type { Repo } from './repo';
 import type { Sessions } from './sessions';
@@ -53,7 +53,7 @@ export interface McpContext {
   /** 服务端问数（配置了模型时才有） */
   ask?: { tool: Tool & { outputSchema?: object }; run(args: Record<string, unknown>, signal: AbortSignal): Promise<AskResult> };
 }
-/** 正在执行的调用，客户端发 notifications/cancelled 时中止。键是会话加请求 id */
+/** 正在执行的调用，客户端发 notifications/cancelled 时中止。键是会话加请求 id。通知落到别的副本上时停不了，要等客户端断开或超时 */
 const running = new Map<string, AbortController>();
 
 async function resources(ctx: McpContext) {
@@ -70,10 +70,8 @@ async function readResource(uri: string, ctx: McpContext) {
   if (kind === 'widgets') return run('describe_widget');
   if (kind === 'dataset' && id) return run('describe_data', { dataset: decodeURIComponent(id) });
   if (kind === 'dashboard' && id) {
-    // 先走一次命令，让会话同步到最新的配置
-    await run('list_datasets');
-    const e = (await ctx.sessions.open(ctx.session, ctx.user, { page: ctx.page })).engine, b = decodeURIComponent(id);
-    return { id: b, ...e.board(b), publish: e.publishState(b), url: boardUrl(b, ctx.page, e.publishState(b) !== 'published') };
+    const b = decodeURIComponent(id);
+    return ctx.sessions.use(ctx.session, ctx.user, { page: ctx.page }, async ({ engine: e }) => ({ id: b, ...e.board(b), publish: e.publishState(b), url: boardUrl(b, ctx.page, e.publishState(b) !== 'published') }));
   }
   return fail(`没有资源 ${uri}。可用：anbi://widgets、anbi://dataset/<id>、anbi://dashboard/<id>`);
 }
@@ -82,16 +80,15 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
   const say = (text: string, isError = false, more: object = {}) => ({ content: [{ type: 'text', text }], ...more, isError });
   // 问数：文字给模型和只能显示文字的客户端；structuredContent 给要自己取链接、嵌入结果页的程序
   if (name === 'ask' && ctx.ask) try { const r = await ctx.ask.run(args, signal); return say(r.text, false, { structuredContent: r }); } catch (e) { return say((e as Error).message, true); }
-  const e = (await ctx.sessions.open(ctx.session, ctx.user, { page: ctx.page })).engine;
-  try {
+  return ctx.sessions.use(ctx.session, ctx.user, { page: ctx.page }, async ({ engine: e, run }) => { try {
     const call = unwrapCall(e, name, args);
     if (call.help) return say(JSON.stringify(call.help));
     ({ name, args } = call);
-    const r = await ctx.sessions.call(ctx.session, ctx.user, name, args, 'ai', { page: ctx.page });
+    const r = await run(name, args);
     // 改完带上看板链接和发布状态：AI 要把草稿链接交给用户
     const board = e.commands[name]?.kind === 'edit' || name === 'open_dashboard' ? boardInfo(e, ctx.page) : undefined;
     return say(forModel(name, board && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, board } : r));
-  } catch (err) { return say(errorForModel(e, name, args, err), true); }
+  } catch (err) { return say(errorForModel(e, name, args, err), true); } });
 }
 
 /** 处理一条 JSON-RPC 消息。返回 null 表示通知（不需要响应） */
@@ -159,20 +156,20 @@ export function createMcpStreams(o: { repo: Repo; sessions: Sessions; every?: nu
     if (soon || !live.size || !ev.keys.some(k => /^(menu|dashboard|published|dataset)/.test(k))) return;
     soon = setTimeout(() => { soon = null; for (const res of live.keys()) tell(res, 'resources'); }, 500);
   });
-  const beat = setInterval(() => void Promise.all([...live].map(async ([res, x]) => {
-    res.write(': ping\n\n');
+  const watch = setInterval(() => void Promise.all([...live].map(async ([res, x]) => {
     const now = await names(x.user).catch(() => x.tools);
     if (now !== x.tools) { x.tools = now; tell(res, 'tools'); }
   })), o.every ?? 25_000);
-  beat.unref?.();
+  watch.unref?.();
   return {
-    async open(req: IncomingMessage, res: ServerResponse, user: User) {
+    /** 打开一个事件流，返回断开时要做的收尾。心跳和登录过期由 createApi 统一处理 */
+    async open(res: ServerResponse, user: User) {
       const tools = await names(user);
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
       res.write(': ok\n\n');
       live.set(res, { user, tools });
-      req.on('close', () => live.delete(res));
+      return () => { live.delete(res); };
     },
-    close() { off(); clearInterval(beat); if (soon) clearTimeout(soon); for (const res of live.keys()) res.end(); live.clear(); }
+    close() { off(); clearInterval(watch); if (soon) clearTimeout(soon); }
   };
 }

@@ -107,11 +107,11 @@ function Shell(p: AnbiProps) {
   // 地址栏同步：#看板id
   useEffect(() => {
     if (!hash) return;
-    const sync = () => { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 非法编码忽略 */ } if (id && id !== e.state.dash && Object.hasOwn(e.conf.dashboards, id)) act('open_dashboard', { dashboard: id }); };
+    const sync = () => { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 非法编码忽略 */ } if (!id || id === e.state.dash) return; if (Object.hasOwn(e.conf.dashboards, id)) act('open_dashboard', { dashboard: id }); else showToast('链接里的看板打不开：可能已经删除，或者你没有查看权限'); };
     sync();
     addEventListener('hashchange', sync);
     return () => removeEventListener('hashchange', sync);
-  }, [e, act, hash]);
+  }, [e, act, hash, showToast]);
   const first = useRef(true);
   useEffect(() => {
     if (!hash) return;
