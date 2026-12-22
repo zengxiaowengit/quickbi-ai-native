@@ -52,8 +52,10 @@
 .anbi .k-lt{flex:none;width:84px;font-size:13px;color:var(--ink2);display:flex;align-items:center;gap:4px}
 .anbi .k-lc{flex:1;display:flex;align-items:center;gap:8px;justify-content:flex-end}
 .anbi .k-lc>.inp,.anbi .k-lc>.picker,.anbi .k-lc>.k-num{flex:1}
-.anbi .k-line:has(.k-sw) .k-lt{width:auto;flex:1}
-.anbi .k-line:has(.k-sw) .k-lc{flex:none}
+.anbi .k-line:has(.k-sw,.k-lc>.seg:only-child) .k-lt{width:auto;flex:1 0 auto}
+.anbi .k-line:has(.k-sw,.k-lc>.seg:only-child) .k-lc{flex:0 1 auto}
+.anbi .k-line .seg{overflow-x:auto;scrollbar-width:none}
+.anbi .k-line .seg button{white-space:nowrap;flex:none}
 .anbi .k-tip{width:15px;height:15px;border-radius:50%;border:1px solid var(--mute);color:var(--ink2);font-size:10px;line-height:13px;text-align:center;flex:none}
 .anbi .k-tip:hover{border-color:var(--pri);color:var(--pri)}
 .anbi .k-tipb{padding:6px 8px;max-width:280px;font-size:13px;line-height:1.6;color:var(--ink)}
@@ -61,12 +63,12 @@
 .anbi .k-note>i{flex:none;width:16px;height:16px;margin-top:2px;border-radius:50%;background:var(--mute);color:var(--card);font:600 11px/16px var(--font);text-align:center}
 .anbi .k-note.warn>i{background:var(--warn)}.anbi .k-note.bad>i{background:var(--bad)}.anbi .k-note.good>i{background:var(--good)}
 .anbi .k-note.bad{color:var(--bad)}
-.anbi .k-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
-.anbi .k-tabs button{padding:7px 12px;font-size:14px;color:var(--ink2);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.anbi .k-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;flex:none}
+.anbi .k-tabs button{padding:7px 12px;font-size:14px;color:var(--ink2);border-bottom:2px solid transparent;white-space:nowrap;flex:none}
 .anbi .k-tabs button:hover{color:var(--ink)}
 .anbi .k-tabs button[aria-selected=true]{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
 .anbi input.k-sw[type=checkbox]{appearance:none;width:34px;height:20px;border-radius:10px;background:var(--mute);position:relative;margin:0;cursor:pointer;transition:background .15s;flex:none}
-.anbi .k-sw::after{content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.anbi .k-sw::after{content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--on);transition:transform .15s}
 .anbi input.k-sw[type=checkbox]:checked{background:var(--pri)}.anbi .k-sw:checked::after{transform:translateX(14px)}
 .anbi .k-sw:disabled{opacity:.45;cursor:default}
 .anbi .k-num{position:relative;display:inline-flex;align-items:center}
@@ -96,7 +98,7 @@
 .anbi .k-table td{padding:5px 8px;border-bottom:1px solid var(--line2)}
 .anbi .fm{display:flex;flex-direction:column;gap:8px}
 .anbi .k-choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
-.anbi .k-choice label{position:relative;display:flex;flex-direction:column;gap:2px;padding:9px 12px 10px 32px;border:1px solid var(--line);border-radius:5px;cursor:pointer}
+.anbi .k-choice label{position:relative;display:flex;flex-direction:column;gap:2px;padding:9px 12px 10px 32px;border:1px solid var(--line);border-radius:var(--radius-s);cursor:pointer}
 .anbi .k-choice label:hover{border-color:var(--pri)}
 .anbi .k-choice label:has(:checked){border-color:var(--pri);background:var(--pri-bg)}
 .anbi .k-choice label:has(:disabled){cursor:default;border-color:var(--line);background:var(--hover)}
@@ -131,7 +133,7 @@
 .anbi .ce-ws{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
 .anbi .ce-ws b{font-weight:500}
 .anbi .ce-ws small{display:block;color:var(--ink2);font-size:12px}
-.anbi .ce-map{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--line);border-radius:5px}
+.anbi .ce-map{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-s)}
 .anbi .ce-map>b{font-size:13px;font-weight:500}
 .anbi .ce-map small{font-size:12px;color:var(--ink2);display:flex;gap:10px;flex-wrap:wrap}
 .anbi .ce-map .ce-bad{color:var(--bad)}
@@ -178,7 +180,7 @@
 .anbi .we-tg{width:calc((100% + 8px)*var(--n)/4 - 8px)}
 .anbi .we-tg>b{font-size:12px;font-weight:400;color:var(--ink2)}
 .anbi .we-tg>div{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;margin-top:4px}
-.anbi .we-type{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px 6px;border:1px solid var(--line);border-radius:5px;font-size:12px}
+.anbi .we-type{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px 6px;border:1px solid var(--line);border-radius:var(--radius-s);font-size:12px}
 .anbi .we-type:hover:not(:disabled){border-color:var(--pri);background:var(--hover)}
 .anbi .we-type[aria-checked=true]{border-color:var(--pri);background:var(--pri-bg);color:var(--pri);font-weight:600}
 .anbi .we-type.drop,.anbi .we-type.fill{border-style:dashed}
@@ -194,7 +196,7 @@
 .anbi .we-sl{display:flex;gap:8px;align-items:baseline;font-size:13px}
 .anbi .we-sl b{font-weight:500}
 .anbi .we-sl small,.anbi .we-hint{font-size:12px;color:var(--ink2)}
-.anbi .we-drop{display:flex;flex-wrap:wrap;gap:6px;min-height:40px;padding:5px;border:1px solid var(--line);border-radius:5px;align-items:center}
+.anbi .we-drop{display:flex;flex-wrap:wrap;gap:6px;min-height:40px;padding:5px;border:1px solid var(--line);border-radius:var(--radius-s);align-items:center}
 .anbi .we-slot.need .we-drop{border-color:var(--warn);border-style:dashed}
 .anbi .we-drop[data-over]{border-color:var(--pri);background:var(--pri-bg)}
 .anbi .we-drop[data-over=no]{border-color:var(--bad);background:none}
@@ -211,7 +213,7 @@
 .anbi .we-fh small{font-size:12px;color:var(--ink2)}
 /* 条件、计算、切换、颜色、变色规则 */
 .anbi .we-flt{display:flex;flex-direction:column;gap:8px}
-.anbi .we-fr{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:5px}
+.anbi .we-fr{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:var(--radius-s)}
 .anbi .we-fr>div{display:flex;align-items:center;gap:6px}
 .anbi .we-fr>div>.inp,.anbi .we-fr>div>.picker{flex:1}
 .anbi .we-rg{display:flex;align-items:center;gap:6px;flex:1;color:var(--ink2)}
@@ -225,7 +227,7 @@
 .anbi .we-calc .off .ck b{opacity:.55}
 .anbi .we-calc>div>div{display:flex;gap:8px;margin:6px 0 4px 23px}
 .anbi .we-calc .k-num{width:96px}
-.anbi .we-var{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:5px}
+.anbi .we-var{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:var(--radius-s)}
 .anbi .we-var>div:first-child{display:flex;gap:4px}
 .anbi .we-colors{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;padding:2px}
 .anbi .we-colors>div{display:flex;align-items:center;gap:8px;font-size:13px}
@@ -234,12 +236,12 @@
 .anbi .we-colors button{width:20px;height:20px;border-radius:4px;background:var(--c);position:relative}
 .anbi .we-colors button[aria-checked=true]{outline:2px solid var(--ink);outline-offset:1px}
 .anbi .we-colors button[aria-checked=true]::after{content:'✓';color:#fff;font-size:12px;line-height:20px}
-.anbi .we-rule{display:grid;grid-template-columns:1fr 1fr 22px;gap:6px;padding:8px;border:1px solid var(--line);border-radius:5px}
+.anbi .we-rule{display:grid;grid-template-columns:1fr 1fr 22px;gap:6px;padding:8px;border:1px solid var(--line);border-radius:var(--radius-s)}
 .anbi .we-rule>:nth-child(3){grid-column:1;grid-row:2}
 .anbi .we-rule>:nth-child(4){grid-column:2;grid-row:2}
 .anbi .we-rule>.we-cx{grid-column:3;grid-row:1}
 /* 文字、链接 */
-.anbi .we-md{border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.anbi .we-md{border:1px solid var(--line);border-radius:var(--radius-s);overflow:hidden}
 .anbi .we-md:focus-within{border-color:var(--pri)}
 .anbi .we-md [role=toolbar]{display:flex;flex-wrap:wrap;gap:2px;padding:4px;border-bottom:1px solid var(--line);background:var(--bg)}
 .anbi .we-md [role=toolbar] button,.anbi .we-ins button{padding:3px 8px;border-radius:4px;font-size:12px}
@@ -263,18 +265,19 @@
 .anbi .dsf h3{margin:0}
 .anbi .dsf>.df{margin:0 -20px}
 .anbi .ds-top{display:flex;align-items:center;gap:12px}
-.anbi .ds-top .inp{width:280px;font-weight:600;font-size:15px}
+.anbi .ds-top .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .ds-top .inp{width:280px;flex:0 1 auto;font-weight:600;font-size:15px}
 .anbi .ds-body{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:2px 2px 16px;overscroll-behavior:contain}
 .anbi .ds-body ul{margin:4px 0 0;padding-left:18px}
 .anbi .ds-body .cfg{min-height:360px}
 .anbi .ds-body .cfg.ds-sql,.anbi .ds-new .cfg.ds-sql{min-height:170px;height:200px}
 .anbi .ds-bar,.anbi .ds-batch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .anbi .ds-bar>.inp{width:240px}
-.anbi .ds-batch{position:sticky;top:-2px;z-index:3;gap:8px;padding:8px 10px;border-radius:5px;background:var(--pri-bg);font-size:13px}
+.anbi .ds-batch{position:sticky;top:-2px;z-index:3;gap:8px;padding:8px 10px;border-radius:var(--radius-s);background:var(--pri-bg);font-size:13px}
 .anbi .ds-batch .btn{height:28px;padding:0 10px}
 .anbi .ds-batch .inp{width:120px;height:28px}
 .anbi .ds-f{display:flex;flex-direction:column;gap:10px}
-.anbi .ds-table{overflow-x:auto;border:1px solid var(--line);border-radius:5px}
+.anbi .ds-table{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius-s)}
 .anbi .ds-table td{vertical-align:middle}
 .anbi .ds-table td:first-child{width:30px}
 .anbi .ds-table td small{display:block;font-size:11px;color:var(--ink2)}
@@ -301,7 +304,7 @@
 .anbi .ds-none{margin:0;padding:20px;text-align:center;color:var(--ink2)}
 /* 计算指标、使用情况 */
 .anbi .ds-calc{display:flex;flex-direction:column;gap:12px}
-.anbi .ds-card{border:1px solid var(--line);border-radius:5px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.anbi .ds-card{border:1px solid var(--line);border-radius:var(--radius-s);padding:12px;display:flex;flex-direction:column;gap:10px}
 .anbi .ds-ch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .anbi .ds-ch>.inp{width:200px;font-weight:600}
 .anbi .ds-ch>.sub{flex:1}
@@ -326,7 +329,7 @@
 .anbi .ds-new>*{flex:none}
 .anbi .ds-new>.ds-tables{flex:0 1 auto;min-height:0}
 .anbi .ds-new>.seg{align-self:flex-start}
-.anbi .ds-tables{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:5px;overflow:auto}
+.anbi .ds-tables{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--radius-s);overflow:auto}
 .anbi .ds-tables>button{display:flex;flex-direction:column;gap:1px;padding:9px 12px;text-align:left;border-bottom:1px solid var(--line2)}
 .anbi .ds-tables>button:hover:not(:disabled){background:var(--hover)}
 .anbi .ds-tables>button.deprecated b{color:var(--ink2);font-weight:400}
@@ -378,10 +381,17 @@
 @media(max-width:600px){.anbi .conn .cbox{flex-direction:column;align-items:stretch;gap:6px}.anbi .conn pre{font-size:12px;padding:8px 10px}.anbi .conn .cbox .btn{align-self:flex-end;height:30px;padding:0 12px}}
 
 @media(max-width:600px){
-.anbi .k-drawer{top:auto;height:72%;width:100%;border-left:0;border-top:1px solid var(--line);border-radius:10px 10px 0 0}
+.anbi .k-drawer{top:auto;height:72%;width:100%;border-left:0;border-top:1px solid var(--line);border-radius:var(--radius) var(--radius) 0 0}
 }
 @media(max-width:900px){
 .anbi .modal .dh{flex-wrap:wrap}
+.anbi .ds-top{flex-wrap:wrap;row-gap:4px}.anbi .ds-top .inp{width:100%}
+.anbi .k-line .seg button{padding-inline:8px}
+/* 历史：第一行写改了什么，第二行是谁、什么时候和操作 */
+.anbi .hs-list li>div{flex-wrap:wrap;row-gap:2px}
+.anbi .hs-list li>div>span:not(.who){flex:1 0 calc(100% - 2em - 12px)}
+.anbi .hs-list li>div>b~.who{margin-left:calc(2em + 12px)}.anbi .hs-list li>div>div{margin-left:auto;min-width:0}
+.anbi .ds-ch .inp{flex:1 1 100%}
 /* 窄屏：预览在上面，字段在每个位置的“选择”里挑 */
 .anbi .modal .db-body:has(>.we){overflow:auto}
 .anbi .we,.anbi .we.still{display:flex;flex-direction:column;flex:none}

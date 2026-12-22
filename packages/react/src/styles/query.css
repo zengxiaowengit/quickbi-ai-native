@@ -1,12 +1,12 @@
 /* 查询条件 */
-.anbi .query{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--card);border-radius:6px;padding:10px 12px;box-shadow:0 1px 0 var(--line)}
+.anbi .query{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--card);border-radius:var(--radius-s);padding:10px 12px;box-shadow:0 1px 0 var(--line)}
 .anbi .qitems{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:relative}
 .anbi .query:not(.ed) .qitems{flex:0 1 auto}
 .anbi .query.ed .qitems{flex:1 1 62%;border-radius:4px}
 .anbi .query.ed .qitems[data-over]{background:var(--pri-bg);box-shadow:0 0 0 4px var(--pri-bg)}
 .anbi .qg{font-size:12px;color:var(--ink2);white-space:nowrap}
 /* 一个条件：名称和当前值在同一个框里 */
-.anbi .qc{display:inline-flex;align-items:center;height:32px;max-width:100%;border:1px solid var(--line);border-radius:5px;background:var(--card);position:relative}
+.anbi .qc{display:inline-flex;align-items:center;height:32px;max-width:100%;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--card);position:relative}
 .anbi .qc:hover{border-color:var(--pri)}
 .anbi .qc.cur{border-color:var(--pri);box-shadow:0 0 0 2px var(--pri-bg)}
 .anbi .qc.hid{position:absolute;left:0;top:0;visibility:hidden}
@@ -37,7 +37,7 @@
 .anbi .qset{width:28px;height:100%;display:grid;place-items:center;border-left:1px solid var(--line);color:var(--ink2)}
 .anbi .qset svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round}
 .anbi .qset:hover,.anbi .qset[aria-pressed=true]{color:var(--pri);background:var(--hover)}
-.anbi .qadd{height:32px;padding:0 12px;border:1px dashed var(--line);border-radius:5px;color:var(--pri);font-size:13px}
+.anbi .qadd{height:32px;padding:0 12px;border:1px dashed var(--line);border-radius:var(--radius-s);color:var(--pri);font-size:13px}
 .anbi .qadd:hover:not(:disabled){border-color:var(--pri);background:var(--hover)}
 .anbi .qacts{display:flex;align-items:center;gap:8px;margin-left:auto}
 .anbi .query.ed .qacts{align-self:flex-start}
@@ -84,9 +84,9 @@
 .anbi .qpre button:hover{background:var(--hover)}
 .anbi .qpre button[aria-checked=true]{background:var(--pri-bg);color:var(--pri);font-weight:600}
 .anbi .qcal{display:flex;flex-direction:column;gap:10px}
-.anbi .qgr{display:inline-flex;align-self:flex-start;background:var(--line2);border-radius:5px;padding:2px}
+.anbi .qgr{display:inline-flex;align-self:flex-start;background:var(--line2);border-radius:var(--radius-s);padding:2px}
 .anbi .qgr button{padding:3px 12px;border-radius:4px;font-size:13px;color:var(--ink2)}
-.anbi .qgr button[aria-pressed=true]{background:var(--card);color:var(--pri);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.anbi .qgr button[aria-pressed=true]{background:var(--card);color:var(--pri);box-shadow:var(--card-shadow)}
 .anbi .qgrids{display:flex;gap:20px;min-height:226px}
 .anbi .qmonth{width:238px;flex:none}
 .anbi .qmh{position:relative;height:28px;display:grid;place-items:center;font-weight:600;font-size:13px}
@@ -126,11 +126,11 @@
 
 /* 窄屏：条上只露第一个，其余在底部面板里 */
 .anbi .query.slim{flex-wrap:nowrap;gap:8px;padding:8px 10px;position:static}
-.anbi .query.slim>.qb{flex:1;height:34px;border:1px solid var(--line);border-radius:5px;font-size:13px}
+.anbi .query.slim>.qb{flex:1;height:34px;border:1px solid var(--line);border-radius:var(--radius-s);font-size:13px}
 .anbi .qall{display:inline-flex;align-items:center;gap:5px;flex:none}
 .anbi .qall i{font-style:normal;min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:var(--pri);color:var(--on);font-size:11px;line-height:17px;text-align:center}
 .anbi .qsheet{position:fixed;inset:0;z-index:50;background:rgba(10,14,22,.45);display:flex;align-items:flex-end;justify-content:center;animation:qfade .16s}
-.anbi .qsheet>div{width:100%;max-width:520px;max-height:86%;background:var(--card);border-radius:12px 12px 0 0;display:flex;flex-direction:column;box-shadow:var(--shade);animation:qup .2s ease-out;padding-bottom:env(safe-area-inset-bottom)}
+.anbi .qsheet>div{width:100%;max-width:520px;max-height:86%;background:var(--card);border-radius:var(--radius) var(--radius) 0 0;display:flex;flex-direction:column;box-shadow:var(--shade);animation:qup .2s ease-out;padding-bottom:env(safe-area-inset-bottom)}
 .anbi .qsheet>div:focus{outline:0}
 .anbi .qsheet header{display:flex;align-items:center;gap:4px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line)}
 .anbi .qsheet header h2{margin:0;font-size:16px;flex:1}
