@@ -1,36 +1,36 @@
-/* 文字（Markdown）、网页组件。.md 也给 AI 助手的回答用，所以不依赖卡片 */
-.anbi .md{overflow-wrap:anywhere;line-height:1.7}
-.anbi .md>:first-child{margin-top:0}
-.anbi .md>:last-child{margin-bottom:0}
-.anbi .md :is(h2,h3,h4,h5,h6){margin:1.1em 0 .45em;line-height:1.4;font-weight:600;font-size:14px}
-.anbi .md .md-h1{font-size:20px}
-.anbi .md .md-h2{font-size:17px}
-.anbi .md .md-h3{font-size:15px}
-.anbi .md p{margin:0 0 .6em}
-.anbi .md :is(ul,ol){margin:0 0 .6em;padding-left:1.5em}
-.anbi .md li{margin:.15em 0}
-.anbi .md li>:is(ul,ol){margin:.15em 0}
-.anbi .md li::marker{color:var(--ink2)}
-.anbi .md strong{font-weight:600}
-.anbi .md em{font-style:normal;background:linear-gradient(transparent 62%,var(--pri-bg) 62%)}
-.anbi .md del{color:var(--ink2)}
-.anbi .md a{color:var(--pri);text-decoration:none}
-.anbi .md a:hover{text-decoration:underline}
-.anbi .md code{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--line2);border-radius:3px;padding:1px 5px}
-.anbi .md pre{margin:0 0 .6em;padding:10px 12px;background:var(--line2);border-radius:4px;overflow:auto}
-.anbi .md pre code{background:none;padding:0;white-space:pre}
-.anbi .md blockquote{margin:0 0 .6em;padding:2px 0 2px 12px;border-left:3px solid var(--line);color:var(--ink2)}
-.anbi .md hr{border:0;border-top:1px solid var(--line);margin:1em 0}
-.anbi .md img{max-width:100%;height:auto;border-radius:4px}
-.anbi .md .md-noimg{color:var(--ink2);font-size:12px;border:1px dashed var(--line);border-radius:4px;padding:2px 8px}
-.anbi .md .md-task{list-style:none;position:relative}
-.anbi .md .md-box{position:absolute;left:-1.45em;top:.35em;width:14px;height:14px;border:1.5px solid var(--mute);border-radius:3px}
-.anbi .md .md-box.on{background:var(--pri);border-color:var(--pri)}
-.anbi .md .md-box.on::after{content:"";position:absolute;left:3px;top:0;width:4px;height:8px;border:solid var(--on);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
-.anbi .md .md-table{margin:0 0 .6em;overflow:auto;border:1px solid var(--line2);border-radius:4px}
-.anbi .md .md-table th{position:static;background:var(--bg);border-bottom:1px solid var(--line)}
-.anbi .md .md-table td{white-space:normal;min-width:72px;font-variant-numeric:tabular-nums}
-.anbi .md .md-table tr:last-child td{border-bottom:0}
+/* 文字（Markdown）、网页组件。.rich 也给 AI 助手的回答用，所以不依赖卡片 */
+.anbi .rich{overflow-wrap:anywhere;line-height:1.7}
+.anbi .rich>:first-child{margin-top:0}
+.anbi .rich>:last-child{margin-bottom:0}
+.anbi .rich :is(h2,h3,h4,h5,h6){margin:1.1em 0 .45em;line-height:1.4;font-weight:600;font-size:14px}
+.anbi .rich .md-h1{font-size:20px}
+.anbi .rich .md-h2{font-size:17px}
+.anbi .rich .md-h3{font-size:15px}
+.anbi .rich p{margin:0 0 .6em}
+.anbi .rich :is(ul,ol){margin:0 0 .6em;padding-left:1.5em}
+.anbi .rich li{margin:.15em 0}
+.anbi .rich li>:is(ul,ol){margin:.15em 0}
+.anbi .rich li::marker{color:var(--ink2)}
+.anbi .rich strong{font-weight:600}
+.anbi .rich em{font-style:normal;background:linear-gradient(transparent 62%,var(--pri-bg) 62%)}
+.anbi .rich del{color:var(--ink2)}
+.anbi .rich a{color:var(--pri);text-decoration:none}
+.anbi .rich a:hover{text-decoration:underline}
+.anbi .rich code{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--line2);border-radius:3px;padding:1px 5px}
+.anbi .rich pre{margin:0 0 .6em;padding:10px 12px;background:var(--line2);border-radius:4px;overflow:auto}
+.anbi .rich pre code{background:none;padding:0;white-space:pre}
+.anbi .rich blockquote{margin:0 0 .6em;padding:2px 0 2px 12px;border-left:3px solid var(--line);color:var(--ink2)}
+.anbi .rich hr{border:0;border-top:1px solid var(--line);margin:1em 0}
+.anbi .rich img{max-width:100%;height:auto;border-radius:4px}
+.anbi .rich .md-noimg{color:var(--ink2);font-size:12px;border:1px dashed var(--line);border-radius:4px;padding:2px 8px}
+.anbi .rich .md-task{list-style:none;position:relative}
+.anbi .rich .md-box{position:absolute;left:-1.45em;top:.35em;width:14px;height:14px;border:1.5px solid var(--mute);border-radius:3px}
+.anbi .rich .md-box.on{background:var(--pri);border-color:var(--pri)}
+.anbi .rich .md-box.on::after{content:"";position:absolute;left:3px;top:0;width:4px;height:8px;border:solid var(--on);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.anbi .rich .md-table{margin:0 0 .6em;overflow:auto;border:1px solid var(--line2);border-radius:4px}
+.anbi .rich .md-table th{position:static;background:var(--bg);border-bottom:1px solid var(--line)}
+.anbi .rich .md-table td{white-space:normal;min-width:72px;font-variant-numeric:tabular-nums}
+.anbi .rich .md-table tr:last-child td{border-bottom:0}
 /* 带颜色的文字：颜色之外还有符号 */
 .anbi .md-t{font-weight:600;white-space:nowrap}
 .anbi .md-t i{font-style:normal;font-size:.75em;margin-right:2px;vertical-align:.08em}
@@ -42,16 +42,16 @@
 
 /* 文字组件的外观 */
 .anbi .tx-banner{height:100%;min-height:64px;display:flex;align-items:center;padding:14px 24px;border-radius:4px;background:linear-gradient(100deg,#1e3a8a,#2563eb);color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.anbi .tx-banner .md{line-height:1.5}
+.anbi .tx-banner .rich{line-height:1.5}
 .anbi .tx-banner .md-h1{font-size:22px;line-height:32px;margin:0;letter-spacing:.02em}
-.anbi .tx-banner .md p{margin:2px 0 0;font-size:14px;color:rgba(255,255,255,.88)}
-.anbi .tx-banner .md :is(a,.md-t){color:#fff}
-.anbi .tx-banner .md a{text-decoration:underline}
-.anbi .tx-banner .md em{background:none}
+.anbi .tx-banner .rich p{margin:2px 0 0;font-size:14px;color:rgba(255,255,255,.88)}
+.anbi .tx-banner .rich :is(a,.md-t){color:#fff}
+.anbi .tx-banner .rich a{text-decoration:underline}
+.anbi .tx-banner .rich em{background:none}
 .anbi .tx-note{--tx-dot:var(--card);height:100%;display:flex;gap:10px;padding:10px 14px;border-radius:4px;border-left:3px solid var(--pri);background:color-mix(in srgb,var(--pri-bg) 60%,var(--card))}
 .anbi .tx-note .tx-i{flex:none;width:16px;height:16px;margin-top:4px;color:var(--pri)}
 .anbi .tx-note .tx-i path{stroke:var(--tx-dot);stroke-width:1.8;stroke-linecap:round}
-.anbi .tx-note .md{flex:1}
+.anbi .tx-note .rich{flex:1}
 .anbi .tx-plain{padding:4px 2px}
 /* 这几种外观不要卡片的底色、边框和内边距（标题由 Card.tsx 去掉） */
 .anbi .card.bare{padding:0;background:none;border-color:transparent}
@@ -68,6 +68,6 @@
 @container(max-width:520px){
 .anbi .tx-banner{padding:12px 16px}
 .anbi .tx-banner .md-h1{font-size:18px;line-height:26px}
-.anbi .tx-banner .md p{font-size:13px}
+.anbi .tx-banner .rich p{font-size:13px}
 .anbi .tx-note{padding:10px 12px}
 }

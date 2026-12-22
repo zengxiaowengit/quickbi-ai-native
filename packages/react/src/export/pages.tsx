@@ -39,7 +39,7 @@ function Card({ e, u, C, width, height, scale, piece, blank }: { e: Engine; u: U
       <div className="prt-body">
         {blank != null ? <div style={{ height: blank }} />
           : <StaticBody e={e} g={g} C={C} width={width - pad} height={height != null ? height - head - 24 : undefined} table={t && { t, p: part! }}>
-            {u.text && <MarkdownOptions value={opt}><div className="tx tx-card"><div className="md"><Blocks blocks={u.text.slice(piece?.from, piece?.to)} /></div></div></MarkdownOptions>}
+            {u.text && <MarkdownOptions value={opt}><div className="tx tx-card"><div className="rich"><Blocks blocks={u.text.slice(piece?.from, piece?.to)} /></div></div></MarkdownOptions>}
           </StaticBody>}
       </div>
     </section>
@@ -128,7 +128,7 @@ async function measure(e: Engine, C: Colors, st: ReturnType<typeof stage>, xs: {
   draw(st.root, <StaticContext e={e} colors={C}>{xs.map((x, i) => <div key={i} className="prt-try"><Card e={e} C={C} {...x} /></div>)}</StaticContext>);
   await settle(st.el);
   return [...st.el.querySelectorAll('.prt-try')].map((d, i) => {
-    const card = d.firstElementChild as HTMLElement, tb = card.querySelector('.prt-table'), md = xs[i].u.text && card.querySelector('.md'), h = card.offsetHeight, z = xs[i].u.zoom ?? 1, top = (y: Element) => y.getBoundingClientRect().top - card.getBoundingClientRect().top;
+    const card = d.firstElementChild as HTMLElement, tb = card.querySelector('.prt-table'), md = xs[i].u.text && card.querySelector('.rich'), h = card.offsetHeight, z = xs[i].u.zoom ?? 1, top = (y: Element) => y.getBoundingClientRect().top - card.getBoundingClientRect().top;
     if (tb) {
       const rows = [...tb.querySelectorAll('tbody>tr')].map(r => r.getBoundingClientRect().height), head = tb.querySelector('thead')!.getBoundingClientRect().height, foot = tb.querySelector('tfoot')?.getBoundingClientRect().height ?? 0;
       // 每列的宽度从第一行里没有合并的单元格上量：两级表头时，行头在第一层、数值在第二层

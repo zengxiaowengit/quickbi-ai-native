@@ -304,11 +304,11 @@ export const builtinWidgets: Record<string, WidgetType> = {
   },
 
   trend: {
-    label: '趋势图', group: '趋势', place: 'wide', measures: [1, 5], grain: true, split: true, hint: '折线，粒度按时间范围自动选。一个指标时叠加去年同期（lastYear 可关）；可以放多个同单位指标，或用 series 拆成多条线；calc 用 cum 累计、ytd 年累计、mtd 月累计、roll 近 N 期',
+    label: '趋势图', group: '趋势', place: 'wide', measures: [1, 5], grain: true, split: true, hint: '折线，横轴就是时间，不写 dims；粒度按时间范围自动选，要固定写 grain。一个指标时叠加去年同期（lastYear 可关）；可以放多个同单位指标，或用 series 拆成多条线；calc 用 cum 累计、ytd 年累计、mtd 月累计、roll 近 N 期',
     styles: ['labels', 'legend', 'smooth', 'ref', 'colors', 'axis', 'zoom', 'marks'], calc: ['cum', 'ytd', 'mtd', 'roll'], check: sameUnit, size: chart, data: overTime
   },
   area: {
-    label: '面积图', group: '趋势', place: 'wide', measures: [1, 1], grain: true, split: true, hint: '强调总量随时间的变化。带 series 时堆积显示构成，percent=true 按 100% 显示占比', styles: ['legend', 'smooth', 'colors', 'ref', 'axis', 'zoom'], size: chart,
+    label: '面积图', group: '趋势', place: 'wide', measures: [1, 1], grain: true, split: true, hint: '强调总量随时间的变化，横轴就是时间，不写 dims。带 series 时堆积显示构成，percent=true 按 100% 显示占比', styles: ['legend', 'smooth', 'colors', 'ref', 'axis', 'zoom'], size: chart,
     check(w, { ds, at }) { if (w.series && !additive(ds.measures[w.measures![0]])) fail(`${at}的指标不能相加，不能堆积；请用趋势图（trend）`); if (w.percent && !w.series) fail(`${at}的 percent 要和 series 一起用`); },
     data: overTime
   },
@@ -419,8 +419,8 @@ export const builtinWidgets: Record<string, WidgetType> = {
     label: '文字', group: '内容', place: 'text', still: true, measures: [0, 0], hint: '标题、说明、结论。text 写 Markdown（标题、加粗、列表、链接、图片、表格）；{{指标key}} 换成当前条件下的数值，{{指标key:yoy}}、{{指标key:pop}} 是同比、环比，{{日期}} 是当前时间范围。style.look 用 banner 做通栏标题、note 做提示条',
     size: w => { const ls = (w.text ?? '').split('\n').filter(x => x.trim()); return w.style?.look === 'banner' ? 72 + Math.max(0, ls.length - 1) * 24 : Math.min(400, 48 + ls.reduce((n, l) => n + (/^#/.test(l) ? 36 : 24 * Math.ceil(l.length / (w.w * 9))), 0)); },
     async data(c) {
-      const src = (c.w.text ?? '').replace(/\{\{\s*日期\s*\}\}/g, c.range.from === c.range.to ? c.range.from : `${c.range.from} 至 ${c.range.to}`);
-      const keys = [...new Set([...src.matchAll(/\{\{\s*([A-Za-z_]\w*)(?::(yoy|pop))?\s*\}\}/g)].map(x => x[1]))].filter(k => Object.hasOwn(c.ds.measures, k));
+      // 时间范围不用查数据，先换掉；只有一天时写一个日期
+      const { from, to } = c.range, src = (c.w.text ?? '').replace(/\{\{\s*日期\s*\}\}/g, from === to ? from : `${from} 至 ${to}`), keys = [...new Set([...src.matchAll(/\{\{\s*([A-Za-z_]\w*)(?::(yoy|pop))?\s*\}\}/g)].map(x => x[1]))].filter(k => Object.hasOwn(c.ds.measures, k));
       if (!keys.length) return c.out([], [], [], { text: src });
       const use = (f: string) => new RegExp(`:${f}\\s*\\}\\}`).test(src), pr = use('pop') ? c.shifted('pop') : null, yr = use('yoy') ? c.shifted('yoy') : null;
       // 数查不出来时文字照常显示，数值写成 --，原因放进提示

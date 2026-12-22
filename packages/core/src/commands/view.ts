@@ -4,7 +4,7 @@ import { A, B, I, O, S } from '../schema';
 import { THEME_MODES, type DialogMode, type Filter, type Grain, type Layout, type Range, type RowsQuery, type SortSpec, type ThemeMode, type WidgetDef } from '../types';
 import { BIError, fail, periodRange } from '../util';
 import { isTime } from '../validate';
-import { DID, FILTERS, ftxt, RANGE, rtxt, THEME_NAMES, title, WID, WIDS, type CommandDef } from './shared';
+import { DID, FILTERS_REF, ftxt, GRAIN_ENUM, RANGE_REF, rtxt, THEME_NAMES, title, WID, WIDS, type CommandDef } from './shared';
 
 const NO_EXPORT = '你没有导出权限，需要的话请联系看板负责人';
 const resetPages = (e: Engine) => Object.values(e.state.widgets).forEach(w => { delete w.page; });
@@ -12,7 +12,7 @@ const TIME_VALUE: [RegExp, Grain][] = [[/^\d{4}$/, 'year'], [/^\d{4}-Q[1-4]$/, '
 
 export const viewCommands: Record<string, CommandDef> = {
   open_dashboard: {
-    kind: 'view', board: false, title: '打开看板', desc: '切换看板，可以指定页签，可以带筛选条件和时间（参数跳转，之后可用 go_back 返回）。', params: O({ dashboard: DID, tab: S('页签 id'), filters: FILTERS, range: RANGE }, ['dashboard']),
+    kind: 'view', board: false, title: '打开看板', desc: '打开看板，可以带页签、条件和时间。', params: O({ dashboard: DID, tab: S('页签 id'), filters: FILTERS_REF, range: RANGE_REF }, ['dashboard']),
     say: (a, e) => title(e, a.dashboard),
     async run(a: { dashboard: string; tab?: string; filters?: Filter[]; range?: Range }, e) {
       const target = e.board(a.dashboard), from = e.hasBoard() ? { dash: e.state.dash, tab: e.state.tab, range: e.state.range, ranges: e.state.ranges, filters: e.state.filters } : null;
@@ -26,7 +26,7 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   go_back: {
-    kind: 'view', title: '返回上一看板', desc: '跳转后返回来源看板，并恢复原来的条件。', params: O(),
+    kind: 'view', rare: true, title: '返回上一看板', desc: '跳转后返回来源看板，恢复原来的条件。', params: O(),
     async run(_a, e) {
       const { dash, tab, range, ranges, filters } = e.state.back ?? fail('没有可返回的看板');
       e.state.back = null;
@@ -36,7 +36,7 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   set_tab: {
-    kind: 'view', title: '切换页签', desc: '切换到看板的某个页签。', params: O({ tab: S('页签 id') }, ['tab']),
+    kind: 'view', rare: true, title: '切换页签', desc: '切换到看板的某个页签。', params: O({ tab: S('页签 id') }, ['tab']),
     say: (a, e) => e.board().tabs?.find(t => t.id === a.tab)?.title ?? a.tab,
     run(a: { tab: string }, e) {
       const ts = e.board().tabs ?? [];
@@ -47,8 +47,8 @@ export const viewCommands: Record<string, CommandDef> = {
   },
   set_query: {
     kind: 'view', title: '设置查询条件',
-    desc: '设置时间范围和筛选条件，作用于整个看板。筛选会自动对应到同字段的查询控件；有多个日期控件时用 control 指定改哪个。mode=merge（默认）只改提到的字段，values 为空表示清除该字段；replace 清掉其余条件。',
-    params: O({ range: RANGE, control: S('日期控件 id，不填时为看板的主日期'), filters: FILTERS, mode: S('合并方式', { enum: ['merge', 'replace'] }) }),
+    desc: '设置看板的时间和筛选条件。mode=merge（默认）只改提到的字段，values 为空数组清除该字段；replace 清掉其余条件。',
+    params: O({ range: RANGE_REF, control: S('有多个日期控件时写改哪个'), filters: FILTERS_REF, mode: S('合并方式', { enum: ['merge', 'replace'] }) }),
     say: (a, e) => [a.range && rtxt(a.range), a.filters && ftxt(e, a.filters)].filter(Boolean).join('，'),
     async run(a: { range?: Range; control?: string; filters?: Filter[]; mode?: 'merge' | 'replace' }, e) {
       if (a.control && e.control(a.control).kind !== 'date') fail(`查询控件 ${a.control} 不是日期控件；筛选条件写在 filters 里`);
@@ -61,12 +61,12 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   reset_query: {
-    kind: 'view', title: '重置查询', desc: '恢复看板的默认条件，清空筛选、联动和下钻。', params: O(),
+    kind: 'view', rare: true, title: '重置查询', desc: '恢复看板的默认条件，清空筛选、联动和下钻。', params: O(),
     run(_a, e) { e.resetQuery(); return 'page'; }
   },
   link_widget: {
-    kind: 'view', title: '图表联动', desc: '用某个组件里的一个取值筛选本看板其他组件，等同于在图上点击。点的是时间（如 2026-06、2026-06-15）时，其他组件只看这段时间。不传 value 表示取消联动。组件需要 link=true。',
-    params: O({ widget: WID, value: S('维度取值，如“华东”，或时间点，如 2026-06'), field: S('取值所属维度，可省略') }, ['widget']),
+    kind: 'view', rare: true, title: '图表联动', desc: '用组件里的一个取值筛选本看板其他组件，等于在图上点一下；时间点（如 2026-06）也可以。不传 value 取消。组件要有 link。',
+    params: O({ widget: WID, value: S('维度取值，或时间点'), field: S('取值所属维度，可省略') }, ['widget']),
     say: a => a.value ?? '取消',
     async run(a: { widget: string; value?: string; field?: string }, e) {
       if (!a.value) { e.state.link = null; resetPages(e); return 'query'; }
@@ -90,7 +90,7 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   drill_widget: {
-    kind: 'view', title: '下钻 / 上卷', desc: '传 value 进入下一层级（如 区域→省份）；传 level 回到指定层（0 为最上层）。组件需要配置 drill。',
+    kind: 'view', rare: true, title: '下钻 / 上卷', desc: '下钻：value 进入下一层（如 华东 → 各省），level 回到第几层（0 最上）。组件要有 drill。',
     params: O({ widget: WID, value: S('要进入的取值'), level: I('回到第几层', 0, 9) }, ['widget']),
     say: a => a.value ?? `回到第 ${(a.level ?? 0) + 1} 层`,
     async run(a: { widget: string; value?: string; level?: number }, e) {
@@ -108,9 +108,9 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   set_widget_view: {
-    kind: 'view', title: '调整组件视图', desc: '切换组件内的切换项（variant 从 0 开始）、时间粒度、表格排序、分页、隐藏列、去年同期、交叉表展开收起。只影响当前查看，不改配置。',
+    kind: 'view', rare: true, title: '调整组件视图', desc: '只改自己现在看到的样子，不改配置：切换项、时间粒度、排序、分页、隐藏列、去年同期、交叉表展开。',
     params: O({
-      widget: WID, variant: I('第几个切换项', 0, 9), grain: S('时间粒度', { enum: ['minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'] }),
+      widget: WID, variant: I('第几个切换项，从 0 开始', 0, 9), grain: S('时间粒度', { enum: GRAIN_ENUM }),
       sort: O({ key: S('字段'), desc: B('是否降序，默认是') }, ['key']), page: I('页码', 1, 100000), pageSize: I('每页条数', 10, 100), hidden: A(S('指标字段'), '要隐藏的指标列'),
       lastYear: B('趋势图是否叠加去年同期'), open: { type: 'object', description: '交叉表的节点展开或收起：{ 路径: true / false }，路径是各级取值用 \\u0001 连接；"*" 表示全部' }
     }, ['widget']),
@@ -137,7 +137,7 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   show_widget: {
-    kind: 'view', ui: true, title: '查看组件', desc: '弹窗查看组件：data 数据表，sql 查询语句，enlarge 放大；close 关闭弹窗。',
+    kind: 'view', ui: true, title: '查看组件', desc: '弹窗看组件：data 数据表、sql 语句、enlarge 放大、close 关闭。',
     params: O({ widget: WID, mode: S('方式', { enum: ['data', 'sql', 'enlarge', 'close'] }) }, ['mode']),
     say: a => ({ data: '数据', sql: 'SQL', enlarge: '放大', close: '关闭' } as Record<string, string>)[a.mode],
     run(a: { widget?: string; mode: DialogMode | 'close' }, e) {
@@ -147,8 +147,8 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   show_detail: {
-    kind: 'view', ui: true, title: '看明细', desc: '弹窗显示某个数字背后的明细行，等同于点图上的一格。filters、range 是点中的那一格（如 区域=华东、2026-06），会和组件当前条件一起生效。只要数据、不弹窗时用 query_detail。',
-    params: O({ widget: WID, filters: FILTERS, range: O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']) }, ['widget']),
+    kind: 'view', ui: true, title: '看明细', desc: '弹窗看某个数字背后的明细，等于点图上的一格。filters、range 是点中的那一格。只要数据、不弹窗用 query_detail。',
+    params: O({ widget: WID, filters: FILTERS_REF, range: { ...O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), brief: { type: 'object', description: '{ from, to }' } } }, ['widget']),
     say: (a, e) => [e.widget(a.widget).title, a.filters && ftxt(e, a.filters, e.dsOf(e.widget(a.widget)))].filter(Boolean).join('，'),
     async run(a: { widget: string; filters?: Filter[]; range?: Range }, e) {
       const w = e.widget(a.widget), filters = a.filters && await e.checkFilters(a.filters, e.dsOf(w).id);
@@ -157,16 +157,19 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   select_widgets: {
-    kind: 'view', ui: true, title: '选中组件', desc: '在编辑模式里选中一个或多个组件；空数组取消选中。用户说“这个图”“选中的这些”时，指的就是 get_state 返回的 selected。', params: O({ widgets: WIDS }, ['widgets']),
+    kind: 'view', ui: true, title: '选中组件', desc: '在编辑模式选中组件，空数组取消。用户说“这个图”“选中的这些”，指 get_state 的 selected。', params: O({ widgets: WIDS }, ['widgets']),
     say: (a, e) => a.widgets.map((id: string) => e.widget(id).title).join('、') || '取消选中',
     run(a: { widgets: string[] }, e) { a.widgets.forEach(id => e.widget(id)); e.state.selected = [...new Set(a.widgets)]; return 'chrome'; }
   },
   export_widget: {
     kind: 'view', ui: true, title: '导出组件',
-    desc: '把组件导出成文件：xlsx（带格式的 Excel）、csv、png 图片，由浏览器下载。明细表导出当前条件下的全部行，行数有上限，没导全时返回里会说明。只有 xlsx、csv 能写 rows：导出某个数字背后的明细行，写法同 show_detail。',
+    desc: '把组件导出成文件，由浏览器下载。明细表导出当前条件下的全部行，超过上限时返回里会说明。',
     params: O({
       widget: WID, format: S('格式', { enum: ['xlsx', 'csv', 'png'] }),
-      rows: O({ filters: FILTERS, range: O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), fields: A(S('维度或指标'), '要导出的字段，不写用数据集的默认明细字段'), sort: O({ key: S('字段'), desc: B('是否降序') }, ['key', 'desc']) }, [], '导出背后的明细行；{} 表示组件当前条件下的全部明细')
+      rows: {
+        ...O({ filters: FILTERS_REF, range: O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), fields: A(S('维度或指标'), '要导出的字段，不写用数据集的默认明细字段'), sort: O({ key: S('字段'), desc: B('是否降序') }, ['key', 'desc']) }),
+        brief: { type: 'object', description: '改为导出背后的明细行（xlsx、csv）：{ filters, range, fields, sort: { key, desc } }，{} 是当前条件下的全部明细' }
+      }
     }, ['widget', 'format']),
     say: (a, e) => `${e.widget(a.widget).title}${a.rows ? ' 的明细' : ''} ${String(a.format).toUpperCase()}`,
     async run(a: { widget: string; format: 'xlsx' | 'csv' | 'png'; rows?: RowsQuery }, e) {
@@ -181,7 +184,7 @@ export const viewCommands: Record<string, CommandDef> = {
   },
   export_dashboard: {
     kind: 'view', ui: true, title: '导出看板',
-    desc: '导出整个看板，包括全部页签。xlsx：第一页写明看板名、查询条件、数据截至和导出人，后面每个组件一个工作表。pdf：按 A4 排好版后打开浏览器的打印窗口，选“另存为 PDF”或直接打印。',
+    desc: '导出整个看板，包括全部页签。xlsx 每个组件一个工作表；pdf 按 A4 排好版后打开浏览器的打印窗口。',
     params: O({ format: S('格式', { enum: ['xlsx', 'pdf'] }), portrait: B('pdf：纸张竖放，默认横放') }, ['format']),
     say: (a, e) => `${title(e, e.state.dash)} ${String(a.format).toUpperCase()}`,
     async run(a: { format: 'xlsx' | 'pdf'; portrait?: boolean }, e) {
@@ -193,11 +196,11 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   refresh: {
-    kind: 'view', board: false, title: '刷新', desc: '载入别人刚保存的配置，并重新查询当前看板；数据跑出新的一天后，“本年”“最近 7 天”会跟着往后走。', params: O(),
+    kind: 'view', rare: true, board: false, title: '刷新', desc: '载入别人刚保存的修改，重新查询当前看板。', params: O(),
     run: async (_a, e) => { await e.sync(); await e.renew(); return 'page'; }
   },
   set_favorite: {
-    kind: 'view', title: '收藏看板', desc: '收藏或取消收藏看板。', params: O({ dashboard: DID, on: B('是否收藏') }, ['dashboard', 'on']),
+    kind: 'view', rare: true, level: 'edit', title: '收藏看板', desc: '收藏或取消收藏看板。', params: O({ dashboard: DID, on: B('是否收藏') }, ['dashboard', 'on']),
     say: (a, e) => `${a.on ? '' : '取消 '}${title(e, a.dashboard)}`,
     run(a: { dashboard: string; on: boolean }, e) {
       e.board(a.dashboard);
@@ -207,13 +210,13 @@ export const viewCommands: Record<string, CommandDef> = {
     }
   },
   set_theme: {
-    kind: 'view', ui: true, board: false, title: '切换主题', desc: '切换浅色、深色主题，或跟随系统设置。只影响当前用户，下次打开还是这个主题。',
+    kind: 'view', ui: true, board: false, title: '切换主题', desc: '切换浅色、深色主题，只影响自己。',
     params: O({ theme: S('auto 跟随系统，light 浅色，dark 深色', { enum: THEME_MODES }) }, ['theme']),
     say: a => THEME_NAMES[a.theme as ThemeMode] ?? a.theme,
     run(a: { theme: ThemeMode }, e) { e.state.theme = a.theme; e.savePrefs(); return 'chrome'; }
   },
   set_layout: {
-    kind: 'view', ui: true, board: false, title: '调整界面', desc: '展开或收起目录、AI 助手，进入或退出全屏、编辑模式、预览。编辑模式显示草稿，退出后显示已发布的内容；preview 在编辑时按电脑或手机的样子预览草稿。',
+    kind: 'view', ui: true, board: false, title: '调整界面', desc: '展开或收起目录、AI 助手，进入或退出全屏、编辑、预览。编辑时显示草稿，退出后显示已发布的内容；preview 按电脑或手机的样子看草稿。',
     params: O({ sidebar: B('目录'), assistant: B('AI 助手'), fullscreen: B('全屏'), edit: B('编辑模式'), preview: S('预览', { enum: ['desktop', 'phone', 'off'] }) }),
     say: a => [a.edit != null && (a.edit ? '进入编辑' : '退出编辑'), a.fullscreen != null && (a.fullscreen ? '全屏' : '退出全屏'), a.preview && ({ desktop: '预览', phone: '手机预览', off: '退出预览' } as Record<string, string>)[a.preview]].filter(Boolean).join('，'),
     async run(a: { sidebar?: boolean; assistant?: boolean; fullscreen?: boolean; edit?: boolean; preview?: 'desktop' | 'phone' | 'off' }, e) {

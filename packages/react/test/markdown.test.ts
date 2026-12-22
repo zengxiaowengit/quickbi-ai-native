@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 import { imageUrl, Markdown } from '../src/text/Markdown';
 import { inline, parse, safeHref, toText } from '../src/text/parse';
 
-const html = (text: string, hosts?: string[]) => renderToStaticMarkup(createElement(Markdown, { text, hosts })).replace(/^<div class="md">|<\/div>$/g, '');
+const html = (text: string, hosts?: string[]) => renderToStaticMarkup(createElement(Markdown, { text, hosts })).replace(/^<div class="rich">|<\/div>$/g, '');
 
 test('标题、段落、换行、分隔线', () => {
   expect(html('# 大标题\n第一行\n第二行\n\n第二段\n\n---\n### 小标题 ###')).toBe('<h2 class="md-h1">大标题</h2><p>第一行<br/>第二行</p><p>第二段</p><hr/><h4 class="md-h3">小标题</h4>');

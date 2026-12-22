@@ -86,6 +86,6 @@ export function Blocks({ blocks }: { blocks: Block[] }): ReactNode { return bloc
 /** 安全的 Markdown 显示。放在 .anbi 里面使用，样式在 styles/text.css */
 export function Markdown({ text, hosts, trendColor, className }: MarkdownProps) {
   const blocks = useMemo(() => parse(text), [text]), opt = useMemo(() => ({ hosts, trendColor }), [hosts, trendColor]);
-  return <Options.Provider value={opt}><div className={`md${className ? ` ${className}` : ''}`}><Blocks blocks={blocks} /></div></Options.Provider>;
+  return <Options.Provider value={opt}><div className={`rich${className ? ` ${className}` : ''}`}><Blocks blocks={blocks} /></div></Options.Provider>;
 }
 export const MarkdownOptions = Options.Provider;

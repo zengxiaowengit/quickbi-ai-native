@@ -10,7 +10,7 @@ export function TextBody({ look, blocks }: { look?: string; blocks: Block[] }) {
   return (
     <div className={`tx tx-${look ?? 'card'}`}>
       {look === 'note' && <svg className="tx-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor" stroke="none" /><path d="M8 7.2v4" /><circle cx="8" cy="4.8" r=".95" fill="var(--tx-dot)" stroke="none" /></svg>}
-      <div className={`md${banner ? ' md-banner' : ''}`}><Blocks blocks={blocks} /></div>
+      <div className={`rich${banner ? ' md-banner' : ''}`}><Blocks blocks={blocks} /></div>
     </div>
   );
 }

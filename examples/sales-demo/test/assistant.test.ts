@@ -185,6 +185,33 @@ describe('OpenAI 兼容适配器（通义、DeepSeek、GLM 等）', () => {
   });
 });
 
+describe('长对话', () => {
+  const past = [{ q: '哪个区域最高', a: '华东最高。' }];
+  test('接着以前的对话：第一条消息带上摘要，之后不重复带', async () => {
+    const e = await boot(), { fetch, calls } = fakeOpenAI([[say('好', 'stop')], [say('好', 'stop')]]), { client, calls: c2 } = fakeClient([{ content: [{ type: 'text', text: '好' }] }]);
+    const agent = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'qwen-plus', fetch, history: past });
+    await agent.send('那利润呢'); await agent.send('再看省份');
+    expect(calls[0].body.messages[1].content).toMatch(/用户：哪个区域最高\n你：华东最高。/);
+    expect(calls[1].body.messages.at(-1).content).not.toContain('earlier_conversation');
+    await createClaudeAgent(e, { client, history: past }).send('那利润呢');
+    expect(c2[0].messages[0].content[0].text).toContain('华东最高。');
+  });
+
+  test('历史太长时换成摘要重新开始；模型说放不下时自动缩短重试', async () => {
+    const e = await boot(), ok = [say('好', 'stop')], { fetch, calls } = fakeOpenAI([ok, ok, ok, { status: 400, body: '{"error":{"message":"maximum context length exceeded"}}' }, ok]);
+    const agent = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'qwen-plus', fetch, maxHistory: 10 });
+    await agent.send('第一问'); await agent.send('第二问');
+    expect(calls[1].body.messages).toHaveLength(2);
+    expect(calls[1].body.messages[1].content).toContain('用户：第一问');
+    const long = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'qwen-plus', fetch });
+    await long.send('甲');
+    expect(await long.send('乙')).toBe('好');
+    expect(calls[3].body.messages).toHaveLength(4);
+    expect(calls[4].body.messages).toHaveLength(2);
+    expect(calls[4].body.messages[1].content).toContain('用户：甲');
+  });
+});
+
 describe('演示助手', () => {
   test('回答数据问题：先查数，再给结论', async () => {
     const e = await boot(), agent = createDemoAgent(e, { pace: 0 }), steps: AgentStep[] = [];
@@ -227,6 +254,24 @@ describe('演示助手', () => {
     expect(steps.every(s => s.ok)).toBe(true);
   });
 
+  test('用模板建看板、加页签、检查并修复、发布、核对、看明细', async () => {
+    const e = await createEngine({ store: createMemoryStore(seedConfig, { types: builtinWidgets }), source }, 'overview'), agent = createDemoAgent(e, { pace: 0 }), steps: AgentStep[] = [], ask = (q: string) => { steps.length = 0; return agent.send(q, { onStep: s => steps.push(s) }); };
+    expect(await ask('用模板建一个经营总览看板')).toMatch(/已新建“.+总览”.+没有问题.+草稿/s);
+    expect(steps.map(s => s.name)).toEqual(['describe_data', 'create_dashboard', 'check_dashboard']);
+    expect(await ask('加一个明细页签')).toMatch(/明细表/);
+    expect(e.board().tabs!.map(t => t.title)).toEqual(['分析', '明细']);
+    expect(e.board().widgets.filter(w => w.tab === e.board().tabs![1].id).map(w => w.type)).toEqual(['detail']);
+    await e.run('update_widget', { widget: 'bar', patch: { w: 3 } });
+    expect(await ask('检查一下')).toMatch(/右边留空.+修复/s);
+    expect(await ask('检查并修复')).toMatch(/改了 1 处/);
+    expect(await ask('核对数字')).toMatch(/总数一致/);
+    expect(await ask('看看华东的明细')).toMatch(/华东一共 \d+ 行/);
+    expect(e.state.dialog).toMatchObject({ mode: 'rows', filters: [{ field: 'area', values: ['华东'] }] });
+    expect(await ask('发布')).toMatch(/已发布/);
+    expect(e.publishState()).toBe('published');
+    expect(await ask('换成「客户资金」')).toMatch(/对不上|换成/);
+  });
+
   test('新数据集也能问：按名称认指标，解读组件，分析一项并联动看板', async () => {
     const wecom: Dataset = {
       id: 'wecom', title: '企微私域运营', table: 'demo.ads_wecom_private_d', dateField: 'stat_date',
@@ -251,7 +296,7 @@ describe('演示助手', () => {
     const e = await createEngine({ config, source: src }, 'wp'), agent = createDemoAgent(e, { pace: 0 }), steps: AgentStep[] = [];
     // “好友渗透率”是“企微好友渗透率”的简称；没说维度时按区域
     expect(await agent.send('哪个渠道好友渗透率最高')).toMatch(/企微好友渗透率最高的是直营门店/);
-    expect(await agent.send('哪个区域成交客户渗透率最低？')).toMatch(/7 个区域中：\n· 成交客户渗透率最低的是/);
+    expect(await agent.send('哪个区域成交客户渗透率最低？')).toMatch(/7 个区域中：\n\n- 成交客户渗透率最低的是/);
     // 解读：读组件当前的数据，按组件类型讲
     const a = await agent.send('解读「各渠道渗透率对比」', { onStep: s => steps.push(s) });
     expect(steps.map(s => s.name)).toEqual(['get_widget_data']);
