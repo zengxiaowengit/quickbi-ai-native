@@ -667,6 +667,8 @@ export interface WidgetData {
   axis?: string[];
   /** 还没过完的那一期（时间轴上的取值）：图上画成虚线或浅色，避免误以为下跌 */
   partial?: string;
+  /** 指标卡只看一天时，迷你走势画的是这段时间 */
+  recent?: Range;
   /** 环比、同比和哪段时间比 */
   compare?: { pop?: Range; yoy?: Range };
   /** 文字组件：替换好数值的内容；网页组件：地址 */

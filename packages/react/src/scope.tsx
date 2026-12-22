@@ -31,7 +31,7 @@ export function useScope(): Scope[] | null {
 export function scopeBrief(sets: Scope[]): { text: string; level: 'none' | 'part' | 'all' } {
   const rules = sets.flatMap(s => s.rules), by = new Map(rules.flatMap(r => (r.values === 'all' ? [] : [[r.label, r.values] as const])));
   const none = [...by].filter(([, v]) => !v.length).map(([l]) => l);
-  if (none.length) return { text: `还没给你开通能看哪些${none.join('、')}`, level: 'none' };
+  if (none.length) return { text: `没有给你开通任何${none.join('、')}`, level: 'none' };
   if (by.size) return { text: [...by].map(([l, v]) => `${l}：${v.slice(0, 2).join('、')}${v.length > 2 ? ` 等 ${v.length} 个` : ''}`).join('，'), level: 'part' };
   return { text: sets.length && sets.every(s => s.by === 'platform') ? '大家看到的都一样' : '全部', level: 'all' };
 }
@@ -56,7 +56,7 @@ export function NoAccess() {
   if (!none.length) return null;
   return (
     <div className="notice" role="status">
-      <Icon.lock /><span><b>你还没有「{none.map(s => s.title).join('」「')}」的数据权限</b>，{scopeBrief(none).text}，用到它的组件都是空的</span>
+      <Icon.lock /><span><b>你还没有「{none.map(s => s.title).join('」「')}」的数据权限</b>，{scopeBrief(none).text}，相关的图是空的</span>
       <Apply dataset={none[0].dataset} />
     </div>
   );

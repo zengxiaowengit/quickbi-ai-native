@@ -9,7 +9,7 @@ import { builtinCommands, levelOf, type CommandDef, type ToolLevel } from './com
 import { changedKeys, docKey, docOf, docsOf, MENU_KEY, parseKey, putDoc, docTitle } from './docs';
 import { boardControls, controlLabel, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 import { areaWidgets, layoutRects, type Rects } from './layout';
-import { derived, expandMeasures, fillDerived, sumRows } from './measure';
+import { additive, derived, expandMeasures, fillDerived, sumRows } from './measure';
 import { check, compact, type Schema } from './schema';
 import { SHARE_PREFIX } from './share';
 import { createMemoryStore } from './memory-store';
@@ -18,7 +18,7 @@ import type {
   EngineEvent, Filter, Grain, Host, Layout, Listener, LogEntry, NumFormat, PresetKey, QueryRequest, Range, Row, Rule, Settings, SortSpec, State, TrackEvent, User, ViewState, WidgetData, WidgetDef
 } from './types';
 import { isActive } from './sql';
-import { addDays, addYears, BIError, clone, ConflictError, fail, iso, list, num, pct, presetRange, short, spanDays } from './util';
+import { addDays, addMonths, addYears, BIError, clone, ConflictError, fail, iso, list, num, pct, presetRange, short, spanDays } from './util';
 import { checkConfig, checkFilterDef, checkWidget, datasetOf, dimsOf, grainsOf, isTime, seriesDims, TIME_DIMS } from './validate';
 import { builtinWidgets, type DataCtx, type WidgetType } from './widgets';
 
@@ -58,7 +58,7 @@ export interface EngineOptions {
 /** 看板的发布状态：new 从没发布过；changed 有没发布的修改；published 和线上一致 */
 export type PublishState = 'new' | 'changed' | 'published';
 /** 组件实际生效的条件 */
-export interface Conditions { range: Range; filters: Filter[]; having: QueryRequest['having'] | null; /** 对这个组件不起作用的条件名称 */ skipped: string[] }
+export interface Conditions { range: Range; /** 只选了一天，走势图改看最近 30 天 */ recent?: true; filters: Filter[]; having: QueryRequest['having'] | null; /** 对这个组件不起作用的条件名称 */ skipped: string[] }
 
 export interface Tool {
   name: string;
@@ -336,11 +336,20 @@ export class Engine {
     // 指标的数值范围按组件的分组筛；没有类别维度的组件（指标卡、趋势图）没法按它筛
     const lv = w.drill ? w.drill[this.vs(w.id).drill.length] : undefined, by = (lv ? [lv] : w.dims ?? []).filter(k => !isTime(k));
     if (having.length && !by.length && w.type !== 'detail') having.splice(0).forEach(f => skipped.push(this.label(f.field, ds)));
-    return { range: this.rangeFor(w), filters, having: having.length ? { by: by.length ? by : Object.keys(ds.dims).slice(0, 1), filters: having } : null, skipped: [...new Set(skipped)] };
+    const picked = this.pickedRange(w), recent = this.recentOf(w, picked);
+    return { range: recent ?? picked, ...(recent && { recent: true }), filters, having: having.length ? { by: by.length ? by : Object.keys(ds.dims).slice(0, 1), filters: having } : null, skipped: [...new Set(skipped)] };
   }
   filtersFor(w: WidgetDef): Filter[] { return this.conditions(w).filters; }
   /** 组件实际的时间范围：组件自己的 → 管着它的日期控件 → 看板的日期；点了某一段时间联动时取交集；截到最近一个跑完的数据日 */
-  rangeFor(w: WidgetDef): Range {
+  rangeFor(w: WidgetDef): Range { const r = this.pickedRange(w); return this.recentOf(w, r) ?? r; }
+  /** 只选了一天（按月的表只选了一个月）时，走势图改看到这天为止的 30 天（12 个月）；能按小时看的表照样看当天 */
+  private recentOf(w: WidgetDef, r: Range, any = !!this.types[w.type]?.recent && !w.range): Range | null {
+    const ds = this.dsOf(w);
+    if (!any) return null;
+    if (ds.timeGrain === 'month') return r.from.slice(0, 7) === r.to.slice(0, 7) ? { from: addMonths(`${r.to.slice(0, 7)}-01`, -11), to: r.to } : null;
+    return r.from === r.to && !grainsOf(ds).includes('hour') ? { from: addDays(r.to, -29), to: r.to } : null;
+  }
+  private pickedRange(w: WidgetDef): Range {
     const ds = this.dsOf(w), info = this.dates[ds.id], own = w.range;
     let r: Range;
     if (own) r = 'preset' in own ? this.presetRange(own.preset, ds.id) : { ...own };
@@ -365,6 +374,20 @@ export class Engine {
     const s = kind === 'yoy' ? { from: addYears(r.from, -1), to: addYears(r.to, -1) } : m ? { from: m.from, to: [addDays(m.from, n - 1), m.to].sort()[0] } : { from: addDays(r.from, -n), to: addDays(r.from, -1) };
     return s.from < this.dataRange(dsId).from ? null : s;
   }
+  private lastDays = new Map<string, Promise<string | undefined>>();
+  /** 实际拿来对比的区间。只看一天时，周一的前一天、去年的今天可能是周末或节假日，没有数据：换成那之前最近一个有数据的日子（最多往前找 14 天） */
+  private async against(kind: 'pop' | 'yoy', r: Range, dsId: string): Promise<Range | null> {
+    const s = this.shifted(kind, r, dsId), ds = this.dataset(dsId), m = Object.keys(ds.measures).find(k => additive(ds.measures[k])) ?? Object.keys(ds.measures).find(k => !derived(ds.measures[k]));
+    if (!s || !m || r.from !== r.to || !grainsOf(ds).includes('day')) return s;
+    const key = [dsId, s.to, this.state.nonce].join('\u0001');
+    let day = this.lastDays.get(key);
+    if (!day) {
+      if (this.lastDays.size > 200) this.lastDays.clear();
+      this.lastDays.set(key, day = this.source.query({ dataset: dsId, dims: ['day'], measures: [m], range: { from: addDays(s.to, -14), to: s.to }, filters: [], board: this.state.dash, ...this.maxAge() }).then(x => x.rows.map(y => y.day as string).sort().at(-1), () => { this.lastDays.delete(key); return undefined; }));
+    }
+    const d = await day;
+    return d ? { from: d, to: d } : s;
+  }
   /** 比率和公式指标要用的基础指标一起查，汇总时才能重新计算 */
   expand(measures: string[], ds = this.dataset()) { return expandMeasures(ds, measures); }
   sumRows(rows: Row[], ds = this.dataset()): Row { return sumRows(ds, rows); }
@@ -384,7 +407,8 @@ export class Engine {
         if (sent.length < all.length) r.rows.forEach(x => fillDerived(ds, x));
         return r;
       },
-      shifted: k => this.shifted(k, range, ds.id),
+      shifted: k => this.against(k, range, ds.id),
+      recent: this.recentOf(w, range, true),
       grain: () => this.grainOf(w),
       dcol: k => ({ key: k, label: label(k) }),
       mcol: k => ({ key: k, label: label(k), m: k, ref: k }),

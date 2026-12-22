@@ -32,7 +32,7 @@ function Spark({ vals, partial, title }: { vals: (number | null)[]; partial: boo
 export function Kpi({ e, w, d, f, detail }: RenderProps) {
   const [ref, { width, height }] = useSize<HTMLDivElement>(), ds = e.dsOf(w), tone = toneOf(e, w, f), now = e.conditions(w).range, { pop, yoy } = d.compare ?? {};
   // 一天之内按小时看：午休、夜里没有数据，迷你走势直接连过去
-  const hourly = spanDays(now) === 1;
+  const hourly = spanDays(now) === 1 && !d.recent;
   const time = e.dataRange(ds.id).time, until = !!ds.realtime && now.from === now.to && time?.slice(0, 10) === now.to;
   // 环比和同比是同一段时间（如看“本年”时）只显示一个
   const same = pop && yoy && pop.from === yoy.from && pop.to === yoy.to;
@@ -61,7 +61,7 @@ export function Kpi({ e, w, d, f, detail }: RenderProps) {
                 {runs.map(([k, name]) => k in r && <div key={k}><dt>{name}</dt><dd>{dash(f(r[k], r.m))}</dd></div>)}
               </dl>
             )}
-            {spark && !why && <Spark vals={hourly ? r.spark.filter(finite) : r.spark} partial={!!d.partial} title={`${r.label}走势，共 ${r.spark.length} 个点${hourly ? '（按小时）' : ''}`} />}
+            {spark && !why && <Spark vals={hourly ? r.spark.filter(finite) : r.spark} partial={!!d.partial} title={`${r.label}走势，共 ${r.spark.length} 个点${hourly ? '（按小时）' : d.recent ? `（${rangeText(d.recent)}）` : ''}`} />}
           </div>
         );
       })}

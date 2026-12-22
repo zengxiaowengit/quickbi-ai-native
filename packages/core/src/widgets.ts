@@ -3,7 +3,7 @@
 import type { Engine } from './engine';
 import { additive, blockedReason, derived, fillDerived } from './measure';
 import type { CalcFn, Col, Dataset, Filter, Grain, QueryRequest, QueryResult, Range, Row, SortSpec, StyleKey, ViewState, WidgetData, WidgetDef } from './types';
-import { addDays, fail, growth, lastYearOf, periodOf, periodRange, periods, shiftPeriod, spanDays } from './util';
+import { addDays, fail, growth, isWeekend, lastYearOf, periodOf, periodRange, periods, shiftPeriod, spanDays } from './util';
 import { canCalc, isTime } from './validate';
 
 export interface DataCtx {
@@ -26,8 +26,10 @@ export interface DataCtx {
   until?: string;
   /** 按当前条件查询；measures 默认为组件指标，比率指标的分子分母会自动带上 */
   q(spec: { dims?: string[]; measures?: string[]; range?: Range; until?: string; sort?: SortSpec; limit?: number; filters?: Filter[]; having?: QueryRequest['having'] | null }): Promise<QueryResult>;
-  /** 环比（上一个等长区间）或同比（去年同期）区间；早于数据起点时为 null */
-  shifted(kind: 'pop' | 'yoy'): Range | null;
+  /** 环比（上一个等长区间）或同比（去年同期）区间；早于数据起点时为 null。只看一天时，对比日没有数据就换成它之前最近一个有数据的日子 */
+  shifted(kind: 'pop' | 'yoy'): Promise<Range | null>;
+  /** 只选了一天（按月的表只选了一个月）时，看走势用的那段时间；不是时为 null */
+  recent: Range | null;
   grain(): Grain;
   dcol(k: string): Col;
   mcol(k: string): Col;
@@ -51,6 +53,8 @@ export interface WidgetType {
   time?: boolean;
   /** 按时间粒度取数（日 / 周 / 月），查看时可以切换 */
   grain?: boolean;
+  /** 看走势的图：只选了一天时一个点看不出走势，画到这天为止的 30 天 */
+  recent?: boolean;
   /** 给 AI 看的补充说明 */
   hint?: string;
   /** 支持的样式项（note、formats 所有组件都支持） */
@@ -144,7 +148,18 @@ const timeAxis = (c: DataCtx, g: Grain, rows: Row[], range = c.range) => {
       return out;
     });
   }
-  return [...new Set([...periods(range, g), ...rows.map(r => r[g] as string)])].sort();
+  const got = new Set(rows.map(r => r[g] as string)), xs = [...new Set([...periods(range, g), ...got])].sort();
+  // 只在交易日、工作日出数的表：周末全都没有数据、平日大多有。没有数据的日子不画，线不会在每个周末、节假日断开；头尾缺的平日照样留着
+  if (g === 'day' && got.size > 1) {
+    const [a, b] = [xs.find(v => got.has(v))!, xs.findLast(v => got.has(v))!], inner = xs.filter(v => v >= a && v <= b), rest = inner.filter(isWeekend);
+    if (rest.length && !rest.some(v => got.has(v)) && got.size * 2 >= inner.length - rest.length) return xs.filter(v => got.has(v) || (!isWeekend(v) && (v < a || v > b)));
+  }
+  return xs;
+};
+/** 时间轴跳过了没有数据的日子时，对比的那天也可能没有数据：取它之前最近一个有数据的日子（最多往前 10 天） */
+const nearest = (c: DataCtx, g: Grain, axis: string[]) => {
+  const skip = g === 'day' && axis.length < periods(c.range, g).length;
+  return (by: Map<unknown, Row>, v: string) => { let x = by.get(v); for (let i = 1; skip && !x && i <= 10; i++) x = by.get(addDays(v, -i)); return x; };
 };
 const needs = (c: DataCtx, fn: CalcFn) => calcList(c.w, c.ds, c.m).some(x => x.fn === fn);
 /** 时间轴的最后一期还没过完：返回这一期 */
@@ -193,7 +208,7 @@ async function grouped(c: DataCtx, o: { rank?: boolean; dims?: string[] } = {}):
     pick = await c.q({ dims: [lv], sort: s, limit: top });
     only = [{ field: lv, values: pick.rows.map(r => String(r[lv])) }];
   }
-  const yr = !time && needs(c, 'yoy') ? c.shifted('yoy') : null, pr = !time && needs(c, 'pop') ? c.shifted('pop') : null;
+  const [yr, pr] = await Promise.all([!time && needs(c, 'yoy') ? c.shifted('yoy') : null, !time && needs(c, 'pop') ? c.shifted('pop') : null]);
   const [r, t, yo, po] = await Promise.all([
     c.q({ dims, sort: top && !w.series ? s : undefined, limit: top && !w.series ? top : undefined, ...(only && { filters: [...c.filters, ...only] }) }),
     share || other ? c.q({}) : null, yr && c.q({ dims: [lv], range: yr }), pr && c.q({ dims: [lv], range: pr })
@@ -215,11 +230,12 @@ async function grouped(c: DataCtx, o: { rank?: boolean; dims?: string[] } = {}):
 }
 /** 时间维度的同比、环比：把上一期、去年同期查出来，按本期的时间点对齐 */
 async function timeShifts(c: DataCtx, g: Grain, axis: string[]) {
+  const at = nearest(c, g, axis);
   const load = async (to: (v: string) => string) => {
     if (!axis.length) return null;
-    const a = periodRange(to(axis[0]), g).from, b = periodRange(to(axis.at(-1)!), g).to;
+    const a = addDays(periodRange(to(axis[0]), g).from, g === 'day' ? -10 : 0), b = periodRange(to(axis.at(-1)!), g).to;
     const r = await c.q({ dims: [g], range: { from: a, to: b } }), by = new Map(r.rows.map(x => [x[g], x]));
-    return { rows: new Map(axis.flatMap(v => { const x = by.get(to(v)); return x ? [[v, x] as [string, Row]] : []; })), foot: null };
+    return { rows: new Map(axis.flatMap(v => { const x = at(by, to(v)); return x ? [[v, x] as [string, Row]] : []; })), foot: null };
   };
   const [yoy, pop] = await Promise.all([needs(c, 'yoy') ? load(v => lastYearOf(v, g)) : null, needs(c, 'pop') ? load(v => shiftPeriod(v, g, -1)) : null]);
   // 最后一期没过完时，和上一期整期比没有意义
@@ -257,15 +273,15 @@ const notesOf = (c: DataCtx, dims: string[], rs: (QueryResult | null)[] = []): s
 /** 趋势类图（线、面积）共用：按时间粒度查，可以拆系列 */
 async function overTime(c: DataCtx): Promise<WidgetData> {
   const { w, m } = c, g = c.grain(), dims = w.series ? [g, w.series] : [g], notes = notesOf(c, dims);
-  const one = m.length === 1 && !w.series, ly = (c.st.lastYear ?? w.lastYear ?? one) && !w.series ? c.shifted('yoy') : null;
+  const one = m.length === 1 && !w.series, ly = (c.st.lastYear ?? w.lastYear ?? one) && !w.series ? await c.shifted('yoy') : null;
   const running = !w.series && calcList(w, c.ds, m).some(x => ['ytd', 'mtd', 'roll'].includes(x.fn));
   const [cur, old] = await Promise.all([c.q({ dims }), ly && c.q({ range: ly, dims })]);
   const axis = timeAxis(c, g, cur.rows), partial = partialOf(c, g, axis);
   if (w.series) return c.out([c.dcol(g), c.dcol(w.series), c.mcol(m[0])], cur.rows, [cur], { grain: g, axis, partial, ...(notes.length && { notes }) });
   // 时间轴按区间补齐：没有数据的点显示为空，不跳过。去年同期按时间点对齐，周按第几周对齐
-  const now = new Map(cur.rows.map(r => [r[g], r])), was = new Map(old?.rows.map(r => [r[g], r]) ?? []), back = ly && g === 'week' ? periods(ly, g) : [];
+  const now = new Map(cur.rows.map(r => [r[g], r])), was = new Map(old?.rows.map(r => [r[g], r]) ?? []), back = ly && g === 'week' ? periods(ly, g) : [], at = nearest(c, g, axis);
   const rows = axis.map((x, i) => {
-    const r: Row = { [g]: x }, p = was.get(g === 'week' ? back[i] : lastYearOf(x, g));
+    const r: Row = { [g]: x }, p = at(was, g === 'week' ? back[i] : x.length > 10 && ly?.from === ly?.to ? `${ly?.from}${x.slice(10)}` : lastYearOf(x, g));
     for (const k of m) { r[k] = now.get(x)?.[k] ?? null; if (ly) r[`${k}:prev`] = p?.[k] ?? null; }
     return r;
   });
@@ -290,42 +306,43 @@ const rowsHigh = (n: number, each: number, base = 64) => Math.min(640, Math.max(
 export const builtinWidgets: Record<string, WidgetType> = {
   kpi: {
     label: '指标卡', group: '指标', place: 'top', measures: [1, 8], hint: '自动计算环比和同比，带迷你趋势；calc 可以加年累计（ytd）、月累计（mtd）', styles: ['rules'], calc: ['ytd', 'mtd'],
-    size: w => { const n = w.measures?.length ?? 1, per = Math.max(1, Math.floor(w.w / 2)); return 56 + Math.ceil(n / per) * 96; },
+    // 每格放得下名称、数值、环比、同比；加了年累计、月累计时每样多一行
+    size: w => { const n = w.measures?.length ?? 1, per = Math.max(1, Math.floor(w.w / 2)), more = new Set(w.calc?.map(x => x.fn)).size; return 72 + Math.ceil(n / per) * (96 + more * 18); },
     async data(c) {
-      const n = spanDays(c.range), g: Grain = c.w.grain ?? (n <= 31 ? 'day' : n <= 120 ? 'week' : n <= 1100 ? 'month' : 'year'), pr = c.shifted('pop'), yr = c.shifted('yoy'), cs = calcList(c.w, c.ds, c.m), y = c.range.to.slice(0, 4), mo = c.range.to.slice(0, 7);
-      const has = (f: CalcFn) => cs.some(x => x.fn === f);
+      const n = spanDays(c.range), g: Grain = c.w.grain ?? (n <= 31 ? 'day' : n <= 120 ? 'week' : n <= 1100 ? 'month' : 'year'), [pr, yr] = await Promise.all([c.shifted('pop'), c.shifted('yoy')]), cs = calcList(c.w, c.ds, c.m), y = c.range.to.slice(0, 4), mo = c.range.to.slice(0, 7);
+      const has = (f: CalcFn) => cs.some(x => x.fn === f), back = c.until ? null : c.recent, sg: Grain = back ? (c.ds.timeGrain === 'month' ? 'month' : 'day') : n > 1 ? g : 'hour';
       const [cur, pop, yoy, sp, ytd, mtd] = await Promise.all([
-        c.q({}), pr && c.q({ range: pr, until: c.until }), yr && c.q({ range: yr, until: c.until }), n > 1 || c.until ? c.q({ dims: [n > 1 ? g : 'hour'] }) : null,
+        c.q({}), pr && c.q({ range: pr, until: c.until }), yr && c.q({ range: yr, until: c.until }), back ? c.q({ dims: [sg], range: back }) : n > 1 || c.until ? c.q({ dims: [sg] }) : null,
         has('ytd') ? c.q({ range: { from: `${y}-01-01`, to: c.range.to } }) : null, has('mtd') ? c.q({ range: { from: `${mo}-01`, to: c.range.to } }) : null
       ]);
       const now = cur.rows[0], a = pop?.rows[0], b = yoy?.rows[0], notes = notesOf(c, [], [cur]);
       const extra = [['ytd', '年累计', ytd], ['mtd', '月累计', mtd]] as const;
       // 迷你趋势的时间轴补齐，没有数据的点是空的；最后一期没过完时注明，界面上画成虚线
-      const sg = n > 1 ? g : 'hour', at = new Map(sp?.rows.map(r => [r[sg] as string, r]) ?? []), axis = sp ? timeAxis(c, sg, sp.rows) : [], partial = partialOf(c, sg, axis);
+      const at = new Map(sp?.rows.map(r => [r[sg] as string, r]) ?? []), axis = sp ? timeAxis(c, sg, sp.rows, back ?? c.range) : [], partial = partialOf(c, sg, axis);
       return c.out(
         [{ key: 'label', label: '指标' }, { key: 'value', label: '本期', self: true }, { key: 'pop', label: '环比', diff: true, self: true }, { key: 'yoy', label: '同比', diff: true, self: true }, ...extra.filter(x => x[2]).map(([key, label]) => ({ key, label, self: true }))],
         now ? c.m.map(k => ({
           key: k, label: c.mcol(k).label, m: k, value: now[k], pop: delta(now[k], a?.[k], isPp(c.ds, k)), yoy: delta(now[k], b?.[k], isPp(c.ds, k)), spark: axis.map(x => at.get(x)?.[k] ?? null),
           ...Object.fromEntries(extra.filter(([f, , r]) => r && cs.some(x => x.fn === f && x.m === k)).map(([f, , r]) => [f, r!.rows[0]?.[k] ?? null]))
         })) : [],
-        [cur, pop, yoy, sp, ytd, mtd], { compare: { ...(pr && { pop: pr }), ...(yr && { yoy: yr }) }, ...(partial && { partial }), ...(notes.length && { notes }) });
+        [cur, pop, yoy, sp, ytd, mtd], { compare: { ...(pr && { pop: pr }), ...(yr && { yoy: yr }) }, ...(partial && { partial }), ...(back && { recent: back }), ...(notes.length && { notes }) });
     }
   },
   gauge: {
     label: '仪表盘', group: '指标', place: 'side', measures: [1, 1], hint: '一个数和目标的差距。target 是目标指标；不写时目标 = 去年同期 × growth；比率指标（百分比）不需要目标，按 0–100% 显示', styles: ['colors'], size: () => 280,
     async data(c) {
-      const k = c.m[0], t = c.w.target, yr = !t && !isPp(c.ds, k) ? c.shifted('yoy') : null, [cur, old] = await Promise.all([c.q({ measures: t ? [k, t] : [k] }), yr && c.q({ range: yr })]);
+      const k = c.m[0], t = c.w.target, yr = !t && !isPp(c.ds, k) ? await c.shifted('yoy') : null, [cur, old] = await Promise.all([c.q({ measures: t ? [k, t] : [k] }), yr && c.q({ range: yr })]);
       const v = cur.rows[0]?.[k] ?? null, was = old?.rows[0]?.[k], goal = t ? cur.rows[0]?.[t] ?? null : isPp(c.ds, k) ? 1 : was > 0 ? was * (c.w.growth || 1.1) : null, notes = notesOf(c, []);
       return c.out([{ key: 'value', label: c.mcol(k).label, m: k, ref: k }, { key: 'goal', label: '目标', m: k }, { key: 'done', label: '完成率', pct: true }], v == null ? [] : [{ value: v, goal, done: goal ? v / goal : null }], [cur, old], notes.length ? { notes } : {});
     }
   },
 
   trend: {
-    label: '趋势图', group: '趋势', place: 'wide', measures: [1, 5], grain: true, split: true, hint: '折线，横轴就是时间，不写 dims；粒度按时间范围自动选，要固定写 grain。一个指标时叠加去年同期（lastYear 可关）；可以放多个同单位指标，或用 series 拆成多条线；calc 用 cum 累计、ytd 年累计、mtd 月累计、roll 近 N 期',
+    label: '趋势图', group: '趋势', place: 'wide', measures: [1, 5], grain: true, recent: true, split: true, hint: '折线，横轴就是时间，不写 dims；粒度按时间范围自动选，要固定写 grain。一个指标时叠加去年同期（lastYear 可关）；可以放多个同单位指标，或用 series 拆成多条线；calc 用 cum 累计、ytd 年累计、mtd 月累计、roll 近 N 期',
     styles: ['labels', 'legend', 'smooth', 'ref', 'colors', 'axis', 'zoom', 'marks'], calc: ['cum', 'ytd', 'mtd', 'roll'], check: sameUnit, size: chart, data: overTime
   },
   area: {
-    label: '面积图', group: '趋势', place: 'wide', measures: [1, 1], grain: true, split: true, hint: '强调总量随时间的变化，横轴就是时间，不写 dims。带 series 时堆积显示构成，percent=true 按 100% 显示占比', styles: ['legend', 'smooth', 'colors', 'ref', 'axis', 'zoom'], size: chart,
+    label: '面积图', group: '趋势', place: 'wide', measures: [1, 1], grain: true, recent: true, split: true, hint: '强调总量随时间的变化，横轴就是时间，不写 dims。带 series 时堆积显示构成，percent=true 按 100% 显示占比', styles: ['legend', 'smooth', 'colors', 'ref', 'axis', 'zoom'], size: chart,
     check(w, { ds, at }) { if (w.series && !additive(ds.measures[w.measures![0]])) fail(`${at}的指标不能相加，不能堆积；请用趋势图（trend）`); if (w.percent && !w.series) fail(`${at}的 percent 要和 series 一起用`); },
     data: overTime
   },
@@ -410,7 +427,7 @@ export const builtinWidgets: Record<string, WidgetType> = {
     label: '目标完成率', group: '比较', place: 'side', dims: [1, 1], measures: [1, 1], hint: 'target 是表里的目标指标；不写时目标 = 去年同期 × growth（默认 1.1），去年同期没有数据或不是正数时不设目标', styles: ['spread'], top: true, size: w => rowsHigh(w.top ?? 8, 40),
     check(w, { ds, at }) { if (!w.target && derived(ds.measures[w.measures![0]])) fail(`${at}的指标要能累加，不能用比率或公式指标；或者用 target 指定目标指标`); },
     async data(c) {
-      const d = c.w.dims![0], k = c.m[0], t = c.w.target, yr = t ? null : c.shifted('yoy'), x = c.w.growth || 1.1, notes = notesOf(c, [d]);
+      const d = c.w.dims![0], k = c.m[0], t = c.w.target, yr = t ? null : await c.shifted('yoy'), x = c.w.growth || 1.1, notes = notesOf(c, [d]);
       const [cur, old] = await Promise.all([c.q({ dims: [d], measures: t ? [k, t] : [k] }), yr && c.q({ range: yr, dims: [d] })]);
       // 目标只在去年同期为正数时成立：没有同期、同期为 0 或负数时，目标和完成率都为空
       const was = new Map<unknown, number>(old?.rows.filter(r => r[k] > 0).map(r => [r[d], r[k] * x]) ?? []);
@@ -440,7 +457,7 @@ export const builtinWidgets: Record<string, WidgetType> = {
       // 时间范围不用查数据，先换掉；只有一天时写一个日期
       const { from, to } = c.range, src = (c.w.text ?? '').replace(/\{\{\s*日期\s*\}\}/g, from === to ? from : `${from} 至 ${to}`), keys = [...new Set([...src.matchAll(/\{\{\s*([A-Za-z_]\w*)(?::(yoy|pop))?\s*\}\}/g)].map(x => x[1]))].filter(k => Object.hasOwn(c.ds.measures, k));
       if (!keys.length) return c.out([], [], [], { text: src });
-      const use = (f: string) => new RegExp(`:${f}\\s*\\}\\}`).test(src), pr = use('pop') ? c.shifted('pop') : null, yr = use('yoy') ? c.shifted('yoy') : null;
+      const use = (f: string) => new RegExp(`:${f}\\s*\\}\\}`).test(src), [pr, yr] = await Promise.all([use('pop') ? c.shifted('pop') : null, use('yoy') ? c.shifted('yoy') : null]);
       // 数查不出来时文字照常显示，数值写成 --，原因放进提示
       let why = '';
       const [cur, a, b] = await Promise.all([c.q({ measures: keys }), pr && c.q({ measures: keys, range: pr }), yr && c.q({ measures: keys, range: yr })]).catch(e => { why = (e as Error).message; return [null, null, null]; });
@@ -498,7 +515,7 @@ async function crossData(c: DataCtx): Promise<WidgetData> {
     return { rows, foot, cv, sub, results: [r, t, tc, tr, ...sr] as (QueryResult | null)[] };
   };
   const cur = await run(), heads = cur.cv ? [...cur.cv, '合计'] : null;
-  const yr = needs(c, 'yoy') ? c.shifted('yoy') : null, pr = needs(c, 'pop') ? c.shifted('pop') : null;
+  const [yr, pr] = await Promise.all([needs(c, 'yoy') ? c.shifted('yoy') : null, needs(c, 'pop') ? c.shifted('pop') : null]);
   const [yo, po] = await Promise.all([yr && run(yr, cur.cv ?? undefined), pr && run(pr, cur.cv ?? undefined)]);
   // 按层级排序，每一层按小计（没有小计时按下级之和）排，保持分组；有小计时插进每组开头
   const val = (r: Row | undefined, k: string) => (r ? r[k] ?? r[`合计|${k}`] : null) as number | null;

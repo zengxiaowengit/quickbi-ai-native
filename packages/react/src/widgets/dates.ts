@@ -46,7 +46,7 @@ export const rangeText = (r: Range) => { const f = (s: string) => `${s.slice(0, 
  */
 export function popText(now: Range, was: Range, until = false): string {
   const n = spanDays(now);
-  if (n === 1) return until ? '比前一天同一时刻' : '比前一天';
+  if (n === 1) { const day = was.to === addDays(now.from, -1) ? '前一天' : ` ${slash(was.to)}`; return `比${day}${until ? `${day[0] === ' ' ? ' ' : ''}同一时刻` : ''}`; }
   for (const [g, name] of [['month', '上月'], ['quarter', '上季度'], ['year', '去年']] as const) {
     const v = periodOf(now.from, g), p = periodRange(v, g);
     if (now.from === p.from && now.to <= p.to && was.from === periodRange(shiftPeriod(v, g, -1), g).from) return `比${name}${now.to === p.to ? '' : '同期'}`;

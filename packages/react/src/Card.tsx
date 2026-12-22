@@ -42,7 +42,7 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
       ...(kind === 'chart' || kind === 'list' ? [{ label: '放大', run: view('enlarge') }] : []),
       { label: '查看数据', run: view('data') },
       ...(w.type !== 'detail' ? [{ label: '看明细', run: () => showDetail(e, ui, w, []) }] : []),
-      { label: '查看 SQL', run: view('sql') }
+      ...(e.canEdit ? [{ label: '查看 SQL', run: view('sql') }] : [])
     ],
     still ? [] : [
       ...(e.store.createShare && !ui.share && !e.state.layout.preview ? [{ label: '分享', run: () => ui.panel({ kind: 'share', widget: w.id }) }] : []),
@@ -70,6 +70,7 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
           </span>
         )}
         {w.range && cond && <span className="cd-chip" title="这张图用自己的时间范围，不跟着上面的日期变"><Icon.clock />{rangeText(w.range as never)}</span>}
+        {cond?.recent && <span className="cd-chip" title={`只选了${ds.timeGrain === 'month' ? '一个月' : '一天'}，一个点看不出走势，所以画的是 ${rangeText(cond.range)}`}><Icon.clock />{ds.timeGrain === 'month' ? '近 12 个月' : '近 30 天'}</span>}
         {!!cond?.skipped.length && <span className="cd-chip" title={`这张图的数据里没有对应的字段，选的${cond.skipped.join('、')}对它不起作用`}><Icon.info />不受{cond.skipped.join('、')}影响</span>}
         {link && <button className="cd-chip on" title="点开更多操作" onClick={ev => ui.menu(ev.currentTarget, [
           { caption: `${e.label(link.field, ds)}：${link.value}` }, { label: '看明细', run: () => showDetail(e, ui, w, [{ field: link.field, value: link.value }]) },

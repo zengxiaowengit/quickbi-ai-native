@@ -43,7 +43,7 @@ export function summary(e: Engine, c: PlacedControl, v: Value): string {
 }
 /** 提示里写全：快捷区间带上起止日期，多选列出前几项 */
 export function detail(e: Engine, c: PlacedControl, v: Value): string {
-  if (c.kind === 'date') return v.range ? `${v.range.preset ? `${PRESETS[v.range.preset]}：` : ''}${v.range.from} 至 ${v.range.to}` : '';
+  if (c.kind === 'date') return v.range ? `${v.range.preset ? `${PRESETS[v.range.preset]}：` : ''}${v.range.from}${v.range.to === v.range.from ? '' : ` 至 ${v.range.to}`}` : '';
   if (isEmpty(c, v)) return '不限';
   return c.kind === 'tree' ? names(v.paths!.map(p => p.join(' / ')), 12) : c.kind === 'select' ? `${v.not ? '不含 ' : ''}${names(v.values!, 12)}` : summary(e, c, v);
 }

@@ -86,7 +86,7 @@ export function QueryBar({ at = 'all' }: { at?: 'all' | 'board' | 'tab' }) {
         {edit && <button className="qgrip" aria-label={`拖动「${label}」调整顺序，回车打开设置`} title="拖动调整顺序" onPointerDown={ev => startDrag(ev, { label, kind: 'control', click: () => setSetting(c.id), drop: (zone, to) => drop(c, group, i, zone, to) })} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSetting(c.id); } if (ev.key === 'ArrowLeft' && i) void ui.act('update_control', { control: c.id, index: i - 1 }); if (ev.key === 'ArrowRight') void ui.act('update_control', { control: c.id, index: i + 1 }); }} />}
         {typing(c) ? <div className="qb qi" title={title}><span id={id}>{label}</span>{typed(c)}</div> : (
           <button className="qb" title={title} aria-haspopup="dialog" aria-expanded={pop?.id === c.id && !pop.miss} aria-labelledby={`${id} ${id}-v`} onClick={ev => toggle(ev.currentTarget)}>
-            <span id={id}>{label}</span><b id={`${id}-v`}>{summary(e, c, v)}{date?.preset && <small>{date.from} 至 {date.to.slice(0, 4) === date.from.slice(0, 4) ? date.to.slice(5) : date.to}</small>}</b>
+            <span id={id}>{label}</span><b id={`${id}-v`}>{summary(e, c, v)}{date?.preset && <small>{date.from}{date.to !== date.from && ` 至 ${date.to.slice(0, 4) === date.from.slice(0, 4) ? date.to.slice(5) : date.to}`}</small>}</b>
           </button>
         )}
         {c.kind !== 'date' && !typing(c) && !isEmpty(c, v) && <button className="qx" aria-label={`清空${label}`} title="清空" onClick={() => void change(c, {})}><Icon.close /></button>}

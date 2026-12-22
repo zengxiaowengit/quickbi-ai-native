@@ -58,6 +58,7 @@ export const monthEnd = (s: string) => { const [y, m] = s.split('-').map(Number)
 /** 从细到粗 */
 export const GRAINS: Grain[] = ['minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'];
 export const GRAIN_NAME: Record<Grain, string> = { minute: '分钟', hour: '小时', day: '日', week: '周', month: '月', quarter: '季', year: '年' };
+export const isWeekend = (day: string) => [0, 6].includes(parseDay(day).getDay());
 /** 日期所在的时间点。日 YYYY-MM-DD，周为当周周一，月 YYYY-MM，季 YYYY-Q1，年 YYYY。小时和分钟要用 timeField，这里按日处理 */
 export function periodOf(day: string, g: Grain): string {
   if (g === 'week') return weekStart(day);
@@ -103,7 +104,7 @@ export function periods(r: Range, g: Grain, max = 1500): string[] {
 
 export const PRESETS: Record<PresetKey, string> = {
   last1: '最近一个数据日', last7: '最近 7 天', last30: '最近 30 天', last90: '最近 90 天', week: '本周', month: '本月', lastMonth: '上月',
-  quarter: '本季度', lastQuarter: '上季度', year: '本年', lastYear: '去年', last12m: '近 12 个月', last365: '最近一年', all: '全部'
+  quarter: '本季度', lastQuarter: '上季度', year: '本年', lastYear: '去年', last12m: '最近 12 个月', last365: '最近一年', all: '全部'
 };
 
 /** 快捷区间，以数据的最后一天为“今天”。first 是数据的第一天，只有 all 用到 */
