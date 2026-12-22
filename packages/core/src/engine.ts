@@ -98,6 +98,8 @@ export class Engine {
   private live: boolean;
   private subs = new Set<Listener>();
   private dates: Record<string, DateInfo & { error?: string }> = {};
+  /** 日期范围要重新取的数据集。取到之前先用旧的，界面不会因为一时没有日期而报错 */
+  private stale = new Set<string>();
   private dateReq = new Map<string, Promise<void>>();
   private valueReq = new Map<string, Promise<string[]>>();
   private valueMap = new Map<string, string[]>();
@@ -239,13 +241,13 @@ export class Engine {
   /** 载入数据集的日期范围（打开看板前需要） */
   prepare(dsId: string): Promise<void> {
     this.dataset(dsId);
-    if (this.dates[dsId] && !this.dates[dsId].error) return Promise.resolve();
+    if (this.dates[dsId] && !this.dates[dsId].error && !this.stale.has(dsId)) return Promise.resolve();
     let p = this.dateReq.get(dsId);
     if (!p) {
       p = this.source.dateRange(dsId, this.via).then(
-        r => { this.dates[dsId] = r; },
+        r => { this.dates[dsId] = r; this.stale.delete(dsId); },
         e => { throw new BIError(`数据集 ${this.dataset(dsId).title} 取不到日期范围：${(e as Error).message}`, (e as BIError).status); }
-      ).finally(() => this.dateReq.delete(dsId));
+      ).finally(() => { if (this.dateReq.get(dsId) === p) this.dateReq.delete(dsId); });
       this.dateReq.set(dsId, p);
     }
     return p;
@@ -259,16 +261,15 @@ export class Engine {
   }
   /** 数据集改过后，丢掉它的日期范围和取值缓存 */
   forget(dsId: string) {
-    delete this.dates[dsId];
+    this.stale.add(dsId); this.dateReq.delete(dsId);
     for (const k of this.valueReq.keys()) if (k.startsWith(dsId + '\u0001')) { this.valueReq.delete(k); this.valueMap.delete(k); }
   }
   /** 重新读取数据日期（刷新时）：跑出新的一天后，“本年”“最近 7 天”等快捷区间跟着往后走 */
   async reloadDates() {
     if (!this.hasBoard()) return;
-    const b = this.board(), old = this.dates;
-    this.dates = {};
+    Object.keys(this.dates).forEach(id => this.stale.add(id));
     this.valueReq.clear(); this.valueMap.clear();
-    await this.ready(b).catch(() => { this.dates = old; });
+    await this.ready();
     const s = this.state;
     if (s.range.preset) s.range = this.presetRange(s.range.preset);
     for (const [k, r] of Object.entries(s.ranges)) if (r.preset) s.ranges[k] = this.presetRange(r.preset);
@@ -566,7 +567,7 @@ export class Engine {
   /** 打开前的准备：取到用到的数据集的日期范围。换了查数账号时，之前缓存的日期和取值不能再用 */
   async enter(id: string) {
     const d = this.board(id), via = !this.drafting && d.access === 'menu' ? id : undefined;
-    if (via !== this.via) { this.via = via; this.dates = {}; this.dateReq.clear(); this.valueReq.clear(); this.valueMap.clear(); }
+    if (via !== this.via) { this.via = via; Object.keys(this.dates).forEach(x => this.stale.add(x)); this.dateReq.clear(); this.valueReq.clear(); this.valueMap.clear(); }
     await this.ready(d);
   }
   /** 当前看板被删掉（撤销、别人删除）时换到第一个看板 */

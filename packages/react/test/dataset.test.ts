@@ -1,7 +1,7 @@
 // 数据集面板的计算：改用途、改编号、公式换算和试算、使用情况、找表排序。
 import { checkDataset, type Column, type Dataset } from '@anbi/core';
 import { describe, expect, test } from 'vitest';
-import { boardsOf, drop, exprToText, fieldRows, renameKey, setRole, textToExpr, tryMeasure, usesOf, type Lineage } from '../src/edit/dataset/model';
+import { boardsOf, datasetDiff, drop, exprToText, fieldRows, renameKey, setRole, textToExpr, tryMeasure, usesOf, type Lineage } from '../src/edit/dataset/model';
 import { sortTables, sqlErr } from '../src/edit/dataset/Source';
 
 const ds: Dataset = {
@@ -63,4 +63,9 @@ test('找表：权威表在前，没权限的靠后，不建议用的最后', ()
   expect(sortTables([{ name: 'd', status: 'deprecated' }, { name: 'n', access: false }, { name: 'm' }, { name: 'a', status: 'authoritative' }]).map(t => t.name)).toEqual(['a', 'm', 'n', 'd']);
   expect(sqlErr('SELECT a FROM t.b')).toBe('');
   expect(sqlErr('DELETE FROM t.b')).not.toBe('');
+});
+test('数据集两个版本的差别', () => {
+  const { area: _a, ...dims } = ds.dims;
+  expect(datasetDiff(ds, { ...ds, title: '新', dims: { ...dims, kind: { label: '类型' } }, measures: { ...ds.measures, fee: { label: '手续费', unit: '万元' } } })).toBe('加了 类型；去掉了 大区；改了 手续费；改了来源或说明');
+  expect(datasetDiff(ds, ds)).toBe('');
 });

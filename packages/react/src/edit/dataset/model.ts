@@ -43,6 +43,13 @@ export const clean = (ds: Dataset): Dataset => JSON.parse(JSON.stringify(ds));
 export const patchDim = (ds: Dataset, k: string, p: Partial<DimDef>): Dataset => clean({ ...ds, dims: { ...ds.dims, [k]: { ...ds.dims[k], ...p } } });
 export const patchMeasure = (ds: Dataset, k: string, p: Partial<MeasureDef>): Dataset => clean({ ...ds, measures: { ...ds.measures, [k]: { ...ds.measures[k], ...p } } });
 
+/** 两个版本的数据集差在哪，历史里显示 */
+export function datasetDiff(a: Dataset, b: Dataset): string {
+  const all = (d: Dataset): Record<string, DimDef | MeasureDef> => ({ ...d.dims, ...d.measures }), x = all(a), y = all(b), same = (p: unknown, q: unknown) => JSON.stringify(p) === JSON.stringify(q), names = (ks: string[], o: Record<string, { label: string }>) => ks.map(k => o[k].label).join('、');
+  const add = Object.keys(y).filter(k => !x[k]), gone = Object.keys(x).filter(k => !y[k]), mod = Object.keys(y).filter(k => x[k] && !same(x[k], y[k])), { dims: _a, measures: _b, ...p } = a, { dims: _c, measures: _d, ...q } = b;
+  return [add.length && `加了 ${names(add, y)}`, gone.length && `去掉了 ${names(gone, x)}`, mod.length && `改了 ${names(mod, y)}`, !same(p, q) && '改了来源或说明'].filter(Boolean).join('；');
+}
+
 // ———————————————————— 公式 ————————————————————
 
 const single = (ds: Dataset, label: string) => Object.values(ds.measures).filter(m => m.label === label).length === 1;

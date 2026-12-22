@@ -25,7 +25,7 @@ export type Panel =
   | { kind: 'folder'; id?: string }
   | { kind: 'deleteFolder'; id: string }
   | { kind: 'datasets'; id?: string }
-  | { kind: 'history'; tab?: 'versions' | 'deleted' | 'releases' }
+  | { kind: 'history'; tab?: 'versions' | 'published' | 'deleted' | 'releases' }
   | { kind: 'check' }
   | { kind: 'connect' }
   | { kind: 'share'; widget?: string };

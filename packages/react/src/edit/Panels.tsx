@@ -4,7 +4,8 @@ import { useEngine, useUI } from '../context';
 import { BatchEditor } from './BatchEditor';
 import { BoardForm, DeleteFolder, FolderForm } from './BoardForms';
 import { DatasetPanel } from './DatasetPanel';
-import { CheckPanel, HistoryPanel } from './HistoryPanel';
+import { CheckPanel } from './CheckPanel';
+import { HistoryPanel } from './HistoryPanel';
 import { ConnectPanel } from '../Connect';
 import { SharePanel } from './SharePanel';
 import { WidgetEditor } from './WidgetEditor';
@@ -19,8 +20,8 @@ export function Panels({ panel }: { panel: Panel | null }) {
     case 'folder': return <FolderForm id={panel.id} onClose={close} />;
     case 'deleteFolder': return <DeleteFolder id={panel.id} onClose={close} />;
     case 'datasets': return <DatasetPanel id={panel.id} onClose={close} />;
-    case 'history': return <HistoryPanel tab={panel.tab} onClose={close} confirm={ui.confirm} />;
-    case 'check': return e.hasBoard() ? <CheckPanel onClose={close} onEdit={id => ui.panel({ kind: 'widget', id })} /> : null;
+    case 'history': return <HistoryPanel tab={panel.tab} onClose={close} />;
+    case 'check': return e.hasBoard() ? <CheckPanel onClose={close} /> : null;
     case 'connect': return ui.connect ? <ConnectPanel o={ui.connect} onClose={close} /> : null;
     case 'share': return e.hasBoard() && e.store.createShare ? <SharePanel widget={panel.widget} onClose={close} /> : null;
   }

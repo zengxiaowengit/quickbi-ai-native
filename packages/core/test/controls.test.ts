@@ -89,3 +89,14 @@ test('树形控件也能设成不影响某个数据集', () => {
   expect(mapFilter(board, dss, f, 'a', 'b', c)).toMatchObject({ field: 'area', levels: ['area'] });
   expect(mapFilter(board, dss, f, 'a', 'b', { ...c, map: { b: null } })).toBeNull();
 });
+test('数据集保存后重新取日期范围，取到之前仍然有旧的可用', async () => {
+  const e = await boot(), old = source.dateRange; let hold = () => {};
+  source.dateRange = async () => { await new Promise<void>(r => { hold = r; }); return { from: '2025-01-01', to: '2026-04-30' }; };
+  try {
+    const p = e.run('save_dataset', { dataset: { ...A, desc: '改了' } });
+    await new Promise(r => setTimeout(r, 5));
+    expect(e.dataRange('a').to).toBe('2026-03-31');
+    hold(); await p;
+    expect(e.dataRange('a').to).toBe('2026-04-30');
+  } finally { source.dateRange = old; }
+});
