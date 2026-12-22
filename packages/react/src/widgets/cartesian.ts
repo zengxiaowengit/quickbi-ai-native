@@ -2,7 +2,7 @@
 import { additive, isTime, type Grain, type Row } from '@anbi/core';
 import {
   axisRange, axisWidth, calcTips, catAxis, diffText, extent, extraTips, fade, finite, fitCategories, fitLabel, hit, isPct, k2, legendLayout, lines, lonely, nameOf, nearAxis, needSymbols, niceUp, nothing, op, pin, plain,
-  readable, refLine, refValue, share, shadow, textWidth, tickFmt, tip, trendCls, untilText, valAxis, valueLabel, widest, zeroNote, clip, deepMerge, type ChartInput, type ChartSpec, type TipRow
+  readable, refLine, refText, refValue, share, shadow, textWidth, tickFmt, tip, trendCls, untilText, valAxis, valueLabel, widest, zeroNote, clip, deepMerge, type ChartInput, type ChartSpec, type TipRow
 } from './base';
 import { periodTitle } from './dates';
 import { measureColors, valueColors } from './palette';
@@ -85,7 +85,7 @@ function overTime({ e, w, d, sel, C, f }: ChartInput, area: boolean): ChartSpec 
     const main = {
       ...common, ...(stacked && { stack: 'a', emphasis: { focus: 'series' } }), z: l.prev ? 1 : 3, showSymbol: labels || needSymbols(vals, 1) || (n <= 12 && !l.prev && !stacked), lineStyle: { width, color: stacked ? C.card : l.color },
       data: lonely(pctMode ? vals.map((v, i) => (v == null ? null : base[i] ? v / base[i] : 0)) : vals, l.color), label: valueLabel(C, labels && !l.prev, 'top', p => f(p.value, l.m)), labelLayout: { hideOverlap: true },
-      markPoint: markOf(l), ...(j === 0 && { markLine: lines(refLine(w, C, f, m, rv, shown.slice(0, n)), !!sel && xs.includes(sel) && { xAxis: sel, lineStyle: { type: 'solid', width: 1.5, color: C.pri } }) }), ...(j === all.length - 1 && wall && { markArea: wall })
+      markPoint: markOf(l), ...(j === 0 && { markLine: lines(refLine(w, C, f, m, rv, false, shown.slice(0, n)), !!sel && xs.includes(sel) && { xAxis: sel, lineStyle: { type: 'solid', width: 1.5, color: C.pri } }) }), ...(j === all.length - 1 && wall && { markArea: wall })
     };
     owner.push(l);
     if (!cut || !finite(l.vals[n - 1])) return [main];
@@ -139,7 +139,7 @@ export function bar(x: ChartInput): ChartSpec {
   if (!bars.length) return nothing();
   const vals = bars.flatMap(b => b.rows.map(r => (r?.[b.m] ?? null) as number | null)), rest = cats.map(c => !!rows.get(c)?._other), multi = bars.length > 1, labels = !!w.style?.labels, marks = !!w.style?.marks;
   const part = (i: number) => cats[i % cats.length] === d.partial, real = vals.map((v, i) => (rest[i % cats.length] ? null : v)), rv = refValue(w, real.slice(0, cats.length).map((v, i) => (part(i) ? null : v))), top = marks ? peaks(real, part) : null;
-  const tick = tickFmt(f, w, ds, m0, vals), lg = legendLayout(w, multi), out = labels || marks, grid = { ...lg.grid, top: lg.grid.top + (out && !hz ? 12 : 0), right: hz && out ? Math.min(96, widest(vals.filter(finite).slice(0, 200).map(v => f(v, m0)), 11) + (marks ? 26 : 0)) + 10 : 20 };
+  const tick = tickFmt(f, w, ds, m0, vals), lg = legendLayout(w, multi), out = labels || marks, grid = { ...lg.grid, top: lg.grid.top + (out && !hz ? 12 : 0), right: hz && out ? Math.min(96, widest(vals.filter(finite).slice(0, 200).map(v => f(v, m0)), 11) + (marks ? 26 : 0)) + 10 : hz ? 20 : Math.max(20, widest(refText(w, f, m0, rv) ?? [], 11) + 10) };
   const adds = !!s && additive(ds.measures[m0]), tipAt = (i: number) => {
     const r = s ? undefined : rows.get(cats[i]), sum = bars.reduce((a, b) => a + Math.abs(b.rows[i]?.[b.m] ?? 0), 0);
     return tip(catText(cats[i], time), [...bars.map((b): TipRow => ({ c: rest[i] ? C.mute : (!multi && pin(w, C, cats[i])) || b.color, n: b.name, v: f(b.rows[i]?.[b.m], b.m), ...(adds && { x: share(b.rows[i]?.[b.m], sum) }) })), ...calcTips(x, r), ...extraTips(x, r)], cats[i] === d.partial ? untilText(e, ds) : undefined);
@@ -157,7 +157,7 @@ export function bar(x: ChartInput): ChartSpec {
       series: bars.map((b, j) => ({
         name: b.name, type: 'bar', barMaxWidth: 48, barGap: '10%', barCategoryGap: cats.length > 40 ? '20%' : multi ? '30%' : '40%', itemStyle: { color: b.color },
         label: valueLabel(C, labels, hz ? 'right' : 'top', p => f(p.value, b.m)), labelLayout: { hideOverlap: true },
-        markLine: j === 0 ? lines(refLine(w, C, f, m0, rv, vals.slice(0, cats.length), hz)) : undefined,
+        markLine: j === 0 ? lines(refLine(w, C, f, m0, rv, hz)) : undefined,
         data: b.rows.map((r, i) => {
           const v = (r?.[b.m] ?? null) as number | null, own = rest[i] ? C.mute : multi ? undefined : pin(w, C, cats[i]), at = j * cats.length + i, peak = top?.indexOf(at) ?? -1;
           return {

@@ -5,6 +5,7 @@ import { SVGRenderer } from 'echarts/renderers';
 import type { Col, Engine, Row, WidgetDef } from '@anbi/core';
 import { EngineContext, UIContext, type UI } from '../context';
 import type { Colors } from '../theme';
+import { LEGEND_GAP, legendHeight } from '../widgets/base';
 import { cellText, Diff, exactText, Glyph, toneOf } from '../widgets/bits';
 import { measureVar } from '../widgets/palette';
 import { chartOption, renderers } from '../widgets/registry';
@@ -30,13 +31,20 @@ export const isChart = (g: Got) => !g.error && kindOf(g.x) === 'chart' && g.d.ro
 /** 横向柱图条目多时要更高，不然名称挤在一起被隐藏。堆积图一个条目有好几行，按条目数，不按行数 */
 export const chartHeight = (g: Got, h: number, max: number) => (g.x.horizontal ? Math.max(h, Math.min(max, new Set(g.d.rows.map(r => r[g.d.level ?? g.x.dims![0]])).size * 20 + 110)) : h);
 
+/** 纸面上的图例翻不了页：全部列出来，一行放不下时绘图区让出地方 */
+function fullLegend(o: ReturnType<typeof chartOption>, width: number) {
+  const l = o.legend;
+  if (!l.show || l.type !== 'scroll') return o;
+  const names: string[] = l.data ?? [...new Set(o.series.map((s: { name?: string }) => s.name).filter(Boolean))], extra = legendHeight(names.map(l.formatter), width) - legendHeight([], width), side = l.bottom == null ? 'top' : 'bottom';
+  return { ...o, legend: { ...l, type: 'plain', itemGap: LEGEND_GAP }, grid: { ...o.grid, [side]: o.grid[side] + extra } };
+}
 function StaticChart({ e, g, C, width, height }: { e: Engine; g: Got; C: Colors; width: number; height: number }) {
   const ref = useRef<HTMLDivElement>(null), w: WidgetDef = { ...g.x, style: { ...g.x.style, scroll: false, zoom: false } }, link = e.state.link;
   const spec = renderers[w.type].build!({ e, w, d: g.d, sel: link?.widget === g.w.id ? link.value : null, C, f: e.formatter(w) });
   useLayoutEffect(() => {
     if (spec.empty) return;
     const c = echarts.init(ref.current!, undefined, { renderer: 'svg', width, height });
-    c.setOption({ ...chartOption(spec, C, { width, height }), animation: false });
+    c.setOption({ ...fullLegend(chartOption(spec, C, { width, height }), width), animation: false });
     return () => c.dispose();
   });
   return spec.empty ? <div className="none">{spec.empty}</div> : <div ref={ref} style={{ width, height }} role="img" aria-label={g.x.title} />;

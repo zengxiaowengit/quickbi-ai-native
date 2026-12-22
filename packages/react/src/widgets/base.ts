@@ -174,6 +174,13 @@ export const sizedText = ({ width }: Box) => {
   const s = width < 420, fs = s ? 11 : 12;
   return { textStyle: { fontSize: fs }, legend: { itemGap: s ? 10 : 14, textStyle: { fontSize: fs } }, tooltip: { textStyle: { fontSize: s ? 12 : 13 } } };
 };
+/** 图例全部列出来时占多高：小图里翻页看不全，纸面上翻不了页。放不下一行时折行 */
+export const LEGEND_GAP = 10;
+export function legendHeight(names: string[], width: number) {
+  let rows = 1, x = 0;
+  for (const n of names) { const w = 18 + textWidth(n) + LEGEND_GAP; if (x && x + w > width - 10 + LEGEND_GAP) { rows++; x = 0; } x += w; }
+  return rows * (12 + LEGEND_GAP);
+}
 export const catAxis = (C: Colors, data: unknown[], x: object = {}) => ({ type: 'category', data, axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: { color: C.ink2, hideOverlap: true, lineHeight: 15 }, ...x });
 export const valAxis = (C: Colors, fmt: (v: number) => string, x: object = {}) => ({ type: 'value', splitNumber: 4, axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: C.line, type: 'dashed', opacity: 0.6 } }, axisLabel: { color: C.ink2, formatter: fmt }, ...x });
 /** 鼠标所在的那一格，垫在柱子下面（ECharts 默认盖在上面，柱子会变浅） */
@@ -222,11 +229,17 @@ export function refValue(w: WidgetDef, vals: (number | null | undefined)[]): num
   const r = w.style?.ref, xs = vals.filter(finite);
   return !r ? null : r.value === 'avg' ? (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null) : r.value;
 }
-/** vals 是图上的数值：右端的图形比线高、左端的比线低时，文字写在左端，免得压在图形上 */
-export function refLine(w: WidgetDef, C: Colors, f: Fmt, m: string, v: number | null, vals: unknown[], hz = false) {
-  const r = w.style?.ref, k = Math.ceil(vals.length * 0.15), start = v != null && extent(vals.slice(-k))[1] > v && extent(vals.slice(0, k))[1] <= v;
-  if (!r || v == null) return null;
-  return { [hz ? 'xAxis' : 'yAxis']: v, lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { show: true, color: C.ink2, fontSize: 11, backgroundColor: C.card, padding: [2, 4], borderRadius: 3, position: hz ? 'end' : start ? 'insideStartTop' : 'insideEndTop', formatter: `${r.label ?? (r.value === 'avg' ? '平均' : '参考线')} ${f(v, m)}` } };
+/** 辅助线的说明：名称和数值 */
+export const refText = (w: WidgetDef, f: Fmt, m: string, v: number | null) => { const r = w.style?.ref; return !r || v == null ? null : [r.label ?? (r.value === 'avg' ? '平均' : '参考线'), f(v, m)]; };
+/**
+ * 说明默认写在线的外端，不压住柱子和数据标签（竖向柱图要在右边留出 refText 的宽度）。
+ * 折线图的右边要写名称，传 vals（图上的数值）写在线的上方：右端的图形比线高、左端的比线低时放左端，否则放右端
+ */
+export function refLine(w: WidgetDef, C: Colors, f: Fmt, m: string, v: number | null, hz = false, vals?: unknown[]) {
+  const text = refText(w, f, m, v), k = Math.ceil((vals?.length ?? 0) * 0.15);
+  if (!text) return null;
+  const position = !vals ? 'end' : extent(vals.slice(-k))[1] > v! && extent(vals.slice(0, k))[1] <= v! ? 'insideStartTop' : 'insideEndTop';
+  return { [hz ? 'xAxis' : 'yAxis']: v, lineStyle: { type: [6, 4], width: 1.5, color: C.ink2 }, label: { show: true, color: C.ink2, fontSize: 11, lineHeight: 14, backgroundColor: C.card, padding: [2, 4], borderRadius: 3, position, formatter: text.join(vals || hz ? ' ' : '\n') } };
 }
 /** markLine：辅助线，加上联动时选中的时间点 */
 export const lines = (...xs: (object | null | false | undefined)[]) => { const data = xs.filter(Boolean); return data.length ? { silent: true, symbol: 'none', animation: false, label: { show: false }, data } : undefined; };
@@ -308,7 +321,9 @@ export function fitCategories({ w, C, cats, hz = false, time, partial, minBand, 
       axisLabel = { formatter: (v: string) => (time ? periodText(v, time, new Set(cats.map(x => x.slice(0, 4))).size > 1) : lw <= lim ? v : (two && (wrap(v, lim) ?? wrap(clip(v, lim * 1.8), lim))) || clip(v, lim)), rotate: 0, interval: band >= 14 ? 0 : 'auto', lineHeight: 14 };
     } else {
       const rows = band >= 36 ? cats.map(c => wrap(c, band - 6, 3)) : [], fits = rows.length > 0 && rows.every(r => r != null), tilt = lw > band - 6 && !fits;
-      axisLabel = { formatter: (v: string) => (fits ? wrap(v, band - 6, 3)! : clip(v, tilt ? 84 : Math.max(lw, band))), rotate: tilt ? 40 : 0, interval: tilt && band >= 16 ? 0 : fits ? 0 : 'auto', lineHeight: 15 };
+      // 倾斜的名称最多占绘图区四成高，矮的图里多省略几个字，给柱子留出地方
+      const long = Math.min(84, Math.max(44, (height - grid.top - grid.bottom) * 0.6));
+      axisLabel = { formatter: (v: string) => (fits ? wrap(v, band - 6, 3)! : clip(v, tilt ? long : Math.max(lw, band))), rotate: tilt ? 40 : 0, interval: tilt && band >= 16 ? 0 : fits ? 0 : 'auto', lineHeight: 15 };
     }
     // 时间停在最近的一段，类别从第一个开始
     const from = time ? Math.max(0, n - cap) : 0, bar = { left: 8 + valueW, right: grid.right, bottom: grid.bottom };

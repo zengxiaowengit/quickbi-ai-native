@@ -1,7 +1,7 @@
 // 没有横纵轴的图：环图、矩形树图、漏斗图、仪表盘、雷达图、桑基图；以及散点图和热力图。
 import { additive, type Row } from '@anbi/core';
 import {
-  axisWidth, calcTips, catAxis, clip, dash, extent, extraTips, finite, hit, isPct, k2, lines, mix, nameOf, nearAxis, nothing, op, pin, placeLabel, plain, readable, refValue, scrollbar, share, textWidth, tickFmt, tip,
+  axisWidth, calcTips, catAxis, clip, dash, extent, extraTips, finite, hit, isPct, k2, LEGEND_GAP, legendHeight, lines, mix, nameOf, nearAxis, nothing, op, pin, placeLabel, plain, readable, refValue, scrollbar, share, textWidth, tickFmt, tip,
   untilText, valAxis, widest, wrap, type ChartInput, type ChartSpec, type Rect
 } from './base';
 import { periodText, periodTitle, slash } from './dates';
@@ -26,21 +26,21 @@ export function pie(x: ChartInput): ChartSpec {
   // 颜色跟着取值走（和看板上其他图表一致），不跟名次走；“其他”用灰色
   const named = rows.filter(r => !r.other).map(r => r.name), colors = valueColors(e, C, w, k, named), note = skipped ? `另有 ${skipped} 项为 0 或负数，没有画出` : rose && additive(ds.measures[m]) ? `${name}合计 ${f(total, m)}` : '';
   const pct = (v: number) => share(v, total), tipAt = (i: number) => { const r = rows[i]; return tip(r.name, [{ c: r.other ? C.mute : colors[named.indexOf(r.name)], n: name, v: f(r.value, m), x: pct(r.value) }, ...calcTips(x, r.row), ...extraTips(x, r.row)]); };
-  const lw = widest(rows.map(r => clip(r.name, 96)), 12);
+  const lw = widest(rows.map(r => clip(r.name, 96)), 12), keyOf = (v: string) => `${clip(v, 96)} ${pct(rows.find(r => r.name === v)?.value ?? 0)}`;
   return {
     pickOf: p => (p.componentType === 'series' && !rows[p.dataIndex]?.other ? hit(k, rows[p.dataIndex].name, m) : null),
     nav: { n: rows.length, text: i => plain(tipAt(i)) },
     // 外侧标签要放得下最长的名称：按宽度收小圆环，收到太小（中间的合计放不下）时改用下方的图例
     fit: ({ width, height }) => {
-      const foot = note ? 22 : 0, h = height - foot, side = Math.min(width / 2 - lw - 30, h / 2 - 34), on = labels && side >= (rose ? 48 : 58), list = !on && labels && legend, room = h - (list ? 48 : 12), r = Math.max(24, Math.min(on ? side : Infinity, Math.min(width - 16, room) / 2)), cy = (list ? 6 : (h - r * 2) / 2) + r;
+      const foot = note ? 22 : 0, h = height - foot, keys = legendHeight(rows.map(r => keyOf(r.name)), width), side = Math.min(width / 2 - lw - 30, h / 2 - 34), on = labels && side >= (rose ? 48 : 58), list = !on && labels && legend, room = h - (list ? 26 + keys : 12), r = Math.max(24, Math.min(on ? side : Infinity, Math.min(width - 16, room) / 2)), cy = (list ? 6 : (h - r * 2) / 2) + r;
       return {
-        legend: { show: list, bottom: foot },
+        legend: { show: list, bottom: foot, itemGap: LEGEND_GAP },
         title: sums ? [{ top: cy - 22, textStyle: { fontSize: Math.min(20, Math.max(13, (r * 1.24) / Math.max(4, textWidth(f(total, m), 1)))) } }] : [],
         series: [{ radius: [r * (rose ? 0.16 : 0.68), r], center: ['50%', cy], label: { show: on }, labelLine: { show: on } }]
       };
     },
     option: {
-      legend: { show: false, top: 'auto', bottom: 0, left: 'center', formatter: (v: string) => `${clip(v, 96)} ${pct(rows.find(r => r.name === v)?.value ?? 0)}` },
+      legend: { type: 'plain', show: false, top: 'auto', bottom: 0, left: 'center', formatter: keyOf },
       title: [
         ...(sums ? [{ text: f(total, m), subtext: one ? clip(rows[0].name, 84) : clip(`${name}${minus ? '正数' : ''}合计`, 96), left: 'center', top: '46%', itemGap: 2, textStyle: { color: C.ink, fontSize: 20, fontWeight: 600, fontFamily: C.font }, subtextStyle: { color: C.ink2, fontSize: 12 } }] : []),
         ...(note ? [footnote(C, note)] : [])
@@ -85,7 +85,8 @@ export function treemap(x: ChartInput): ChartSpec {
       series: [{
         type: 'treemap', left: 0, right: 0, top: 4, bottom: skipped ? 24 : 0, roam: false, nodeClick: false, breadcrumb: { show: false }, visibleMin: 60, animation: false,
         itemStyle: { gapWidth: 2, borderWidth: 0, borderRadius: 2, borderColor: C.card }, emphasis: { itemStyle: { opacity: 0.85 }, label: { show: labels } }, levels: deep ? [{ itemStyle: { gapWidth: 4, borderWidth: 0, borderColor: C.card } }, { itemStyle: { gapWidth: 1, borderWidth: 1 }, upperLabel: { show: true, height: 22, fontSize: 12, fontWeight: 600 } }, { itemStyle: { gapWidth: 1, borderWidth: dims.length > 2 ? 1 : 0 }, upperLabel: { show: dims.length > 2, height: 18, fontSize: 11 } }] : undefined,
-        label: { show: labels, position: [6, 6], fontSize: 12, lineHeight: 16, overflow: 'truncate', formatter: (p: any) => `${p.name}\n${f(p.value, m, 'short')}  ${share(p.value, total)}` }, upperLabel: { show: false, color: C.ink },
+        label: { show: labels, position: [6, 6], fontSize: 12, lineHeight: 16, overflow: 'truncate', // 一行放一样：格子窄时数值不会被省略号截断，矮时先去掉占比
+        formatter: (p: any) => `${p.name}\n${f(p.value, m, 'short')}\n${share(p.value, total)}` }, upperLabel: { show: false, color: C.ink },
         // 太小的格子写不下名称，悬停看
         labelLayout: (p: any) => (p.rect.width < 48 || p.rect.height < 20 ? { x: -999, y: -999 } : {}),
         data: tree.map(n => paint(n, 0))
@@ -180,11 +181,11 @@ export function radar(x: ChartInput): ChartSpec {
     pickOf: p => (p.componentType === 'series' && objs[p.dataIndex] ? hit(s ?? k, objs[p.dataIndex], s ? ms[0] : undefined) : null),
     nav: { n: objs.length, text: j => plain(tipAt(j)) },
     fit: ({ width, height }) => {
-      const lw = Math.min(width * 0.24, widest(used)), name = widest(used) > lw ? 38 : 22, t = legend && !under ? 26 : 0, b = (note ? 20 : 0) + (legend && under ? 24 : 0), r = Math.max(20, Math.min((width - lw * 2 - 20) / 2, (height - t - b - name * 2) / 2));
-      return { radar: { center: ['50%', t + (height - t - b) / 2], radius: r, axisName: { formatter: (v: string) => wrap(v, lw, 2) ?? clip(v, lw) } } };
+      const lw = Math.min(width * 0.24, widest(used)), name = widest(used) > lw ? 38 : 22, keys = legend ? legendHeight(objs.map(v => clip(v, 132)), width) + 4 : 0, t = under ? 0 : keys, b = (note ? 20 : 0) + (under ? keys : 0), r = Math.max(20, Math.min((width - lw * 2 - 20) / 2, (height - t - b - name * 2) / 2));
+      return { legend: { itemGap: LEGEND_GAP }, radar: { center: ['50%', t + (height - t - b) / 2], radius: r, axisName: { formatter: (v: string) => wrap(v, lw, 2) ?? clip(v, lw) } } };
     },
     option: {
-      legend: { show: legend, data: objs, ...(under && { top: 'auto', bottom: 20 }) }, title: footnote(C, note),
+      legend: { type: 'plain', show: legend, data: objs, ...(under && { top: 'auto', bottom: note ? 20 : 0 }) }, title: footnote(C, note),
       tooltip: { trigger: 'item', formatter: (p: any) => tipAt(p.dataIndex) },
       radar: {
         indicator: used.map((name, i) => ({ name, max: (s ? common : top[i]) || 1, min: s ? least : low[i] })), splitNumber: 4, clockwise: true, axisName: { color: C.ink2, fontSize: 12, lineHeight: 15 }, axisNameGap: 8,
