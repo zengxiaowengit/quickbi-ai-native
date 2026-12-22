@@ -4,10 +4,8 @@ import { hostAllowed, type Dataset, type WidgetDef } from '@anbi/core';
 import { useEngine } from '../../context';
 import { measureOpts } from '../fields';
 import { Combo, Field, Notice, Section, Seg, TextBox } from '../kit';
-import { withStyle } from './model';
 
 type Set = (w: WidgetDef) => void;
-const LOOKS = [['card', '普通'], ['plain', '无底色'], ['banner', '通栏标题'], ['note', '提示条']] as const;
 /** 按钮名称、在选中的文字前后加什么、没选文字时的示例；line 表示加在每行开头 */
 const MARKS: [string, string, string, string, boolean?][] = [
   ['标题', '## ', '', '标题', true], ['小标题', '### ', '', '小标题', true], ['加粗', '**', '**', '重点'], ['列表', '- ', '', '一条', true], ['编号', '1. ', '', '第一步', true], ['引用', '> ', '', '引用的话', true],
@@ -40,7 +38,6 @@ export function TextForm({ w, ds, set, onDataset }: { w: WidgetDef; ds: Dataset;
       <button type="button" className="link" onClick={() => put('{{日期}}')}>+ 插入当前日期范围</button>
       <p className="we-n">显示的是当前查询条件下的数，条件变了数也会变。写成 {'{{指标}}'}，不用自己改数字。</p>
     </Section>
-    <Section title="外观"><Seg label="外观" items={LOOKS} cur={w.style?.look ?? 'card'} onPick={v => set(withStyle(w, { look: v === 'card' ? undefined : v }))} /></Section>
   </>;
 }
 
