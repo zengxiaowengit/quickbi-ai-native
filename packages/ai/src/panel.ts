@@ -41,7 +41,7 @@ export function followUps(e: Engine, steps: AgentStep[]): string[] {
 
 const ARG: Record<string, string> = { measures: '指标', dims: '维度', range: '时间', filters: '筛选', sort: '排序', limit: '条数', q: '关键词', dataset: '数据集', dashboard: '看板', widget: '组件', widgets: '组件', tab: '页签', title: '标题', type: '类型', template: '模板', patch: '改动', controls: '筛选控件', sql: 'SQL' };
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
-export interface StepDetail { args: [string, string][]; sql?: string; table?: { cols: string[]; rows: string[][]; more: number }; result?: string }
+interface StepDetail { args: [string, string][]; sql?: string; table?: { cols: string[]; rows: string[][]; more: number }; result?: string }
 /** 展开一步时看到的：参数用业务名；查出来的数列成小表；SQL 单独列；别的结果给原文 */
 export function stepDetail(e: Engine, s: AgentStep): StepDetail {
   const a = s.args ?? {}, res = (s.result && typeof s.result === 'object' ? s.result : {}) as { sql?: unknown; rows?: unknown }, id = typeof a.dataset === 'string' ? a.dataset : undefined;

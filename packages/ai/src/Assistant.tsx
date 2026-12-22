@@ -63,7 +63,7 @@ export function Assistant({ agent, suggestions = DEFAULT_SUGGESTIONS, renderText
     const id = Date.now(), ctl = new AbortController(), steps: AgentStep[] = [], from = e.undoStack.at(-1);
     let since = '';
     abort.current = ctl; busyRef.current = true; stick.current = true;
-    setBusy(true); setText(''); setUndoable(null);
+    setBusy(true); setText('');
     setTurns(ts => [...ts.map(t => (t.next ? { ...t, next: undefined } : t)), { id, ask, parts: [], done: false }].slice(-MAX_TURNS));
     try {
       const answer = await agent.send(ask, {
@@ -78,7 +78,8 @@ export function Assistant({ agent, suggestions = DEFAULT_SUGGESTIONS, renderText
       patch(id, () => ({ error: (err as Error).message }));
     } finally {
       const made = e.undoStack.length - (from ? e.undoStack.lastIndexOf(from) + 1 : 0), edited = steps.some(s => s.ok && s.kind === 'edit' && s.name !== 'undo' && s.name !== 'redo') && made > 0;
-      if (edited) setUndoable({ id, from, n: made });
+      // 这一轮只是问数，上一轮的修改仍然可以撤销；动过看板（包括 AI 自己撤销）就换成这一轮的
+      if (e.undoStack.at(-1) !== from) setUndoable(edited ? { id, from, n: made } : null);
       patch(id, () => ({ done: true, doing: undefined, stopped: ctl.signal.aborted, ...(edited && e.hasBoard() && { board: e.state.dash }), ...(!ctl.signal.aborted && { next: followUps(e, steps) }) }));
       busyRef.current = false; abort.current = null;
       setBusy(false);

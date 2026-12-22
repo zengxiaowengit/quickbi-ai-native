@@ -37,7 +37,7 @@ export interface CommandDef<Args = any> {
 
 export const WID = S('组件 id'), DID = S('看板 id'), FID = S('目录 id');
 const OPS = ['in', 'not', 'contains', 'range', 'tree'] as const;
-export const FILTER: Schema = {
+const FILTER: Schema = {
   type: 'object', description: '筛选条件',
   properties: {
     field: S('维度；op 为 range 时也可以是指标，按汇总后的结果筛'), values: A(S('取值'), '空数组表示不限'),
@@ -60,7 +60,7 @@ export const RANGE_REF: Schema = { ...RANGE, brief: { type: 'object', descriptio
 export const KIND = S('dashboard 看板草稿（默认）、published 发布记录、dataset 数据集、menu 目录', { enum: ['dashboard', 'published', 'dataset', 'menu'] });
 export const WIDS = A(S('组件 id'), '组件 id');
 export const GRAIN_ENUM = ['minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'] as const;
-export const TIME_AGG = Object.keys(TIME_AGG_NAME);
+const TIME_AGG = Object.keys(TIME_AGG_NAME);
 export const TIME = { type: 'object', description: `多天怎么合并 { 指标: ${TIME_AGG.join('|')} }，如 { "equity": "avg" } 看日均` } satisfies Schema;
 export const CONTROL: Schema = {
   type: 'object', description: '查询控件',

@@ -61,7 +61,7 @@ const api = createApi({
 两种方式结果一样，选顺手的：
 
 - **在界面上**：顶栏“编辑” → 左下角“配置 · 数据集” → 选 SR 表 → 读字段 → 标出维度、指标、日期列 → 保存；然后“+ 看板”，在看板上“添加组件”。
-- **让 AI 建**：在页面助手或 Claude Code 里说“用 dw.ads_sales_d 建一个数据集，再建一个经营看板，放指标卡、趋势和区域排行”。AI 会依次调用 `list_columns` → `save_dataset` → `create_dashboard` → `add_widget` → `check_dashboard`，你在页面上实时看到。
+- **让 AI 建**：在页面助手或 Claude Code 里说“用 dw.ads_sales_d 建一个数据集，再建一个经营看板，放指标卡、趋势和区域排行”。AI 会依次调用 `describe_table` → `save_dataset` → `create_dashboard` → `add_widget` → `check_dashboard`，你在页面上实时看到。
 
 改坏了：左下角“配置 · 版本与发布”里恢复某个版本；大改之前打一个发布标签，可以整体回退。
 
@@ -111,6 +111,7 @@ ANBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 ANBI_LLM_MODEL=qw
   claude mcp add --transport http --scope user anbi https://<部署地址>/api/mcp
   ```
 - **团队共享**：把面板里的 `.mcp.json` 放进代码仓库根目录，支持项目级 MCP 配置的客户端（如 Claude Code）打开项目时会提示启用。
+- **做报表的技能**：把仓库里的 `skills/anbi-report/` 整个目录装进 AI 平台的技能目录，AI 会按“先出设计稿、再建、检查、核对、交草稿”的步骤做。不装也能用，连接器自带简要规则。
 - **身份**：MCP 请求和页面请求一样经过 `auth`。部署在登录网关后面、要在系统外带认证头时，接入方给 `<Anbi connect={{ api: './api', header: 'Authorization: Bearer <令牌>' }}>`，面板给出的命令里就会带上这个头。
 - 连上之后可以直接说：“列出所有看板”“经营总览的销售趋势改成按周”“检查一下区域分析”。只读用户只拿到查看类工具。
 

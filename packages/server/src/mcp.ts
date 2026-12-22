@@ -26,12 +26,12 @@ const INSTRUCTIONS = `${AI_GUIDE}
 
 const DANGER = '危险操作：会删除内容或影响看的人，用户明确要求时才用。';
 /** 工具定义。三种级别写进 annotations，支持的客户端会在执行前问人；危险的在说明里也写一句，不看 annotations 的客户端也知道 */
-export const mcpTool = (t: Tool & { outputSchema?: object }) => ({
+const mcpTool = (t: Tool & { outputSchema?: object }) => ({
   name: t.name, title: t.title, description: t.level === 'danger' ? `${t.description}${DANGER}` : t.description, inputSchema: t.inputSchema, ...(t.outputSchema && { outputSchema: t.outputSchema }),
   annotations: { title: `${t.title}（${LEVEL_NAME[t.level]}）`, readOnlyHint: t.level === 'read', destructiveHint: t.level === 'danger', idempotentHint: t.level === 'read', openWorldHint: false }
 });
 /** 看板在页面上的地址。draft 表示打开草稿（要有编辑权限） */
-export const boardUrl = (id: string, page: string | undefined, draft: boolean) => { const q = `${draft ? '?draft=1' : ''}#${id}`; return page ? new URL(q, page).href : q; };
+const boardUrl = (id: string, page: string | undefined, draft: boolean) => { const q = `${draft ? '?draft=1' : ''}#${id}`; return page ? new URL(q, page).href : q; };
 /** 修改之后告诉 AI：改的是哪个看板、发布了没有、链接 */
 function boardInfo(e: Engine, page?: string) {
   if (!e.hasBoard()) return undefined;
