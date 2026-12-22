@@ -6,8 +6,8 @@ import type { IncomingMessage } from 'node:http';
 import { ASK_PROMPT, type Agent } from '@anbi/ai';
 import { BIError, embedCode, fail, type Engine, type Tool, type User } from '@anbi/core';
 import type { LlmProxy } from './api';
-import type { Repo } from './repo';
 import type { Sessions } from './sessions';
+import { withCall } from './util';
 
 export const ASK_TOOL: Tool & { title: string } = {
   name: 'ask', title: '问数',
@@ -30,13 +30,19 @@ export interface AskResult {
   shares: { title: string; url: string; embed: string; expires_at: string | null }[];
 }
 
-interface Conversation { user: string; engine: Engine; agent: Agent; last: number; queue: Promise<unknown> }
+type Msg = { role: string; content: unknown };
+/** 问数会话里存的东西：对话记录。换了模型接口格式后旧记录用不了，从头开始 */
+interface Memory { protocol: LlmProxy['protocol']; history: Msg[] }
+const MAX_HISTORY = 1_000_000;
+/** 对话太长时从最早的一轮开始丢：只能从用户提问的地方断开，工具调用和结果要成对 */
+function trim(h: Msg[]): Msg[] {
+  const asks = h.flatMap((m, i) => (m.role === 'user' && (typeof m.content === 'string' || (Array.isArray(m.content) && !m.content.some((b: { type?: string }) => b.type === 'tool_result'))) ? [i] : []));
+  let from = 0;
+  while (from < h.length && JSON.stringify(h.slice(from)).length > MAX_HISTORY) from = asks.find(i => i > from) ?? h.length;
+  return h.slice(from);
+}
 
-export function createAsk(o: { llm: LlmProxy; sessions: Sessions; repo: Repo; ttl?: number; timeout?: number }) {
-  const convs = new Map<string, Conversation>(), ttl = o.ttl ?? 1_800_000;
-  const timer = setInterval(() => { const t = Date.now(); for (const [id, c] of convs) if (t - c.last > ttl) convs.delete(id); }, 60_000);
-  timer.unref?.();
-
+export function createAsk(o: { llm: LlmProxy; sessions: Sessions; timeout?: number }) {
   async function makeAgent(engine: Engine, user: User, req: IncomingMessage): Promise<Agent> {
     const x = o.llm, headers = x.headers?.(user, req), common = { system: ASK_PROMPT, headless: true, instructions: x.instructions };
     if (x.protocol === 'openai') {
@@ -51,24 +57,19 @@ export function createAsk(o: { llm: LlmProxy; sessions: Sessions; repo: Repo; tt
     const q = typeof a.question === 'string' ? a.question.trim() : '';
     if (!q || q.length > 2000) fail('question 需要 1–2000 字');
     const days = a.expires_days == null ? undefined : Number.isInteger(a.expires_days) && (a.expires_days as number) >= 1 && (a.expires_days as number) <= 3650 ? (a.expires_days as number) : fail('expires_days 应为 1–3650 的整数');
-    let id = typeof a.conversation === 'string' && a.conversation ? a.conversation : '', c = id ? convs.get(id) : undefined;
-    if (c && c.user !== user.id) throw new BIError('这个对话属于其他用户', 403);
-    if (!c) id = randomUUID();
-    const s = await o.sessions.open(`ask:${id}`, user, { readonly: true, page: ctx.page, shareDays: days });
-    // 会话空闲太久被回收过，引擎换了：重新建一个助手（之前的对话不再保留）
-    if (!c || c.engine !== s.engine) convs.set(id, c = { user: user.id, engine: s.engine, agent: await makeAgent(s.engine, user, ctx.req), last: 0, queue: Promise.resolve() });
-    c.last = Date.now();
-    const conv = c, job = conv.queue.then(async () => {
-      const from = s.shared.length, signal = AbortSignal.timeout(o.timeout ?? 180_000);
-      if ((await o.repo.revision()) > s.engine.revision) await s.engine.sync();
-      const text = await conv.agent.send(q, { signal });
+    // 对话编号由我们生成；传来的编号不认识（过期了）时用原编号从头开始
+    const id = typeof a.conversation === 'string' && a.conversation ? (/^[\w-]{1,64}$/.test(a.conversation) ? a.conversation : fail('conversation 不正确，请原样传回上次返回的值')) : randomUUID();
+    return withCall({ channel: 'ask' }, () => o.sessions.use(`ask:${id}`, user, { readonly: true, page: ctx.page, shareDays: days, taken: '这个对话属于其他用户' }, async s => {
+      // 每次都新建助手：模型网关的请求头里可能带着这次请求的登录信息
+      const agent = await makeAgent(s.engine, user, ctx.req), was = s.data as Memory | undefined, signal = AbortSignal.timeout(o.timeout ?? 180_000);
+      if (was?.protocol === o.llm.protocol) agent.restore?.(was.history);
+      const text = await agent.send(q, { signal }).catch((e: Error) => { throw e instanceof BIError ? e : new BIError(e.message, 502); });
       if (signal.aborted) throw new BIError('回答超时，请把问题问得具体一些再试', 504);
-      return { text, conversation: id, shares: s.shared.slice(from).map(l => ({ title: l.title, url: l.url, embed: embedCode(l.url, l.title), expires_at: l.expiresAt })) };
-    });
-    conv.queue = job.catch(() => {});
-    return job;
+      s.data = { protocol: o.llm.protocol, history: trim((agent.history?.() ?? []) as Msg[]) } satisfies Memory;
+      return { text, conversation: id, shares: s.shared.map(l => ({ title: l.title, url: l.url, embed: embedCode(l.url, l.title), expires_at: l.expiresAt })) };
+    })).catch(e => { throw o.sessions.explain(e); });
   }
 
-  return { ask, close() { clearInterval(timer); convs.clear(); } };
+  return { ask };
 }
 export type Asker = ReturnType<typeof createAsk>;

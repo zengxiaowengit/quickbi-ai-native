@@ -50,6 +50,8 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
   return {
     label: model,
     reset() { history = []; },
+    history: () => history,
+    restore(h) { history = h as Message[]; },
     async send(text: string, ev: SendOptions = {}) {
       const before = history, start = history.length;
       history = [...history];

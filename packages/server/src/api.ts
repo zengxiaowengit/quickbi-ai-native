@@ -1,11 +1,14 @@
 // ANBI 服务端 HTTP 接口（Node 内置 http，不依赖框架；Express / Koa / Vite 中间件都能挂）。
 // 挂在 /api 下时的路由：
-//   GET  /health                               免登录健康检查     GET  /me                 当前用户、能否编辑、全局设置
+//   GET  /health、/ready、/metrics              免登录：进程活着、依赖是否正常、运行指标（后两项经过外部代理时要服务令牌或只给结论）
+//   GET  /auth/login|callback、/auth/logout     登录和退出（配置了 login 时）
+//   GET  /me                                   当前用户、能做什么、全局设置
 //   GET  /config                               配置快照           POST /config/commit      提交改动（乐观锁，冲突 409）
 //   GET  /config/history?key=                  文档历史           GET  /config/version?key=&v=  某个版本
 //   GET  /config/deleted?kind=                 回收站             GET|POST /config/releases   发布标签
 //   GET  /config/audit?limit=&before=          操作审计           GET  /config/events      变更推送（SSE）
 //   GET|PUT /prefs                             个人偏好           POST /track              记下打开看板、导出
+//   GET  /access-log?user=&board=&kind=&from=&to=&ok=&before=&limit=   访问记录（要编辑或管理权限；中台可以用服务令牌读）
 //   POST /shares、GET /shares/<id>             分享链接：保存；打开（过期 410），返回要显示的看板和数据集
 //   POST /data/date-range|values|tree|query|detail|scope           查询服务
 //   POST /data/tables|table|preview                                建数据集：找表、表详情、预览（要编辑权限）
@@ -16,26 +19,32 @@
 //   POST /llm/chat/completions | /llm/v1/messages  页面助手的模型转发（配置了 llm 时，按上游格式二选一），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type TrackEvent, type User, type WidgetType } from '@anbi/core';
+import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, SHARE_PREFIX, type CommandDef, type DocKind, type Settings, type TrackEvent, type User, type WidgetType } from '@anbi/core';
+import type { Audit } from './audit';
 import type { DataService } from './data';
 import { ASK_TOOL, createAsk } from './ask';
+import { createGuard } from './guard';
 import { handleMcp } from './mcp';
-import type { Repo } from './repo';
-import { createSessions, shareUrl, type Sessions } from './sessions';
-import { eventFor, viewOf } from './view';
-
-export type Action = 'edit' | 'ai';
+import { createHealth, type Health, type Metrics } from './ops';
+import { clientIp, createLimiter, serviceOf, trustedOrigin, type ServiceToken } from './protect';
+import { NO_BOARD, type Repo } from './repo';
+import { createSessions } from './sessions';
+import { withCall, type Channel } from './util';
+import { rightsOf, serviceRights, userStore, type Rights, type RightsOptions } from './view';
 export interface ApiOptions {
   repo: Repo;
   data: DataService;
   /** 认证：从请求里拿当前用户（会话 Cookie、网关注入的头、Bearer 令牌……）。返回 null 时回复 401 */
   auth(req: IncomingMessage): User | null | Promise<User | null>;
-  /** 授权：谁能改配置（edit）、谁能用 AI 接口（ai）。默认都可以；数据权限不在这里，由 StarRocks 控制 */
-  authorize?(user: User, action: Action, req?: IncomingMessage): boolean | Promise<boolean>;
+  /** 页面登录：/auth/ 下的地址交给它处理（createLogin）。不传时登录由外面负责 */
+  login?: { handle(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> };
+  /** 授权：谁能做什么，见 Action。数据权限不在这里，由 StarRocks 控制 */
+  authorize?: RightsOptions['authorize'];
+  /** 能打开哪些看板（公司菜单）。配置、分享、查询、历史、AI 和变更推送都按它过滤 */
+  visible?: RightsOptions['visible'];
   widgetTypes?: Record<string, WidgetType>;
   commands?: Record<string, CommandDef>;
   settings?: Partial<Settings>;
-  sessions?: Sessions;
   /** 允许跨域调用 MCP 的来源（浏览器发起时校验 Origin，防 DNS 重绑定）。默认只允许同源 */
   allowedOrigins?: string[];
   /** 页面助手的模型转发：浏览器请求 /llm/...，服务端转发给公司模型网关或模型厂商。配置后页面自动启用模型助手 */
@@ -47,9 +56,23 @@ export interface ApiOptions {
   /** 请求体上限，默认 2 MB（模型转发至少 16 MB） */
   maxBody?: number;
   version?: string;
-  /** 页面上打开看板、导出数据时调用，用来记访问和导出 */
-  onTrack?(user: User, ev: TrackEvent, req: IncomingMessage): void | Promise<void>;
-  onError?(err: unknown, req: IncomingMessage): void;
+  /** 访问记录：打开、导出、查询、登录 */
+  audit?: Audit;
+  metrics?: Metrics;
+  /** 依赖检查，给 /ready 用。不传时只看配置库 */
+  health?: Health;
+  /** 公司其他系统只读几个接口用的令牌 */
+  services?: ServiceToken[];
+  /** 明细最多看、最多导出多少行，默认 5 万 */
+  exportLimit?: number;
+  /** 每人每分钟最多多少个请求，默认 600；0 不限 */
+  rateLimit?: number;
+  /** 前面有反向代理：来源地址从 X-Forwarded-For 里取 */
+  trustProxy?: boolean;
+  /** 页面上打开看板、导出数据时调用 */
+  onTrack?(user: User, ev: TrackEvent): void;
+  /** id 是给用户看的错误编号，写进日志便于对上 */
+  onError?(err: unknown, req?: IncomingMessage, id?: string): void;
 }
 
 export interface LlmProxy {
@@ -73,7 +96,7 @@ export interface LlmProxy {
   instructions?: string;
 }
 
-class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
+class HttpError extends BIError { constructor(status: number, message: string) { super(message, status); } }
 
 async function readJson(req: IncomingMessage, limit: number): Promise<any> {
   const b = await readBody(req, limit);
@@ -101,7 +124,6 @@ function discard(req: IncomingMessage, limit: number) {
   req.on('data', (c: Buffer) => { n += c.length; if (n > limit * 8) req.destroy(); });
   req.resume();
 }
-const hostOf = (origin: string) => { try { return new URL(origin).host; } catch { return null; } };
 const first = (v: string | string[] | undefined) => String(Array.isArray(v) ? v[0] : v ?? '').split(',')[0].trim();
 /** 对外地址：按反向代理的头和挂载前缀推算（/api/openapi.json → https://host/api） */
 /** 页面地址：接口地址的上一级（接口挂在 /api 时就是站点根目录） */
@@ -146,91 +168,117 @@ function openapi(tools: ToolDef[], titles: Record<string, { kind: string; title:
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
   if (res.headersSent) return;
   const s = body === undefined ? '' : JSON.stringify(body);
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...SAFE, ...headers });
   res.end(s);
 }
+/** 接口的回复不该被当成网页打开、也不该被别的站点引用 */
+const SAFE = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'", 'cross-origin-resource-policy': 'same-origin' };
+/** 指标里的接口名：去掉地址里的编号，取值个数才有限 */
+const routeOf = (p: string) => p.replace(/^\/(shares|tools)\/.+$/, '/$1/*');
+const KNOWN = /^\/(health|ready|metrics|auth\/\w+|me|config(\/\w+)?|prefs|track|access-log|lineage|shares(\/\*)?|data\/[\w-]+|tools(\/\*)?|openapi\.json|mcp|llm\/.+)$/;
 
 export function createApi(o: ApiOptions) {
   const limit = o.maxBody ?? 2 * 1024 * 1024, version = o.version ?? '0.1.0', llmLimit = Math.max(limit, 16 * 1024 * 1024);
   const commands = { ...builtinCommands, ...o.commands }, titles: Record<string, { kind: string; title: string }> = Object.fromEntries(Object.entries(commands).map(([k, c]) => [k, { kind: c.kind, title: c.title }]));
-  const can = async (u: User, a: Action, req: IncomingMessage) => (o.authorize ? o.authorize(u, a, req) : true);
-  /** 浏览器发起的请求只接受同源或 allowedOrigins（防 DNS 重绑定和跨站调用） */
-  const sameOrigin = (req: IncomingMessage) => { const origin = req.headers.origin; return !origin || (o.allowedOrigins ?? []).includes(origin) || hostOf(origin) === req.headers.host; };
-  const sessions = o.sessions ?? createSessions({ repo: o.repo, data: o.data, widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings, canEdit: u => (o.authorize ? o.authorize(u, 'edit') : true) });
+  const guard = createGuard({ repo: o.repo, data: o.data, exportLimit: o.exportLimit, ...((o.audit || o.metrics) && { onAccess: n => { o.audit?.onAccess(n); o.metrics?.onAccess(n); } }) });
+  const track = (user: User, e: TrackEvent) => {
+    // 打开的是公共账号的看板时，执行账号记公共账号
+    void o.repo.load().then(s => o.audit?.track(user, e, s.config.published[e.board]?.access === 'menu' ? 'platform' : 'self')).catch(() => {});
+    o.onTrack?.(user, e);
+  };
+  const oops = (e: unknown, req?: IncomingMessage) => { const id = randomUUID().slice(0, 8); o.metrics?.error(); o.onError?.(e, req, id); return id; };
+  const sessions = createSessions({ repo: o.repo, data: o.data, widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings, rights: u => rightsOf(o, u), source: guard.source, onTrack: track, onError: oops });
   // 服务端问数：配置了模型才提供 ask 工具
-  const asker = o.llm ? createAsk({ llm: o.llm, sessions, repo: o.repo }) : null;
+  const asker = o.llm ? createAsk({ llm: o.llm, sessions }) : null;
   if (asker) titles.ask = { kind: 'read', title: ASK_TOOL.title };
   const toolsFor = async (user: User) => [...(await sessions.tools(user)), ...(asker ? [{ name: ASK_TOOL.name, description: ASK_TOOL.description, inputSchema: ASK_TOOL.inputSchema }] : [])];
   const pageOf = (req: IncomingMessage, path: string) => o.pageUrl ?? pageFrom(o.publicUrl ?? publicBase(req, path));
-  const clients = new Map<ServerResponse, { edit: boolean }>();
-  o.repo.subscribe((ev: ConfigEvent) => { for (const [c, v] of clients) { const x = eventFor(ev, v); if (x) c.write(`data: ${JSON.stringify(x)}\n\n`); } });
-  const beat = setInterval(() => { for (const c of clients.keys()) c.write(': ping\n\n'); }, 25_000);
+  const health = o.health ?? createHealth({ checks: [{ id: 'db', title: '配置库', run: () => o.repo.ping() }], onError: e => o.onError?.(e) }), limiter = createLimiter(o.rateLimit ?? 600);
+  // 变更推送。每 25 秒发一次心跳，顺便看看登录还在不在：退出登录后不能继续收
+  const clients = new Map<ServerResponse, { req: IncomingMessage; off(): void }>();
+  const beat = setInterval(() => {
+    for (const [res, c] of clients) {
+      res.write(': ping\n\n');
+      void Promise.resolve(o.auth(c.req)).then(u => { if (!u) res.end(); }, e => { if ((e as BIError).status === 401) res.end(); });
+    }
+  }, 25_000);
   beat.unref?.();
+  o.metrics?.gauge('anbi_event_clients', '在线接收变更推送的页面数', () => clients.size);
+  o.metrics?.gauge('anbi_ai_sessions', '本机留着的 AI 会话数', () => sessions.size());
+  if (o.audit) o.metrics?.gauge('anbi_access_log_queue', '等着写进数据库的访问记录数', () => o.audit!.status().queued);
 
-  async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams, user: User) {
-    const m = req.method ?? 'GET', body = () => readJson(req, limit), need = async (a: Action) => { if (!(await can(user, a, req))) throw new HttpError(403, a === 'edit' ? '当前用户没有修改配置的权限' : '当前用户不能使用 AI 接口'); };
-    const r = o.repo;
+  async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams, user: User, rights: Rights) {
+    const m = req.method ?? 'GET', body = () => readJson(req, limit), { can, need } = rights;
+    const store = userStore({ repo: o.repo, user, rights: () => rights, share: () => ({ page: pageOf(req, path) }) });
     switch (`${m} ${path}`) {
       case 'GET /me': {
-        const canAi = await can(user, 'ai', req);
+        const [canEdit, canAi, canPublish, canExport, canSharedAccount, canAdmin] = await Promise.all((['edit', 'ai', 'publish', 'export', 'shared-account', 'admin'] as const).map(can)), { exportLimit } = guard;
         // assistant 不为空表示服务端配置了模型转发，页面据此启用模型助手（不需要重新打包前端）
-        return send(res, 200, { user, canEdit: await can(user, 'edit', req), canAi, settings: o.settings ?? {}, assistant: o.llm && canAi ? { protocol: o.llm.protocol, path: '/llm', model: o.llm.model ?? null, fallbacks: o.llm.protocol === 'anthropic' && o.llm.fallbacks !== false } : null });
+        return send(res, 200, { user, canEdit, canAi, canPublish, canExport, canSharedAccount, canAdmin, exportLimit, settings: { ...o.settings, exportLimit }, logout: o.login ? '/auth/logout' : null, assistant: o.llm && canAi ? { protocol: o.llm.protocol, path: '/llm', model: o.llm.model ?? null, fallbacks: o.llm.protocol === 'anthropic' && o.llm.fallbacks !== false } : null });
       }
-      case 'GET /config': return send(res, 200, viewOf(await r.load(), { edit: await can(user, 'edit', req) }));
-      case 'POST /config/commit': {
-        await need('edit');
-        const b = await body();
-        return send(res, 200, await r.commit(user, b.changes, b.meta ?? {}));
-      }
-      case 'GET /config/history': await need('edit'); return send(res, 200, { items: await r.history(q.get('key') ?? '', Number(q.get('limit') ?? 50)) });
-      case 'GET /config/version': await need('edit'); return send(res, 200, { body: await r.version(q.get('key') ?? '', Number(q.get('v'))) });
+      case 'GET /config': return send(res, 200, await store.load());
+      case 'POST /config/commit': { await need('edit'); const b = await body(); return send(res, 200, await store.commit(b.changes, b.meta ?? {})); }
+      case 'GET /config/history': return send(res, 200, { items: await store.history(q.get('key') ?? '', Number(q.get('limit') ?? 50)) });
+      case 'GET /config/version': return send(res, 200, { body: await store.version(q.get('key') ?? '', Number(q.get('v'))) });
       case 'GET /config/deleted': {
-        await need('edit');
         const kind = (q.get('kind') ?? 'dashboard') as DocKind;
         if (!DOC_KINDS.includes(kind)) throw new HttpError(400, 'kind 应为 dashboard 或 dataset');
-        return send(res, 200, { items: await r.deleted(kind) });
+        return send(res, 200, { items: await store.deleted(kind) });
       }
-      case 'GET /config/releases': await need('edit'); return send(res, 200, { items: await r.releases() });
-      case 'POST /config/releases': { await need('edit'); const b = await body(); return send(res, 200, await r.createRelease(user, b.name, b.note ?? '')); }
-      case 'GET /config/audit': await need('edit'); return send(res, 200, { items: await r.audit(Number(q.get('limit') ?? 50), q.get('before') ? Number(q.get('before')) : undefined) });
+      case 'GET /config/releases': return send(res, 200, { items: await store.releases() });
+      case 'POST /config/releases': { await need('edit'); const b = await body(); return send(res, 200, await store.createRelease(b.name, b.note ?? '')); }
+      case 'GET /config/audit': await need('edit'); return send(res, 200, { items: await o.repo.audit(Number(q.get('limit') ?? 50), q.get('before') ? Number(q.get('before')) : undefined, (await rights.view()).visible) });
       case 'GET /config/events': {
-        const view = { edit: await can(user, 'edit', req) };
-        res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-        res.write(`retry: 5000\ndata: ${JSON.stringify({ revision: await r.revision(), keys: [], by: '', actor: 'system', text: 'hello' })}\n\n`);
-        clients.set(res, view);
-        req.on('close', () => clients.delete(res));
+        res.writeHead(200, { ...SAFE, 'content-type': 'text/event-stream; charset=utf-8', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+        res.write(`retry: 5000\ndata: ${JSON.stringify({ revision: await o.repo.revision(), keys: [], by: '', actor: 'system', text: 'hello' })}\n\n`);
+        // 每次推送都按当时的权限过滤，权限变了不用重新连接
+        const off = userStore({ repo: o.repo, user, rights: () => rightsOf(o, user, req) }).subscribe(ev => { res.write(`data: ${JSON.stringify(ev)}\n\n`); });
+        clients.set(res, { req, off });
+        res.on('close', () => { off(); clients.delete(res); });
         return;
       }
-      case 'GET /prefs': return send(res, 200, { prefs: await r.getPrefs(user) });
-      case 'PUT /prefs': await r.setPrefs(user, await body()); return send(res, 200, { ok: true });
+      case 'GET /access-log': {
+        if (!o.audit) throw new HttpError(404, '没有开启访问记录');
+        const all = await can('admin'), str = (k: string) => q.get(k) ?? undefined, day = (k: string) => { const v = str(k); if (v && Number.isNaN(Date.parse(v))) throw new HttpError(400, `${k} 应为日期或时间，如 2026-01-31`); return v && new Date(v).toISOString(); };
+        if (!all) await need('edit');
+        const items = await o.audit.list({ user: str('user'), board: str('board'), kind: str('kind'), from: day('from'), to: day('to'), before: str('before'), ok: q.has('ok') ? q.get('ok') === '1' : undefined, limit: Number(q.get('limit') ?? 100) }, all ? undefined : { user, visible: (await rights.view()).visible });
+        // SQL 里有查询条件的取值，只给管理员看
+        return send(res, 200, { items: all ? items : items.map(({ sql: _s, ...x }) => x) });
+      }
+      case 'GET /prefs': return send(res, 200, { prefs: await store.loadPrefs() });
+      case 'PUT /prefs': await store.savePrefs(await body()); return send(res, 200, { ok: true });
       case 'POST /track': {
         const b = await body();
         if (!b || (b.type !== 'open' && b.type !== 'export') || typeof b.board !== 'string') throw new HttpError(400, '记录格式不正确：需要 { type: open | export, board }');
-        const s = (x: unknown) => (typeof x === 'string' ? x.slice(0, 64) : undefined);
-        await o.onTrack?.(user, { type: b.type, board: s(b.board)!, ...(s(b.widget) && { widget: s(b.widget) }), ...(s(b.format) && { format: s(b.format) }) } as TrackEvent, req);
+        const s = (x: unknown) => (typeof x === 'string' ? x.slice(0, 64) : undefined), { visible } = await rights.view();
+        if (visible && !visible.has(b.board) && !b.board.startsWith(SHARE_PREFIX)) throw new HttpError(403, NO_BOARD);
+        track(user, { type: b.type, board: s(b.board)!, ...(s(b.widget) && { widget: s(b.widget) }), ...(s(b.format) && { format: s(b.format) }), ...(Number.isInteger(b.rows) && b.rows >= 0 && { rows: b.rows }) } as TrackEvent);
         return send(res, 200, { ok: true });
       }
       case 'POST /shares': {
-        const b = await body(), s = await r.createShare(user, b.body, b.expiresDays ?? null);
-        return send(res, 200, { id: s.id, url: shareUrl(s.id, pageOf(req, path)), expiresAt: s.expiresAt });
+        const b = await body();
+        return send(res, 200, await store.createShare(b.body, b.expiresDays ?? null));
       }
       // guide 是给 AI 的规则说明（和 MCP 的 instructions 同一份），放进自己 Agent 的系统提示词
       case 'GET /tools': await need('ai'); return send(res, 200, { tools: toolFormat(await toolsFor(user), q.get('format')), guide: AI_GUIDE });
       case 'GET /openapi.json': await need('ai'); return send(res, 200, openapi(await toolsFor(user), titles, o.publicUrl ?? publicBase(req, path), version));
       case 'POST /llm/v1/messages': await need('ai'); return llm(req, res, user, q, 'anthropic');
       case 'POST /llm/chat/completions': await need('ai'); return llm(req, res, user, q, 'openai');
-      case 'POST /mcp': return mcp(req, res, user, await body());
+      case 'POST /mcp': return mcp(req, res, user, await body(), rights);
       case 'GET /mcp': return send(res, 405, { message: '本服务只支持 POST（JSON 响应模式）' }, { allow: 'POST, DELETE' });
-      case 'DELETE /mcp': { const sid = req.headers['mcp-session-id']; if (typeof sid === 'string') sessions.end(sid); return send(res, 200, { ok: true }); }
+      case 'DELETE /mcp': { const sid = req.headers['mcp-session-id']; if (typeof sid === 'string') await sessions.end(sid, user); return send(res, 200, { ok: true }); }
     }
-    // 打开分享链接：只要登录就能打开，数据照常按打开人的身份查
+    // 分享链接只用来定位：看板要有它的菜单权限才能打开；问数结果页登录了就能打开，数据按打开人的身份查
     if (m === 'GET' && path.startsWith('/shares/')) {
-      const s = await r.getShare(decodeURIComponent(path.slice(8)));
+      const s = await o.repo.getShare(decodeURIComponent(path.slice(8))), { visible } = await rights.view();
       if (!s) throw new HttpError(404, '分享链接不存在');
-      return send(res, 200, resolveShare(s, (await r.load()).config));
+      if (s.board && visible && !visible.has(s.board)) throw new HttpError(403, NO_BOARD);
+      const opened = resolveShare(s, (await o.repo.load()).config);
+      track(user, { type: 'open', board: s.board ?? SHARE_PREFIX + s.id, ...(s.widget && { widget: s.widget }) });
+      return send(res, 200, opened);
     }
     if (m === 'POST' && path.startsWith('/data/')) {
-      const src = o.data.forUser(user), b = await body();
+      const src = guard.source(user, () => rights), b = await body();
       switch (path) {
         case '/data/date-range': return send(res, 200, await src.dateRange(b.dataset, b.board));
         case '/data/values': return send(res, 200, { values: await src.values(b.dataset, b.field, b.within, b.board) });
@@ -238,9 +286,9 @@ export function createApi(o: ApiOptions) {
         case '/data/query': return send(res, 200, await src.query(b));
         case '/data/detail': return send(res, 200, await src.detail(b));
         case '/data/scope': return send(res, 200, await src.scope(b.dataset, b.board));
-        case '/data/tables': await need('edit'); return send(res, 200, { tables: await src.tables(b.q) });
-        case '/data/table': await need('edit'); return send(res, 200, await src.table(b.name));
-        case '/data/preview': await need('edit'); return send(res, 200, await src.preview({ table: b.table, sql: b.sql, dataset: b.dataset }, b.limit));
+        case '/data/tables': return send(res, 200, { tables: await src.tables(b.q) });
+        case '/data/table': return send(res, 200, await src.table(b.name));
+        case '/data/preview': return send(res, 200, await src.preview({ table: b.table, sql: b.sql, dataset: b.dataset }, b.limit));
       }
     }
     if (m === 'POST' && path.startsWith('/tools/')) {
@@ -259,7 +307,6 @@ export function createApi(o: ApiOptions) {
     const x = o.llm;
     if (!x) throw new HttpError(404, '服务端没有配置模型（llm）');
     if (x.protocol !== protocol) throw new HttpError(404, `服务端配置的模型接口是 ${x.protocol} 格式`);
-    if (!sameOrigin(req)) throw new HttpError(403, `不允许来自 ${req.headers.origin} 的模型请求`);
     const body = await readBody(req, llmLimit), ctrl = new AbortController(), beta = first(req.headers['anthropic-beta']);
     res.on('close', () => ctrl.abort());
     const headers: Record<string, string> = protocol === 'openai'
@@ -271,14 +318,13 @@ export function createApi(o: ApiOptions) {
     const qs = q.toString(), target = `${x.upstream.replace(/\/+$/, '')}${protocol === 'openai' ? '/chat/completions' : '/v1/messages'}${qs ? `?${qs}` : ''}`;
     const up = await fetch(target, { method: 'POST', headers, body: new Uint8Array(body), signal: ctrl.signal })
       .catch((e: Error) => { if (!ctrl.signal.aborted) o.onError?.(e, req); throw new HttpError(502, '连不上模型服务，请检查服务端配置的模型地址'); });
-    res.writeHead(up.status, { 'content-type': up.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store', 'x-accel-buffering': 'no', ...Object.fromEntries(['request-id', 'x-request-id'].flatMap(h => up.headers.get(h) ? [[h, up.headers.get(h)!]] : [])) });
+    res.writeHead(up.status, { ...SAFE, 'content-type': up.headers.get('content-type') ?? 'application/json', 'x-accel-buffering': 'no', ...Object.fromEntries(['request-id', 'x-request-id'].flatMap(h => up.headers.get(h) ? [[h, up.headers.get(h)!]] : [])) });
     try { if (up.body) for await (const c of up.body) res.write(c); } catch (e) { if (!ctrl.signal.aborted) o.onError?.(e, req); }
     res.end();
   }
 
-  async function mcp(req: IncomingMessage, res: ServerResponse, user: User, msg: any) {
-    if (!(await can(user, 'ai', req))) throw new HttpError(403, '当前用户不能使用 AI 接口');
-    if (!sameOrigin(req)) throw new HttpError(403, `不允许来自 ${req.headers.origin} 的 MCP 请求`);
+  async function mcp(req: IncomingMessage, res: ServerResponse, user: User, msg: any, rights: Rights) {
+    await rights.need('ai');
     const given = req.headers['mcp-session-id'], init = !Array.isArray(msg) && msg?.method === 'initialize';
     const sid = init ? randomUUID() : typeof given === 'string' && given ? given : `mcp:${user.id}`;
     const page = pageOf(req, '/mcp'), ctx = { user, session: sid, sessions, titles, version, page, ...(asker && { ask: { tool: ASK_TOOL, run: (args: Record<string, unknown>) => asker.ask(user, args, { req, page }) } }) };
@@ -288,22 +334,68 @@ export function createApi(o: ApiOptions) {
     send(res, 200, out, headers);
   }
 
+  /** 不用登录的接口。返回 true 表示已经回复 */
+  async function open(req: IncomingMessage, res: ServerResponse, p: string, m: string): Promise<boolean> {
+    if (m === 'GET' && p === '/health') { const s = o.repo.status(); send(res, 200, { ok: true, revision: s.revision, sessions: sessions.size() }); return true; }
+    // 探针和采集直接连到副本上；从外面经过代理来的不给细节
+    const inside = !req.headers['x-forwarded-for'];
+    if (m === 'GET' && p === '/ready') {
+      const r = await health.ready();
+      send(res, r.status === 'ok' || r.status === 'degraded' ? 200 : 503, inside ? r : { status: r.status });
+      return true;
+    }
+    if (m === 'GET' && p === '/metrics' && o.metrics && (inside || serviceOf(req, o.services ?? [])?.paths.includes(p))) {
+      res.writeHead(200, { ...SAFE, 'content-type': 'text/plain; version=0.0.4; charset=utf-8' });
+      res.end(o.metrics.text());
+      return true;
+    }
+    return false;
+  }
+  const wait = (res: ServerResponse, key: string) => {
+    const s = limiter.take(key);
+    if (!s) return;
+    o.metrics?.limited();
+    res.setHeader('retry-after', String(s));
+    throw new HttpError(429, `请求太频繁，请 ${s} 秒后再试`);
+  };
+  const channelOf = (p: string): Channel => (p === '/mcp' ? 'mcp' : p.startsWith('/tools') || p === '/openapi.json' ? 'api' : 'web');
+
   /** Node 请求处理函数。path 是去掉挂载前缀后的路径（如 /config）。返回 Promise，出错已处理 */
   async function handle(req: IncomingMessage, res: ServerResponse, path = req.url ?? '/') {
-    const u = new URL(path, 'http://x');
-    try {
-      // 健康检查不需要登录：负载均衡、容器探针直接调
-      const p = u.pathname.replace(/\/+$/, '') || '/';
-      if (p === '/health' && req.method === 'GET') return send(res, 200, { ok: true, revision: await o.repo.revision(), sessions: sessions.size() });
-      const user = await o.auth(req);
-      if (!user) throw new HttpError(401, '请先登录');
-      await route(req, res, p, u.searchParams, user);
-    } catch (e) {
-      const err = e as Error & { status?: number; docs?: unknown };
-      const status = e instanceof ConflictError ? 409 : e instanceof HttpError ? e.status : e instanceof BIError ? err.status ?? 400 : typeof err.status === 'number' ? err.status : 500;
-      if (status >= 500 && !(e instanceof HttpError)) o.onError?.(e, req);
-      send(res, status, { message: status >= 500 && !(e instanceof BIError || e instanceof HttpError) ? '服务出错了，请稍后重试' : err.message, ...(e instanceof ConflictError && { docs: err.docs }) });
-    }
+    const u = new URL(path, 'http://x'), p = u.pathname.replace(/\/+$/, '') || '/', m = req.method ?? 'GET', at = Date.now(), route0 = routeOf(p);
+    // 变更推送一直连着，不算耗时
+    if (o.metrics && p !== '/config/events') res.on('close', () => o.metrics!.request(KNOWN.test(route0) ? route0 : 'other', m, res.statusCode, Date.now() - at));
+    return withCall({ channel: channelOf(p) }, async () => {
+      try {
+        if (await open(req, res, p, m)) return;
+        // 防跨站请求：会改东西的请求，浏览器带的来源必须是本站或允许的站点
+        if (m !== 'GET' && m !== 'HEAD' && !trustedOrigin(req, [o.publicUrl, o.pageUrl, ...(o.allowedOrigins ?? [])])) throw new HttpError(403, req.headers.origin ? `不允许来自 ${req.headers.origin} 的请求` : '请求缺少来源信息，请从系统页面里操作，或改用令牌');
+        const ip = `ip:${clientIp(req, o.trustProxy)}`, service = serviceOf(req, o.services ?? []);
+        if (service) {
+          wait(res, `service:${service.name}`);
+          if (m !== 'GET' || !service.paths.includes(p)) throw new HttpError(403, `这个服务令牌只能读 ${service.paths.join('、')}`);
+          return await route(req, res, p, u.searchParams, { id: `service:${service.name}`, name: service.name }, serviceRights);
+        }
+        if (o.login && p.startsWith('/auth/')) { wait(res, ip); if (await o.login.handle(req, res, p, u.searchParams)) return; }
+        const user = await o.auth(req);
+        if (!user) {
+          wait(res, ip);
+          if (p === '/mcp') res.setHeader('www-authenticate', 'Bearer');
+          // 页面据此跳到登录；地址相对接口地址
+          return send(res, 401, { message: '请先登录', ...(o.login && { login: '/auth/login' }) });
+        }
+        wait(res, `user:${user.id}`);
+        await route(req, res, p, u.searchParams, user, rightsOf(o, user, req));
+      } catch (e) {
+        const known = e instanceof BIError, status = known ? e.status : 500;
+        // 不是给用户看的错误（数据库报错、代码问题）只给编号，原文进日志
+        const id = status >= 500 && !(e instanceof HttpError) ? oops(e, req) : '';
+        if (status === 401 && p === '/mcp' && !res.headersSent) res.setHeader('www-authenticate', 'Bearer error="invalid_token"');
+        send(res, status, { message: known ? e.message : `服务出错了，请稍后重试（编号 ${id}）`, ...(e instanceof ConflictError && { docs: e.docs }) });
+      }
+    });
   }
-  return Object.assign(handle, { sessions, close() { clearInterval(beat); for (const c of clients.keys()) c.end(); clients.clear(); sessions.close(); asker?.close(); } });
+  /** 断开推送连接，页面会自动连到别的副本上 */
+  const disconnect = () => { for (const c of clients.keys()) c.end(); };
+  return Object.assign(handle, { sessions, health, disconnect, async close() { clearInterval(beat); disconnect(); await sessions.close(); } });
 }

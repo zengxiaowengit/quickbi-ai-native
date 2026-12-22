@@ -26,6 +26,9 @@ export interface Agent {
   send(text: string, o?: SendOptions): Promise<string>;
   /** 清空对话 */
   reset(): void;
+  /** 取出、放回对话记录：服务端问数把它存进会话，换一个副本也能接着问。内容只有同一种适配器认识 */
+  history?(): unknown[];
+  restore?(history: unknown[]): void;
 }
 
 const MAX_RESULT = 30_000;

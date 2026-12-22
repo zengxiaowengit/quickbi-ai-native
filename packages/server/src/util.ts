@@ -1,4 +1,5 @@
 // 服务端各模块共用的小工具。
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -24,3 +25,21 @@ export function within<T>(p: Promise<T>, ms: number, message: string): Promise<T
 
 /** 截到最多 n 个字符，空的返回 null。库里的列有长度上限，超长会整条写不进去 */
 export const clip = (v: unknown, n: number): string | null => (v == null || v === '' ? null : String(v).slice(0, n));
+
+// ———————————————— 一次请求的上下文 ————————————————
+// 审计要知道从哪里来的、有没有真的查库。跟着异步调用走，中间各层不用传参。
+
+/** web 页面；api 命令接口；mcp 外部智能体；ask 服务端问数 */
+export type Channel = 'web' | 'api' | 'mcp' | 'ask';
+export interface CallInfo {
+  /** 请求编号：出错时给用户看，日志里能找到同一个编号 */
+  id: string;
+  channel: Channel;
+  /** 这次取数真正执行了几条 SQL；0 表示用的缓存 */
+  sqls: number;
+  /** 一次取很多行明细，按导出记 */
+  exporting?: boolean;
+}
+const als = new AsyncLocalStorage<CallInfo>();
+export const callInfo = (): CallInfo | undefined => als.getStore();
+export const withCall = <T>(patch: Partial<CallInfo>, fn: () => T): T => als.run({ id: '', channel: 'web', exporting: false, ...als.getStore(), ...patch, sqls: 0 }, fn);

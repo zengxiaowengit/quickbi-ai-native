@@ -5,8 +5,14 @@ export { createDataService, type DataService, type DataServiceOptions, type Meta
 export { codecOf, type Codec, type DictItem, type DictSource } from './dict';
 export { accountOf, fieldsOf } from './access';
 export { starrocks, type StarRocksOptions, type StarRocksConnection } from './starrocks';
-export { eventFor, viewOf, type ViewOptions } from './view';
-export { createSessions, repoStore, shareUrl, type Sessions, type SessionOptions, type OpenOptions } from './sessions';
+export { eventFor, rightsOf, viewOf, type Action, type Rights, type RightsOptions, type ViewOptions } from './view';
+export { createGuard } from './guard';
+export { createSessions } from './sessions';
+export { createAudit, type AccessEntry, type Audit } from './audit';
+export { createHealth, createMetrics, type Check, type Health, type Metrics } from './ops';
+export { parseServiceTokens, type ServiceToken } from './protect';
+export { bearerAuth, combineAuth, jwksKeys, pemKey, tokenOf } from './auth-token';
+export { createLoginSessions, createOidc } from './auth-login';
 export { createAsk, ASK_TOOL, type Asker, type AskResult } from './ask';
 export { handleMcp, mcpTool, MCP_VERSIONS } from './mcp';
-export { createApi, type ApiOptions, type Action, type LlmProxy } from './api';
+export { createApi, type ApiOptions, type LlmProxy } from './api';

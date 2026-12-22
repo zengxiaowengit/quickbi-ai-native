@@ -43,8 +43,8 @@ export async function createDemoApp(o: { db?: string; latency?: number; llm?: Ll
     repo, data, settings,
     llm: o.llm === null ? undefined : o.llm ?? llmFromEnv(), publicUrl: process.env.ANBI_PUBLIC_URL || undefined,
     auth: req => { const u = userOf(req); return { id: u.id, name: u.name }; },
-    authorize: (u, action) => action === 'ai' || USERS[u.id]?.edit !== false,
-    onError: (e, req) => console.error(`[anbi] ${req.method} ${req.url}`, e)
+    authorize: (u, action) => action === 'ai' || action === 'export' || USERS[u.id]?.edit !== false,
+    onError: (e, req, id) => console.error(`[anbi] ${id ?? ''} ${req?.method ?? ''} ${req?.url ?? ''}`, e)
   });
-  return { api, repo, data, close: () => { api.close(); return repo.db.close(); } };
+  return { api, repo, data, close: async () => { await api.close(); await repo.close(); } };
 }

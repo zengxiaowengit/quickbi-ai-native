@@ -80,6 +80,8 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
   return {
     label: o.model,
     reset() { history = []; },
+    history: () => history,
+    restore(h) { history = h as Message[]; },
     async send(text: string, ev: SendOptions = {}) {
       const before = history;
       // 本轮出错或中止时退回到本轮开始前，保证历史只追加、始终合法
