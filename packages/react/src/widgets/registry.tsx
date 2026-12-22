@@ -3,10 +3,10 @@ import { useMemo } from 'react';
 import { baseOption, charts, deepMerge, sizedText, type Box, type ChartSpec } from './charts';
 import { EChart } from './EChart';
 import { Cross, Detail, Goal, Kpi, Rank } from './html';
-import { Text } from './text';
-import { Web } from './web';
 import type { Colors } from '../theme';
 import type { RenderProps, RendererDef } from './types';
+import { Text } from './text';
+import { Web } from './web';
 
 const merge = (a: Record<string, any>, b: Record<string, any>) => {
   const o = { ...a };
