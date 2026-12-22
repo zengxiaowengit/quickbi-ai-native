@@ -6,10 +6,10 @@ import { checkSql, tablesOf } from './sql-check';
 import type { BIConfig, Control, Dashboard, Dataset, Filter, WidgetDef } from './types';
 import { isTime } from './validate';
 
-export interface LineageField { /** 库表里的列名；SQL 数据集里确定不了时为 null，只能到表这一级 */ column: string | null; key: string; label: string; /** date、time 是数据集的日期列、时间列 */ kind: 'dim' | 'measure' | 'date' | 'time' }
-export interface LineageWidget { id: string; title: string; type: string; /** 用到的数据集字段 key */ fields: string[] }
-export interface LineageBoard { id: string; title: string; /** 已发布的内容在用；false 表示只有草稿在用 */ published: boolean; widgets: LineageWidget[]; /** 查询条件 */ controls: { id: string; label: string; fields: string[] }[] }
-export interface LineageDataset { id: string; title: string; owner: string | null; /** column 字段都能对到列；table 有字段只能确定到表 */ level: 'column' | 'table'; fields: LineageField[]; boards: LineageBoard[] }
+interface LineageField { /** 库表里的列名；SQL 数据集里确定不了时为 null，只能到表这一级 */ column: string | null; key: string; label: string; /** date、time 是数据集的日期列、时间列 */ kind: 'dim' | 'measure' | 'date' | 'time' }
+interface LineageWidget { id: string; title: string; type: string; /** 用到的数据集字段 key */ fields: string[] }
+interface LineageBoard { id: string; title: string; /** 已发布的内容在用；false 表示只有草稿在用 */ published: boolean; widgets: LineageWidget[]; /** 查询条件 */ controls: { id: string; label: string; fields: string[] }[] }
+interface LineageDataset { id: string; title: string; owner: string | null; /** column 字段都能对到列；table 有字段只能确定到表 */ level: 'column' | 'table'; fields: LineageField[]; boards: LineageBoard[] }
 /** 结构固定；以后有不兼容的改动时 version 加一 */
 export interface Lineage { version: 1; tables: { table: string; datasets: LineageDataset[] }[] }
 export interface LineageQuery { table?: string; column?: string; dataset?: string }

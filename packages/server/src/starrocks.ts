@@ -24,7 +24,7 @@ export interface StarRocksConnection {
   /** 连接编号，取消查询时用 */
   threadId?: number | null;
 }
-export interface StarRocksAccount { user: string; host?: string }
+interface StarRocksAccount { user: string; host?: string }
 export interface StarRocksOptions {
   /** 全部 FE 的查询端口：['fe1:9030', 'fe2:9030'] */
   fe: string[];
@@ -64,7 +64,7 @@ export const sqlTag = (c: Pick<QueryCtx, 'qid' | 'user' | 'purpose'> & Partial<Q
   return `/* anbi qid=${v(c.qid)} board=${v(c.board)} widget=${v(c.widget)} dataset=${v(c.dataset)} user=${v(c.user.id)} use=${c.purpose} */`;
 };
 /** SHOW GRANTS 里直接授予的角色：GRANT 'a', 'b' TO USER 'u'@'%'。带 ON 的是表权限，不是角色 */
-export const rolesIn = (rows: Row[]): string[] => rows.flatMap(r => {
+const rolesIn = (rows: Row[]): string[] => rows.flatMap(r => {
   const m = /^\s*GRANT\s+(.+?)\s+TO\s/i.exec(String(r.Grants ?? r.grants ?? Object.values(r).at(-1) ?? ''));
   return m && !/\sON\s/i.test(m[1]) ? m[1].split(',').map(x => x.trim().replace(/^['"`]|['"`]$/g, '')).filter(x => ROLE_RE.test(x)) : [];
 });

@@ -1,5 +1,5 @@
 // 示例服务端：配置库（SQLite 文件）+ 模拟数仓 + 演示用户。开发时由 Vite 挂在 /api 下，生产用 server/main.ts 启动。
-// 生产接入时换掉三处：数据库（mysqlDb）、取数（execute 以当前用户身份查 StarRocks）、认证（从登录态取用户）。
+// 生产接入时换掉三处：数据库（mysqlDb）、取数（createStarRocks、数据网关、平台字典，写法见 docs/GETTING-STARTED.md）、认证（从登录态取用户）。
 // 可配置的环境变量见 .env.example（复制成 .env.local 即可生效）。
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';

@@ -1,6 +1,7 @@
 // StarRocks 执行层：用假的 FE 连接测顺序、换 FE、排队、取消、错误翻译，以及绝不用错身份。
 import { describe, expect, test } from 'vitest';
-import { createStarRocks, QueryError, sqlTag, type StarRocksConnectOptions, type StarRocksOptions } from '../src';
+import { sqlTag } from '../src/starrocks';
+import { createStarRocks, QueryError, type StarRocksConnectOptions, type StarRocksOptions } from '../src';
 
 const U = { id: 'zhangsan01', name: '张三' }, wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 interface Log { fe: string; login: string; sql: string }

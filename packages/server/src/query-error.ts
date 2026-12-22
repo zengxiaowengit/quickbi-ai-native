@@ -5,7 +5,7 @@ import { BIError } from '@anbi/core';
  * no_account 没有 StarRocks 账号；no_access 没权限；no_table、no_column 表或列不存在；timeout 超时；too_big 扫描或内存超限；
  * busy 排队的人太多；down 连不上；cancelled 已取消；other 其他
  */
-export type QueryErrorKind = 'no_account' | 'no_access' | 'no_table' | 'no_column' | 'timeout' | 'too_big' | 'busy' | 'down' | 'cancelled' | 'other';
+type QueryErrorKind = 'no_account' | 'no_access' | 'no_table' | 'no_column' | 'timeout' | 'too_big' | 'busy' | 'down' | 'cancelled' | 'other';
 const STATUS: Record<QueryErrorKind, number> = { no_account: 403, no_access: 403, no_table: 400, no_column: 400, timeout: 504, too_big: 400, busy: 503, down: 503, cancelled: 499, other: 400 };
 
 export class QueryError extends BIError {

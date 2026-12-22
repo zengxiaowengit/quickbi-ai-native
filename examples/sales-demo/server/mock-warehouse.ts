@@ -28,7 +28,7 @@ const PROD: Record<string, string[]> = { 技术产品: ['手机通信', '办公�
 const LEVELS = ['高级', '中级', '低级', '其它'], CHANNELS = ['线上商城', '直营门店', '经销商', '企业直购'];
 const AGES = ['18-24岁', '25-34岁', '35-44岁', '45-54岁', '55岁以上'], GENDERS = ['女', '男'], SEGMENTS = ['高价值', '潜力', '一般', '待唤醒'];
 /** 营业部：分公司编码、分公司、营业部编码、营业部 */
-export const BRANCHES: [string, string, string, string][] = [
+const BRANCHES: [string, string, string, string][] = [
   ['31', '上海分公司', '3101', '上海浦东营业部'], ['31', '上海分公司', '3102', '上海静安营业部'], ['31', '上海分公司', '3103', '上海徐汇营业部'],
   ['32', '江苏分公司', '3201', '南京营业部'], ['32', '江苏分公司', '3202', '苏州营业部'], ['32', '江苏分公司', '3203', '无锡营业部'],
   ['33', '浙江分公司', '3301', '杭州营业部'], ['33', '浙江分公司', '3302', '宁波营业部'],
@@ -37,7 +37,7 @@ export const BRANCHES: [string, string, string, string][] = [
   ['21', '辽宁分公司', '2101', '大连营业部'], ['37', '山东分公司', '3701', '青岛营业部'], ['37', '山东分公司', '3702', '济南营业部']
 ];
 /** 平台字典：码表在标签指标平台维护，这里是它的副本。3701 已停用：下拉里不出现，历史数据仍显示名称 */
-export const DICTS: Record<string, Awaited<ReturnType<DictSource>>> = {
+const DICTS: Record<string, Awaited<ReturnType<DictSource>>> = {
   branch: BRANCHES.map(([p, , code, name]) => ({ code, name, parent: p, ...(code === '3701' && { disabled: true }) })),
   company: [...new Map(BRANCHES.map(([c, n]) => [c, n]))].map(([code, name]) => ({ code, name })),
   client_type: [{ code: 'P', name: '自然人' }, { code: 'G', name: '法人' }, { code: 'S', name: '特殊法人' }]
