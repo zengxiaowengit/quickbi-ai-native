@@ -124,7 +124,7 @@ const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、�
 | `GET /auth/login`、`/auth/callback`、`/auth/logout` | 页面登录（配置了 `login` 时） |
 | `GET /config`、`POST /config/commit` | 配置快照；提交改动（乐观锁 409、校验 422、无权限 403） |
 | `GET /config/history`、`/config/version`、`/config/deleted`、`GET|POST /config/releases`、`/config/audit` | 历史、某个版本、回收站、全部快照、审计 |
-| `GET /config/events` | SSE 变更推送（每 25 秒心跳，登录过期就断开） |
+| `GET /config/events` | SSE 变更推送（每 25 秒心跳，登录过期就断开）。标签页切到后台时断开，切回来重连并补上错过的修改，不占浏览器的连接数 |
 | `POST /track`、`GET /access-log` | 页面上报打开和导出；查访问记录 |
 | `GET|PUT /prefs` | 个人偏好：`{ favorites, theme? }`，`theme` 只能是 `auto` / `light` / `dark` |
 | `POST /data/<接口>` | 查询服务（见下） |
