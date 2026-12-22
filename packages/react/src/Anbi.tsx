@@ -167,7 +167,11 @@ function Shell(p: AnbiProps) {
   }, [s.layout.fullscreen, root]);
   useEffect(() => {
     const fs = () => { if (!document.fullscreenElement && e.state.layout.fullscreen) act('set_layout', { fullscreen: false }); };
-    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && e.state.layout.fullscreen && !e.state.dialog) act('set_layout', { fullscreen: false }); };
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && e.state.layout.fullscreen && !e.state.dialog) act('set_layout', { fullscreen: false });
+      // 浏览器直接打印会切掉右边，换成排好版的
+      if (ev.key.toLowerCase() === 'p' && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && e.hasBoard() && e.canExport) { ev.preventDefault(); void act('export_dashboard', { format: 'pdf' }); }
+    };
     document.addEventListener('fullscreenchange', fs);
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('fullscreenchange', fs); document.removeEventListener('keydown', key); };
