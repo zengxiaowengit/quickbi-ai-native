@@ -390,7 +390,8 @@
 /* 历史：第一行写改了什么，第二行是谁、什么时候和操作 */
 .anbi .hs-list li>div{flex-wrap:wrap;row-gap:2px}
 .anbi .hs-list li>div>span:not(.who){flex:1 0 calc(100% - 2em - 12px)}
-.anbi .hs-list li>div>b~.who{margin-left:calc(2em + 12px)}.anbi .hs-list li>div>div{margin-left:auto}
+.anbi .hs-list li>div>b~.who{margin-left:calc(2em + 12px)}.anbi .hs-list li>div>div{margin-left:auto;min-width:0}
+.anbi .ds-ch .inp{flex:1 1 100%}
 /* 窄屏：预览在上面，字段在每个位置的“选择”里挑 */
 .anbi .modal .db-body:has(>.we){overflow:auto}
 .anbi .we,.anbi .we.still{display:flex;flex-direction:column;flex:none}
