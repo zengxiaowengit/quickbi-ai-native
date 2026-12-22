@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type { Engine, Fmt, WidgetData, WidgetDef } from '@anbi/core';
 import type { Anchor } from '../context';
 import type { Colors } from '../theme';
+import type { ChartInput, ChartSpec } from './charts';
 
 /** 点中的维度取值。时间写数据里的原值，如 { field: 'month', value: '2026-06' } */
 export interface Cell { field: string; value: string }
@@ -31,4 +32,9 @@ export interface RenderProps {
 }
 
 /** chart：画布图表（可导出图片、放大）；list：固定高度的列表；table：表格；tiles：指标卡 */
-export interface RendererDef { component: ComponentType<RenderProps>; kind: 'chart' | 'list' | 'table' | 'tiles' }
+export interface RendererDef {
+  component: ComponentType<RenderProps>;
+  kind: 'chart' | 'list' | 'table' | 'tiles';
+  /** ECharts 图表的配置生成函数：打印和导出图片时按纸张大小重新画，不截屏幕上的图 */
+  build?(x: ChartInput): ChartSpec;
+}

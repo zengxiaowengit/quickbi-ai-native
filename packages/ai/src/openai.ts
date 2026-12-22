@@ -2,7 +2,7 @@
 // 通义千问、DeepSeek、智谱 GLM、Kimi、豆包、vLLM、Ollama 以及大多数公司模型网关都提供这个格式，接哪家只换地址和模型名。
 // 不依赖任何 SDK，只用 fetch。部署同 Claude 适配器：浏览器不保存 Key，baseURL 指向本服务的 /llm 转发或公司网关。
 import type { Engine } from '@anbi/core';
-import { engineToolset, SYSTEM_PROMPT, turnContext, type Agent, type SendOptions } from './agent';
+import { engineToolset, MAX_HISTORY, recap, SYSTEM_PROMPT, tooLong, turnContext, type Agent, type SendOptions, type Turn } from './agent';
 
 export interface OpenAIAgentOptions {
   /** 接口地址，请求发到 <baseURL>/chat/completions。如 ./api/llm、https://dashscope.aliyuncs.com/compatible-mode/v1 */
@@ -22,6 +22,10 @@ export interface OpenAIAgentOptions {
   system?: string;
   /** 服务端用：去掉只在界面上有意义的命令 */
   headless?: boolean;
+  /** 接着之前的对话（只有文字）：会话被回收、页面刷新后还能追问 */
+  history?: Turn[];
+  /** 对话超过这么多字符时换新的一段，只带文字摘要。模型上下文小的调低 */
+  maxHistory?: number;
   /** 测试或自定义网络层时替换 */
   fetch?: typeof fetch;
 }
@@ -40,7 +44,7 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
   const url = `${o.baseURL.replace(/\/+$/, '')}/chat/completions`, doFetch = o.fetch ?? globalThis.fetch.bind(globalThis);
   const toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
   const system = (o.system ?? SYSTEM_PROMPT) + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
-  let history: Message[] = [];
+  let history: Message[] = [], turns: Turn[] = [...(o.history ?? [])];
 
   /** 调一次模型：流式读回文字和工具调用 */
   async function complete(messages: Message[], ev: SendOptions) {
@@ -79,13 +83,14 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
 
   return {
     label: o.model,
-    reset() { history = []; },
+    reset() { history = []; turns = []; },
     async send(text: string, ev: SendOptions = {}) {
-      const before = history;
+      if (JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
+      const before = history, ask = () => ({ role: 'user' as const, content: `${history.length ? '' : recap(turns)}${turnContext(engine)}\n\n${text}` });
       // 本轮出错或中止时退回到本轮开始前，保证历史只追加、始终合法
       const rollback = () => { history = before; };
-      history = [...history, { role: 'user', content: `${turnContext(engine)}\n\n${text}` }];
-      let retries = 0;
+      history = [...history, ask()];
+      let retries = 0, shrunk = false;
       try {
         for (let step = 0; step < maxSteps; step++) {
           let m: Awaited<ReturnType<typeof complete>>;
@@ -93,13 +98,15 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
             m = await complete([{ role: 'system', content: system }, ...history], ev);
             retries = 0;
           } catch (err) {
+            // 之前的对话太长放不下：只带文字摘要，从头开始这一轮
+            if (err instanceof LlmError && tooLong(err.message) && before.length && step === 0 && !shrunk) { shrunk = true; history = []; history = [ask()]; step--; continue; }
             // 流读到一半断了：重发这一步；服务返回的错误和用户中止直接抛出
             if (err instanceof LlmError || ev.signal?.aborted || retries++ >= 2) throw err;
             continue;
           }
           const msg: Message = { role: 'assistant', content: m.text || null, ...(m.tool_calls.length && { tool_calls: m.tool_calls }), ...(m.reasoning && { reasoning_content: m.reasoning }) };
           if (m.finish === 'content_filter') { rollback(); return '这个请求模型无法处理，请换一种说法。'; }
-          if (!m.tool_calls.length) { history.push(msg); return m.text; }
+          if (!m.tool_calls.length) { history.push(msg); turns.push({ q: text, a: m.text }); return m.text; }
           // 参数在长度上限处被截断时不能执行
           if (m.finish === 'length') { rollback(); throw new Error('回答过长被截断，请把任务拆小一些'); }
           history.push(msg);
@@ -108,7 +115,7 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
             if (ev.signal?.aborted) { history.push({ role: 'tool', tool_call_id: c.id, content: '用户已停止，未执行' }); continue; }
             let input: unknown;
             try { input = JSON.parse(c.function.arguments || '{}'); } catch { input = undefined; }
-            const r = await toolset.run(c.function.name, input);
+            const r = await toolset.run(c.function.name, input, ev.onStart);
             ev.onStep?.(r.step);
             history.push({ role: 'tool', tool_call_id: c.id, content: r.isError ? `出错：${r.content}` : r.content });
           }
@@ -122,6 +129,7 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
           if (err.status === 401 || err.status === 403) throw new Error('模型服务认证失败，请检查网关配置或重新登录');
           if (err.status === 429) throw new Error('模型服务繁忙，请稍后再试');
           if ([502, 503, 504].includes(err.status)) throw new Error('连不上模型服务，请检查网络或网关地址');
+          if (tooLong(err.message)) throw new Error('内容太多，模型放不下。请把问题问得具体一些，或新开一个对话');
           throw new Error(`模型服务出错（${err.status}）：${err.message}`);
         }
         if (err instanceof TypeError) throw new Error('连不上模型服务，请检查网络或网关地址');
