@@ -135,8 +135,15 @@ function addCalc(c: DataCtx, rows: Row[], foot: Row | null, keyOf: (r: Row) => s
 export const hasData = (d: WidgetData) => d.rows.some(r => d.cols.some(c => (c.m || c.self || c.pct) && !c.diff && r[c.key] != null)) || (!!d.text && !d.rows.length);
 /** 区间内的全部时间点，加上查询结果里多出来的点（数据源按别的规则切周时） */
 const timeAxis = (c: DataCtx, g: Grain, rows: Row[], range = c.range) => {
-  // 小时、分钟：只补到最后一个有数据的点，不画出还没到的时间
-  if (g === 'hour' || g === 'minute') { const xs = rows.map(r => r[g] as string).sort(); return xs.length ? periods({ from: xs[0].slice(0, 10), to: xs.at(-1)!.slice(0, 10) }, g, 4000).filter(x => x >= xs[0] && x <= xs.at(-1)!) : []; }
+  // 小时、分钟：从第一个有数据的点补到最后一个，不画出还没到的时间；跨天的空档（夜间、周末）只留一个空点，线在这里断开
+  if (g === 'hour' || g === 'minute') {
+    const xs = [...new Set(rows.map(r => r[g] as string))].sort();
+    return xs.flatMap((x, i) => {
+      const next = xs[i + 1], out = [x];
+      for (let v = next && shiftPeriod(x, g, 1); v < next; v = shiftPeriod(v, g, 1)) { out.push(v); if (next.slice(0, 10) !== x.slice(0, 10)) break; }
+      return out;
+    });
+  }
   return [...new Set([...periods(range, g), ...rows.map(r => r[g] as string)])].sort();
 };
 const needs = (c: DataCtx, fn: CalcFn) => calcList(c.w, c.ds, c.m).some(x => x.fn === fn);
@@ -155,7 +162,7 @@ function otherRow(c: DataCtx, total: Row, top: Row[], k: string): Row {
   return o;
 }
 
-/** 默认顺序：时间按先后；有固定取值的按登记的顺序；其他按第一个指标降序。组件设置了 sort 时按它 */
+/** 默认顺序：时间按先后；有固定取值的按登记的顺序（排行榜除外，它总是按数值排名次）；其他按第一个指标降序。组件设置了 sort 时按它 */
 function orderRows(c: DataCtx, rows: Row[], lv: string): Row[] {
   const s = c.st.sort ?? c.w.sort, cmp = (a: unknown, b: unknown) => (a == null ? 1 : b == null ? -1 : a < b ? -1 : a > b ? 1 : 0);
   if (isTime(lv) && (!s || s.key === lv)) return [...rows].sort((a, b) => cmp(a[lv], b[lv]) * (s?.desc ? -1 : 1));
@@ -167,7 +174,7 @@ function orderRows(c: DataCtx, rows: Row[], lv: string): Row[] {
     const sum = new Map([...groupBy(rows, lv)].map(([k, xs]) => [k, xs.reduce((t, r) => t + (r[s.key] ?? 0), 0)]));
     return [...rows].sort((a, b) => (sum.get(a[lv])! - sum.get(b[lv])!) * (s.desc ? -1 : 1));
   }
-  if (c.ds.dims[lv]?.values) return [...rows].sort((a, b) => at(a[lv]) - at(b[lv]));
+  if (c.ds.dims[lv]?.values && c.w.type !== 'rank') return [...rows].sort((a, b) => at(a[lv]) - at(b[lv]));
   return orderBy(rows, lv, c.m[0], !!c.w.series);
 }
 const orderBy = (rows: Row[], lv: string, m: string, split: boolean) => {
@@ -293,13 +300,15 @@ export const builtinWidgets: Record<string, WidgetType> = {
       ]);
       const now = cur.rows[0], a = pop?.rows[0], b = yoy?.rows[0], notes = notesOf(c, [], [cur]);
       const extra = [['ytd', '年累计', ytd], ['mtd', '月累计', mtd]] as const;
+      // 迷你趋势的时间轴补齐，没有数据的点是空的；最后一期没过完时注明，界面上画成虚线
+      const sg = n > 1 ? g : 'hour', at = new Map(sp?.rows.map(r => [r[sg] as string, r]) ?? []), axis = sp ? timeAxis(c, sg, sp.rows) : [], partial = partialOf(c, sg, axis);
       return c.out(
         [{ key: 'label', label: '指标' }, { key: 'value', label: '本期', self: true }, { key: 'pop', label: '环比', diff: true, self: true }, { key: 'yoy', label: '同比', diff: true, self: true }, ...extra.filter(x => x[2]).map(([key, label]) => ({ key, label, self: true }))],
         now ? c.m.map(k => ({
-          key: k, label: c.mcol(k).label, m: k, value: now[k], pop: delta(now[k], a?.[k], isPp(c.ds, k)), yoy: delta(now[k], b?.[k], isPp(c.ds, k)), spark: sp?.rows.map(r => r[k]) ?? [],
+          key: k, label: c.mcol(k).label, m: k, value: now[k], pop: delta(now[k], a?.[k], isPp(c.ds, k)), yoy: delta(now[k], b?.[k], isPp(c.ds, k)), spark: axis.map(x => at.get(x)?.[k] ?? null),
           ...Object.fromEntries(extra.filter(([f, , r]) => r && cs.some(x => x.fn === f && x.m === k)).map(([f, , r]) => [f, r!.rows[0]?.[k] ?? null]))
         })) : [],
-        [cur, pop, yoy, sp, ytd, mtd], { compare: { ...(pr && { pop: pr }), ...(yr && { yoy: yr }) }, ...(notes.length && { notes }) });
+        [cur, pop, yoy, sp, ytd, mtd], { compare: { ...(pr && { pop: pr }), ...(yr && { yoy: yr }) }, ...(partial && { partial }), ...(notes.length && { notes }) });
     }
   },
   gauge: {
@@ -352,7 +361,8 @@ export const builtinWidgets: Record<string, WidgetType> = {
     check(w, { at }) { if ((w.dims?.length ?? 0) ? w.measures!.length !== 1 : w.measures!.length < 2) fail(`${at}漏斗图要么 1 个维度加 1 个指标，要么不放维度、放 2 个以上指标`); },
     async data(c) {
       const steps = (rows: { step: string; value: number | null; m: string }[], rs: QueryResult[]) => {
-        const out = rows.map((r, i) => ({ ...r, rate: i && rows[i - 1].value ? (r.value ?? 0) / rows[i - 1].value! : null, all: i && rows[0].value ? (r.value ?? 0) / rows[0].value : null }));
+        // 有负数时转化率没有意义，留空
+        const part = (a: number | null, b: number | null) => ((a ?? 0) >= 0 && (b ?? 0) > 0 ? (a ?? 0) / b! : null), out = rows.map((r, i) => ({ ...r, rate: i ? part(r.value, rows[i - 1].value) : null, all: i ? part(r.value, rows[0].value) : null }));
         return c.out([{ key: 'step', label: '步骤' }, { key: 'value', label: '数量', self: true }, { key: 'rate', label: '上一步转化率', pct: true }, { key: 'all', label: '总转化率', pct: true }], out, rs, { level: c.w.dims?.[0] });
       };
       if (c.w.dims?.length) { const r = await grouped(c), d = r.level!; return { ...steps(r.rows.map(x => ({ step: x[d], value: x[c.m[0]], m: c.m[0] })), []), sql: r.sql }; }
@@ -368,7 +378,7 @@ export const builtinWidgets: Record<string, WidgetType> = {
     },
     async data(c) {
       const k = c.m[0], r = c.w.dims?.length ? await grouped(c) : null, one = r ? null : await c.q({});
-      const items = r ? r.rows.map(x => ({ step: x[r.level!] as string, value: (x[k] ?? 0) as number, m: k })) : c.m.map(m => ({ step: c.mcol(m).label, value: (one!.rows[0]?.[m] ?? 0) as number, m }));
+      const items = r ? r.rows.map(x => ({ step: x[r.level!] as string, value: (x[k] ?? 0) as number, m: k })) : c.m.some(m => one!.rows[0]?.[m] != null) ? c.m.map(m => ({ step: c.mcol(m).label, value: (one!.rows[0][m] ?? 0) as number, m })) : [];
       let acc = 0;
       const rows: Row[] = items.map(x => { const from = acc; acc += x.value; return { ...x, from, to: acc }; });
       if (rows.length) rows.push({ step: '合计', value: acc, from: 0, to: acc, m: k, _total: true });

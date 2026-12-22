@@ -13,7 +13,7 @@ export function csvCell(v: unknown): string {
 }
 /** 带 BOM 的 UTF-8，Excel 双击打开中文不乱码。数字保留原值，方便再计算 */
 export async function csvBlob(e: Engine, g: Got, j?: Job): Promise<Blob> {
-  const t = tableOf(e, g, { all: true }), cells = dimCells(t), parts: string[] = ['\ufeff'], line = (xs: unknown[]) => xs.map(csvCell).join(',') + '\r\n';
+  const t = tableOf(e, g), cells = dimCells(t), parts: string[] = ['\ufeff'], line = (xs: unknown[]) => xs.map(csvCell).join(',') + '\r\n';
   // 透视的列名带上列取值，一行表头就能看懂
   let buf = line(t.cols.map(c => (t.groups && c.head ? c.label : colLabel(t, c))));
   for (let i = 0; i < t.rows.length; i++) {

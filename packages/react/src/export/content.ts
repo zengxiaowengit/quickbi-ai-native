@@ -1,5 +1,7 @@
 // 导出和打印共用的内容：看板分成几段（公共区、各页签）、每个组件的数据、查询条件和数据范围的说法。
 import { areaWidgets, BIError, isActive, layoutRects, PRESETS, type Engine, type Filter, type PlacedControl, type Range, type Rect, type RowsQuery, type ViewState, type WidgetData, type WidgetDef } from '@anbi/core';
+import { renderers } from '../widgets/registry';
+import { openRows } from '../widgets/rows';
 import { orCancel, pool, type Job } from './job';
 
 export interface Section { tab: string | null; title: string; /** 从上到下、从左到右 */ widgets: { w: WidgetDef; r: Rect }[] }
@@ -79,15 +81,17 @@ export interface Got {
 const BATCH = 50_000;
 export const stateOf = (e: Engine, g: Got): ViewState => (g.behind ? { drill: [] } : e.vs(g.w.id));
 /**
- * 取一个组件的数据。明细表要全部行（最多 limit 行），不是当前页；q 有值时取的是它背后的明细行。
+ * 取一个组件的数据，最多 limit 行。明细表要全部行，不是当前页；rows 有值时取的是它背后的明细行。
+ * paper：打印和图片用。交叉表只要现在展开的行；图表不截，少几行数据画出来就是错的。
  * 5 万行以内一次拿全：排序里有并列时，分几次查会漏行或重复。上限调得更大时才分批。
  */
-export async function load(e: Engine, w: WidgetDef, limit: number, j?: Job, q?: RowsQuery): Promise<Got> {
+export async function load(e: Engine, w: WidgetDef, limit: number, { job: j, rows: q, paper }: { job?: Job; rows?: RowsQuery; paper?: boolean } = {}): Promise<Got> {
   const x = e.eff(w), st = e.vs(w.id);
   if (!q && x.type !== 'detail') {
-    const d = await orCancel(e.widgetData(w), j), n = d.rows.length;
+    const d = await orCancel(e.widgetData(w), j);
     if (d.error) throw new BIError(d.error);
-    return n > limit ? { w, x, d: { ...d, rows: d.rows.slice(0, limit) }, total: n } : { w, x, d };
+    const rows = paper && x.type === 'cross' ? openRows(d.rows, x, st.open) : d.rows, cut = rows.length > limit && !(paper && renderers[x.type]?.kind === 'chart');
+    return { w, x, d: { ...d, rows: cut ? rows.slice(0, limit) : rows }, ...(cut && { total: rows.length }) };
   }
   const hidden = new Set(st.hidden), sort = q ? q.sort : st.sort ?? x.sort, fields = q ? q.fields : [...(x.dims ?? []), ...(x.measures ?? []).filter(k => !hidden.has(k))];
   const more = (offset: number) => orCancel(e.detailRows({ widget: w.id, filters: q?.filters, range: q?.range, fields, sort: sort && (!fields || fields.includes(sort.key)) ? sort : undefined, offset, limit: Math.min(BATCH, limit - offset) }), j);
@@ -102,10 +106,10 @@ export async function load(e: Engine, w: WidgetDef, limit: number, j?: Job, q?: 
   return { w: def, x: def, d, behind: true, ...cut };
 }
 /** 取多个组件的数据，出错的单独记下原因，不影响别的 */
-export const loadAll = (e: Engine, ws: WidgetDef[], limit: (w: WidgetDef) => number, j: Job): Promise<Got[]> => {
+export const loadAll = (e: Engine, ws: WidgetDef[], limit: (w: WidgetDef) => number, j: Job, paper = false): Promise<Got[]> => {
   let done = 0;
   return pool(ws, 5, async w => {
-    const g = await load(e, w, limit(w), j).catch((err: Error): Got => { if (j.signal.aborted) throw new BIError('已取消导出'); return { w, x: e.eff(w), d: { cols: [], rows: [], sql: '' }, error: err.message }; });
+    const g = await load(e, w, limit(w), { job: j, paper }).catch((err: Error): Got => { if (j.signal.aborted) throw new BIError('已取消导出'); return { w, x: e.eff(w), d: { cols: [], rows: [], sql: '' }, error: err.message }; });
     j.step(++done, ws.length, `正在取数：${done} / ${ws.length} 个组件`);
     return g;
   });
