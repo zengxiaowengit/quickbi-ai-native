@@ -5,6 +5,7 @@
 //   GET  /config/history?key=                  文档历史           GET  /config/version?key=&v=  某个版本
 //   GET  /config/deleted?kind=                 回收站             GET|POST /config/releases   发布标签
 //   GET  /config/audit?limit=&before=          操作审计           GET  /config/events      变更推送（SSE）
+//   GET  /lineage?table=&column=&dataset=      血缘：库表字段 → 数据集 → 看板 → 图，给中台拉取
 //   GET|PUT /prefs                             个人偏好           POST /track              记下打开看板、导出
 //   POST /shares、GET /shares/<id>             分享链接：保存；打开（过期 410），返回要显示的看板和数据集
 //   POST /data/date-range|values|tree|query|detail|scope           查询服务
@@ -17,7 +18,7 @@
 //   POST /llm/chat/completions | /llm/v1/messages  页面助手的模型转发（配置了 llm 时，按上游格式二选一），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type TrackEvent, type User, type WidgetType } from '@anbi/core';
+import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, lineage, resolveShare, type CommandDef, type ConfigEvent, type DocKind, type Settings, type TrackEvent, type User, type WidgetType } from '@anbi/core';
 import type { DataService } from './data';
 import { ASK_TOOL, createAsk } from './ask';
 import { handleMcp } from './mcp';
@@ -201,6 +202,11 @@ export function createApi(o: ApiOptions) {
         clients.set(res, view);
         req.on('close', () => clients.delete(res));
         return;
+      }
+      // 给中台拉取：库表字段 → 数据集 → 看板 → 图。没有编辑权限的只看得到已发布的
+      case 'GET /lineage': {
+        const edit = await can(user, 'edit', req), c = viewOf(await r.load(), { edit }).config, s = (k: string) => q.get(k) || undefined;
+        return send(res, 200, lineage(edit ? c : { ...c, published: c.dashboards }, { table: s('table'), column: s('column'), dataset: s('dataset') }));
       }
       case 'GET /prefs': return send(res, 200, { prefs: await r.getPrefs(user) });
       case 'PUT /prefs': await r.setPrefs(user, await body()); return send(res, 200, { ok: true });

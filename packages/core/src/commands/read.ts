@@ -1,12 +1,14 @@
 // 读取类命令：只返回数据，不改变页面，也不改配置。
 import { checkBoard } from '../check';
 import { docKey, parseKey } from '../docs';
+import { describeSql, draftDataset } from '../draft';
+import { lineage, type LineageQuery } from '../lineage';
 import { derived, NATURE_NAME, TIME_AGG_NAME, timeAggOf } from '../measure';
 import { A, B, I, O, S } from '../schema';
 import { embedCode, MAX_SHARE_WIDGETS } from '../share';
 import { isActive } from '../sql';
-import { tablesOf } from '../sql-check';
-import type { Dashboard, Dataset, DocKind, Filter, Range, ShareBody, SortSpec, WidgetDef } from '../types';
+import { checkSql, tablesOf } from '../sql-check';
+import type { AccessRequest, Dashboard, Dataset, DocKind, Filter, Range, ShareBody, SortSpec, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, grainsOf, isTime, TABLE_RE } from '../validate';
 import { boardDiff, boardsUsing, DID, FILTERS, keyOf, KIND, RANGE, round, TIME_AGG, title, usedSets, WID, type CommandDef } from './shared';
@@ -72,6 +74,37 @@ export const readCommands: Record<string, CommandDef> = {
       return e.source.table(a.table);
     }
   },
+  draft_dataset: {
+    kind: 'read', board: false, title: '生成数据集草稿',
+    desc: '给一张表或一条 SELECT（二选一），按登记的说明自动生成完整的数据集定义（维度、指标、中文名、单位、数值性质、能不能相加、编码、上下级、粒度），返回 dataset 和 notes（需要核对的判断）。不会保存：先核对 notes、用 preview_data 看几行，再用 save_dataset 保存。表里算好的比率，如果同表有分子分母，会直接改成公式。',
+    params: O({ table: S('库名.表名'), sql: S('一条 SELECT，表写全库名.表名，表达式要用 AS 起名，要输出一个日期列') }),
+    say: a => a.table ?? 'SQL',
+    async run(a: { table?: string; sql?: string }, e) {
+      if (!a.table === !a.sql) fail('table、sql 给其中一个');
+      const { table, preview } = e.source;
+      if (!table || (a.sql && !preview)) fail('当前查询服务不支持读取表详情，请手动填写数据集');
+      if (a.table && !TABLE_RE.test(a.table)) fail('表名应为 库名.表名');
+      let made: ReturnType<typeof draftDataset>, names = [a.table!];
+      if (a.sql) {
+        names = checkSql(a.sql).tables;
+        // 列和类型以实际查出来的为准；引用的表读不到说明时，只是带不出中文名
+        const [p, metas] = await Promise.all([preview!({ sql: a.sql }, 20), Promise.all(names.map(n => table!(n).catch(() => null)))]), { meta, lost } = describeSql(a.sql, p.columns, metas.filter(x => x != null));
+        made = draftDataset(meta, { sql: a.sql.trim(), lost });
+        made.notes.push(...(p.warnings ?? []), ...(p.rows.length ? [] : ['这条 SQL 现在没有查到数据，字段类型是猜的']));
+      } else made = draftDataset(await table!(a.table!));
+      const { dataset, notes } = made, used = Object.values(e.conf.datasets).filter(d => names.every(n => tablesOf(d).includes(n))), id = dataset.id;
+      for (let i = 2; Object.hasOwn(e.conf.datasets, dataset.id); i++) dataset.id = `${id.slice(0, 28)}_${i}`;
+      return { dataset, notes: [...(used.length ? [`已经有数据集用${names.length > 1 ? '这几张' : '这张'}表：${used.map(d => `${d.title}（${d.id}）`).join('、')}，能用就不用新建`] : []), ...notes] };
+    }
+  },
+  list_lineage: {
+    kind: 'read', board: false, title: '查看影响范围',
+    desc: '列出库表和字段 → 数据集（负责人）→ 看板（是否已发布）→ 图和查询条件。用来回答“改这张表、这个字段会影响谁”。SQL 数据集里确定不了来源的字段只到表这一级（column 为 null）。不写条件时列出全部。',
+    params: O({ table: S('库名.表名'), column: S('列名，配合 table 用'), dataset: S('数据集 id') }),
+    say: a => [a.table, a.column, a.dataset].filter(Boolean).join(' '),
+    // 只能看的人手里的看板就是已发布的内容
+    run: (a: LineageQuery, e) => lineage(e.canEdit ? e.conf : { ...e.conf, published: e.conf.dashboards }, a.dataset ? { ...a, dataset: e.dataset(a.dataset).id } : a)
+  },
   preview_data: {
     kind: 'read', board: false, title: '预览数据', desc: '保存数据集之前看前几行：给表名、一条 SELECT，或完整的数据集定义（还没保存的）。返回字段、数据、实际执行的 SQL 和提醒（如不能按日期裁剪分区）。用当前用户自己的权限查。',
     params: O({ table: S('库名.表名'), sql: S('一条 SELECT'), dataset: { type: 'object', description: '数据集定义，写法同 save_dataset' }, limit: I('行数，默认 20', 1, 100) }),
@@ -92,6 +125,13 @@ export const readCommands: Record<string, CommandDef> = {
       const ids = a.dataset ? [e.dataset(a.dataset).id] : usedSets(e.board());
       return { datasets: await Promise.all(ids.map(async id => ({ dataset: id, title: e.dataset(id).title, ...(await e.source.scope!(id, !a.dataset || (e.hasBoard() && usedSets(e.board()).includes(id)) ? e.state.dash : undefined)) }))) };
     }
+  },
+  request_access: {
+    kind: 'read', board: false, title: '申请数据权限',
+    desc: '替当前用户提交一条真实的权限申请，由表负责人审批。提交前要先和用户确认用途和有效期。只要多看一些行（如再看一个分公司）时写 dim 和 values。已经有权限时不会重复提交。',
+    params: O({ table: S('库名.表名'), purpose: S('申请的用途，审批人据此判断'), days: I('有效期天数，如 30、90；0 表示长期', 0, 3650), dim: S('按哪个维度多看一些行，见 get_data_scope 的 dim'), values: A(S('取值')) }, ['table', 'purpose', 'days']),
+    say: a => `${a.table}${a.values?.length ? `：${a.values.join('、')}` : ''}`,
+    run: (a: AccessRequest, e) => (e.source.requestAccess ? e.source.requestAccess(a) : fail('当前环境不能在这里申请权限，请联系数据平台'))
   },
   query_data: {
     kind: 'read', board: false, title: '查询数据',

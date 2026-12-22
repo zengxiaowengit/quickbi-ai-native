@@ -278,7 +278,7 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
         if (dateField && meta?.partitions?.length && !meta.partitions.includes(dateField)) warnings.push(`日期列 ${dateField} 不是分区列（分区列是 ${meta.partitions.join('、')}），每次查询都会扫描全部数据，会比较慢`);
         const sql = toPreviewSql(from, { dateField, date: day, limit: n }), known = new Map((meta?.columns ?? []).map(c => [c.name, c])), rows = numeric(await run(sql, ctx, ds ?? undefined), [...known.values()].filter(c => NUMERIC.test(c.type)).map(c => c.name));
         const names = rows.length ? Object.keys(rows[0]) : meta?.columns.map(c => c.name) ?? info?.columns ?? [];
-        const guess = (k: string): string => { const v = rows.find(r => r[k] != null)?.[k]; return typeof v === 'number' ? 'DOUBLE' : typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? 'DATE' : typeof v === 'string' && /^\d{4}-\d\d-\d\d \d\d:/.test(v) ? 'DATETIME' : 'VARCHAR'; };
+        const guess = (k: string): string => { const v = rows.find(r => r[k] != null)?.[k]; return typeof v === 'number' || (typeof v === 'string' && /^-?\d+\.\d+$/.test(v)) ? 'DOUBLE' : typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? 'DATE' : typeof v === 'string' && /^\d{4}-\d\d-\d\d \d\d:/.test(v) ? 'DATETIME' : 'VARCHAR'; };
         const columns: Column[] = names.map(k => known.get(k) ?? { name: k, type: guess(k) });
         // 登记的表粒度和实际对不上时，不能相加的指标会算错
         if (ds?.grain?.length && ds.table && day) {

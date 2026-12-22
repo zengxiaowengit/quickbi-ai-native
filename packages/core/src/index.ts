@@ -10,6 +10,8 @@ export { boardControls, controlLabel, expandControl, inScope, mapField, mapFilte
 export { evalExpr, exprRefs, exprSql, parseExpr, type Expr } from './formula';
 export { additive, additiveOverTime, AGG_NAME, blockedReason, derived, expandMeasures, fillDerived, NATURE_NAME, refsOf, spansDays, sumRows, TIME_AGG_NAME, timeAggOf } from './measure';
 export { checkSql, tablesOf } from './sql-check';
+export { describeSql, draftDataset } from './draft';
+export { controlFields, lineage, widgetFields, type Lineage, type LineageQuery } from './lineage';
 export { builtinWidgets, calcList, CALC_NAME, hasData, type WidgetType, type DataCtx, type CheckCtx } from './widgets';
 export { canCalc, checkConfig, checkControl, checkDashboard, checkDataset, checkFilterDef, checkMenu, checkWidget, datasetOf, dimsOf, grainsOf, seriesDims, MAX_CONTROLS, MAX_SERIES, MAX_TABS, MAX_WIDGETS, WIDGET_KEYS, STYLE_KEYS, ID_RE, TABLE_RE, type Catalog } from './validate';
 export { docKey, parseKey, docsOf, docOf, putDoc, fromDocs, changedKeys, docTitle, emptyConfig, MENU_KEY, DOC_KINDS, DOC_NAMES } from './docs';
