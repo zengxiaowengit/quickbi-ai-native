@@ -1,7 +1,8 @@
 // 导出的入口：内核的 export_widget / export_dashboard 命令通过这里存成文件或打开打印窗口。
-// 真正干活的代码在 export/ 下，用到时才加载，不拖慢打开看板。下载方式可由接入方替换（例如在 Claude 工件里用 downloads 能力）。
+// 真正干活的代码在 export/ 下，用到时才加载，不拖慢打开看板。下载方式可由接入方替换。
 import { BIError, type Engine, type ExportResult, type Host, type WidgetDef } from '@anbi/core';
 import { startJob, type Job } from './export/job';
+import { load } from './load';
 
 export type Download = (filename: string, blob: Blob) => Promise<void>;
 
@@ -33,12 +34,12 @@ export function createHost(e: Engine, o: HostOptions): Host {
   };
   return {
     save: (w: WidgetDef, format, rows) => once(`正在导出「${w.title}」${rows ? '的明细' : ''}`, async j => {
-      if (format === 'png') return (await import('./export/image')).saveImage(e, w, { dl, job: j });
-      return (await import('./export/files')).saveWidget(e, w, format, { dl, job: j }, rows);
+      if (format === 'png') return (await load(import('./export/image'))).saveImage(e, w, { dl, job: j });
+      return (await load(import('./export/files'))).saveWidget(e, w, format, { dl, job: j }, rows);
     }),
     saveBoard: (format, p) => once(format === 'pdf' ? '正在准备打印' : `正在导出「${e.board().title}」`, async j => {
-      if (format === 'pdf') return (await import('./export/pages')).printBoard(e, { portrait: p?.portrait, job: j });
-      return (await import('./export/files')).saveBook(e, { dl, job: j });
+      if (format === 'pdf') return (await load(import('./export/pages'))).printBoard(e, { portrait: p?.portrait, job: j });
+      return (await load(import('./export/files'))).saveBook(e, { dl, job: j });
     })
   };
 }

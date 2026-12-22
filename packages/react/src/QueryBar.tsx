@@ -1,9 +1,8 @@
 // 查询条件：先改草稿，点“查询”才生效；“重置”恢复看板的默认条件。看板的条件在前，当前页签自己的在后。
 // 一行放不下时收进“更多条件”；窄屏只露第一个，其余在底部面板里。编辑模式下直接在这里添加、拖动、设置。
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { MAX_CONTROLS, type Filter, type PlacedControl } from '@anbi/core';
 import { useEngine, useUI } from './context';
-import { AddControl, ControlSettings } from './edit/ControlSettings';
 import { startDrag } from './edit/drag';
 import { childrenOf, detail, fromState, isEmpty, reach, summary, toFilter, valueKey, type Value } from './controls/model';
 import { DatePanel } from './controls/DatePanel';
@@ -11,6 +10,7 @@ import { ListPanel } from './controls/ListPanel';
 import { Sheet } from './controls/Sheet';
 import { TreePanel } from './controls/TreePanel';
 import { Icon } from './icons';
+import { AddControl, ControlSettings } from './load';
 import { Popover } from './Popover';
 
 /** 草稿：base 是改的时候这个条件原来的样子。原来的样子变了（AI 改了、换了看板），这条草稿就作废 */
@@ -137,8 +137,8 @@ export function QueryBar({ at = 'all' }: { at?: 'all' | 'board' | 'tab' }) {
       </div>}
       {popped && pop && (pop.miss ? <Popover anchor={pop.el} onClose={closed} label="不受影响的图"><MissList r={reach(e, popped)} /></Popover>
         : <Popover anchor={pop.el} onClose={closed} label={`选择${e.controlLabel(popped)}`}><div className="qpop">{panel(popped, () => closed(true))}</div></Popover>)}
-      {adding && <AddControl anchor={adding.el} tab={adding.tab} onClose={() => setAdding(null)} onAdded={id => { setAdding(null); setSetting(id); }} />}
-      {setting && <ControlSettings key={setting} id={setting} onClose={() => setSetting(null)} />}
+      {adding && <Suspense><AddControl anchor={adding.el} tab={adding.tab} onClose={() => setAdding(null)} onAdded={id => { setAdding(null); setSetting(id); }} /></Suspense>}
+      {setting && <Suspense><ControlSettings key={setting} id={setting} onClose={() => setSetting(null)} /></Suspense>}
     </section>
   );
 }

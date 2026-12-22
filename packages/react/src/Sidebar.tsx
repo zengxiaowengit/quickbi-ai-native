@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'r
 import { Library } from './canvas/Library';
 import { movedIndex } from './canvas/geometry';
 import { useEditing, useEngine, useSide, useUI, type MenuEntry } from './context';
-import { deleteBoard } from './edit/Panels';
+import { deleteBoard } from './edit/kit';
 import { Icon } from './icons';
 
 /** 拖动时要放到哪：看板放进目录 g 的第 i 个前面；目录（board 为空）放到第 i 个前面 */

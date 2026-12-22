@@ -8,11 +8,11 @@ import { CheckPanel } from './CheckPanel';
 import { HistoryPanel } from './HistoryPanel';
 import { ConnectPanel } from '../Connect';
 import { SharePanel } from './SharePanel';
+import { deleteBoard } from './kit';
 import { WidgetEditor } from './WidgetEditor';
 
-export function Panels({ panel }: { panel: Panel | null }) {
+export function Panels({ panel }: { panel: Panel }) {
   const e = useEngine(), ui = useUI(), close = () => ui.panel(null);
-  if (!panel) return null;
   switch (panel.kind) {
     case 'widget': return e.hasBoard() ? <WidgetEditor key={panel.id ?? '_new'} id={panel.id} onClose={close} /> : null;
     case 'widgets': return e.hasBoard() ? <BatchEditor ids={panel.ids} onClose={close} /> : null;
@@ -25,9 +25,4 @@ export function Panels({ panel }: { panel: Panel | null }) {
     case 'connect': return ui.connect ? <ConnectPanel o={ui.connect} onClose={close} /> : null;
     case 'share': return e.hasBoard() && e.store.createShare ? <SharePanel widget={panel.widget} onClose={close} /> : null;
   }
-}
-
-/** 删除看板：确认后执行 delete_dashboard（进回收站，可撤销） */
-export async function deleteBoard(ui: ReturnType<typeof useUI>, title: string, id: string) {
-  if (await ui.confirm({ title: `删除看板「${title}」`, text: '删除后进回收站，可以撤销，也可以在“历史版本 → 回收站”里恢复。', ok: '删除', danger: true })) await ui.act('delete_dashboard', { dashboard: id });
 }

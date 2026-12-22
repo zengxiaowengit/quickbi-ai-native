@@ -1,5 +1,5 @@
 // 展示端入口组件。接入方只需要：createEngine(...) 得到引擎，然后 <Anbi engine={engine} />。
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Engine, ThemeMode } from '@anbi/core';
 import { docTitle, docOf } from '@anbi/core';
 import { Board } from './canvas/Board';
@@ -9,9 +9,9 @@ import { Stage, StageContext } from './canvas/stage';
 import { EngineContext, SideContext, UIContext, useEngine, type Anchor, type ConfirmRequest, type ConnectOptions, type MenuEntry, type Panel, type ShareView, type Side, type UI } from './context';
 import { WidgetDialog } from './Dialog';
 import { Confirm } from './edit/kit';
-import { Panels } from './edit/Panels';
 import { createHost, type Download } from './exporter';
 import { EditBar, Head } from './Head';
+import { Panels, warmUp } from './load';
 import { Menu } from './Popover';
 import { PublishDialog } from './Publish';
 import { AccessDialog } from './scope';
@@ -132,6 +132,8 @@ function Shell(p: AnbiProps) {
     if (st !== 'published') showToast(st === 'new' ? '这个看板还没发布，看的人看不到它' : '修改已经保存在草稿里，看的人还看不到', { label: '去发布', run: () => setPanel({ kind: 'publish' }) });
   }, [e, s.layout.edit, showToast]);
 
+  useEffect(() => (e.canEdit && !share ? warmUp() : undefined), [e, share]);
+
   // 还有修改没保存到配置库时，关页面前提醒
   useEffect(() => {
     const warn = (ev: BeforeUnloadEvent) => { if (e.dirty() || e.saveState === 'saving') ev.preventDefault(); };
@@ -200,7 +202,7 @@ function Shell(p: AnbiProps) {
         </div>
         {has && <SelectBar />}
         {has && <WidgetDialog />}
-        <Panels panel={panel} />
+        {panel && <Suspense><Panels panel={panel} /></Suspense>}
         {panel?.kind === 'publish' && has && <PublishDialog onClose={() => setPanel(null)} />}
         {panel?.kind === 'access' && <AccessDialog dataset={panel.dataset} onClose={() => setPanel(null)} />}
         {ask && <Confirm o={ask.o} done={ask.done} />}

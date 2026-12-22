@@ -76,6 +76,11 @@ export function Confirm({ o, done }: { o: ConfirmRequest; done(ok: boolean): voi
   );
 }
 
+/** 删除看板：确认后执行 delete_dashboard（进回收站，可撤销） */
+export async function deleteBoard(ui: ReturnType<typeof useUI>, title: string, id: string) {
+  if (await ui.confirm({ title: `删除看板「${title}」`, text: '删除后进回收站，可以撤销，也可以在“历史版本 → 回收站”里恢复。', ok: '删除', danger: true })) await ui.act('delete_dashboard', { dashboard: id });
+}
+
 // ———————————————————— 命令 ————————————————————
 
 /** 以“用户”身份执行命令，错误显示在弹窗里（弹窗盖住了页面的提示条） */
