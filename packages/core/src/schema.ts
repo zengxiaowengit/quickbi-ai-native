@@ -11,6 +11,8 @@ export interface Schema {
   properties?: Record<string, Schema>;
   required?: string[];
   additionalProperties?: boolean;
+  /** 给模型看的简写。结构很大、又在多条命令里出现的参数用它，工具清单短很多；校验仍按完整的结构 */
+  brief?: Schema;
 }
 
 export const S = (description: string, x: Schema = {}): Schema => ({ type: 'string', description, ...x });
@@ -40,5 +42,13 @@ export function check(s: Schema, v: unknown, at = '参数'): void {
   }
 }
 
-/** 去掉 undefined，导出给模型的 schema 更短 */
-export const compact = (s: Schema): Schema => JSON.parse(JSON.stringify(s));
+/** 导出给模型的写法：有简写的用简写，去掉 undefined 和只有校验用得到的项。模型每次都要读完整份工具清单，越短越好 */
+export function compact({ brief, additionalProperties: _a, properties, items, required, ...rest }: Schema): Schema {
+  if (brief) return compact(brief);
+  return {
+    ...(JSON.parse(JSON.stringify(rest)) as Schema),
+    ...(items && { items: compact(items) }),
+    ...(properties && { properties: Object.fromEntries(Object.entries(properties).map(([k, v]) => [k, compact(v)])) }),
+    ...(required?.length && { required })
+  };
+}

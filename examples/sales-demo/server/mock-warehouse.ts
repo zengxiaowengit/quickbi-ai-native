@@ -222,9 +222,9 @@ export function createMockExecute(o: MockOptions = {}) {
     const none = (t: string) => new QueryError('no_table', `示例数仓里没有表 ${t}`, { table: t }), show = /^\s*SHOW FULL COLUMNS FROM ([\w.`]+)/i.exec(sql)?.[1].replace(/`/g, '');
     if (show) { if (!TABLES[show]) throw none(show); return TABLES[show].map(c => ({ Field: c.name, Type: c.type, Comment: c.comment })); }
     if (sql.includes(CONTACT_TABLE)) throw new QueryError('no_access', `你还没有权限查 ${CONTACT_TABLE}，可以先申请`, { table: CONTACT_TABLE });
-    // 行策略：打开人只能看一部分时，改写表名；公共账号不受限
+    // 三段表名去掉 catalog。行策略：打开人只能看一部分时，改写表名；公共账号不受限
     const scope = ctx?.as === 'platform' ? undefined : USER_SCOPE[ctx?.user.id ?? ''];
-    let q = sql;
+    let q = sql.replace(/(?<!')\bdefault_catalog\./g, '');
     if (scope) for (const [t, c, dim] of ROW_RULES) q = q.replace(new RegExp(`(?<!')\\b${t}\\b`, 'g'), `(SELECT * FROM ${t} WHERE ${c} IN (${(scope[dim] ?? []).map(v => `'${v}'`).join(', ')}))`);
     session = ctx?.as === 'platform' ? { user: 'anbi_public', roles: ['scope_all'] } : { user: ctx?.user.id ?? '', roles: scope ? [] : ['scope_all'] };
     try { return runOn(db, q); }

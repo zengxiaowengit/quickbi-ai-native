@@ -12,17 +12,19 @@ const INFO: Record<string, Info> = {
   [CUSTOMER_TABLE]: { title: '客群日汇总', desc: '成交客户数、新客数和成交金额，按年龄、性别、客户分层划分', grain: '每天每个城市每个客群一行', owner: '零售业务数据组', words: '客群 新客 年龄' },
   [FUND_TABLE]: {
     title: '营业部资金日汇总', desc: '客户权益、保证金、成交额、手续费、净入金和活跃客户数', grain: '每天每个营业部每种客户类型一行', owner: '零售业务数据组', status: 'authoritative', words: '权益 保证金 手续费 佣金 出入金', freshness: '每个交易日 6 点前更新到上一个交易日',
-    notes: [{ type: '口径', column: 'active_clients', content: '当天去重算好的，不同营业部、不同日期不能相加；要看一段时间的活跃客户，用客户成交明细去重', confirmed: true }], joins: [toBranch(FUND_TABLE)], metrics: ['m_risk_degree']
+    notes: [{ type: '口径', column: 'active_clients', content: '当天去重算好的，不同营业部、不同日期不能相加；要看一段时间的活跃客户，用客户成交明细去重', confirmed: true }], joins: [toBranch(FUND_TABLE)], metrics: ['m_risk_degree', 'm_fee']
   },
-  [CLIENT_TABLE]: { title: '客户成交明细', desc: '每个客户每天的成交额和手续费，去重人数、户均、费率从这里算', grain: '每天每个客户一行', owner: '零售业务数据组', status: 'authoritative', words: '客户 交易 成交人数', joins: [toBranch(CLIENT_TABLE)], metrics: ['m_fee_rate'] },
+  [CLIENT_TABLE]: { title: '客户成交明细', desc: '每个客户每天的成交额和手续费，去重人数、户均、费率从这里算', grain: '每天每个客户一行', owner: '零售业务数据组', status: 'authoritative', words: '客户 交易 成交人数', joins: [toBranch(CLIENT_TABLE)], metrics: ['m_clients', 'm_fee_rate'] },
   [MONTH_TABLE]: { title: '营业部客户月汇总', desc: '每月的客户总数、活跃客户数、活跃率、成交额和费率', grain: '每月每个营业部每种客户类型一行', owner: '零售业务数据组', time: 'stat_month', words: '月报 活跃率 费率', joins: [toBranch(MONTH_TABLE)], metrics: ['m_fee_rate'] },
   [TRADE_TABLE]: { title: '实时成交（分钟）', desc: '全公司逐分钟成交，延迟约 1 分钟', grain: '每分钟每个品种板块一行', owner: '交易数据组', time: 'trade_time', freshness: '实时，延迟约 1 分钟', words: '盘中 实时 板块' },
   [CONTACT_TABLE]: { title: '客户联系方式', desc: '客户名称和手机号，敏感信息', grain: '每个客户一行', owner: '客户数据组', time: '', words: '手机 电话' },
   'demo.dim_branch': { title: '营业部维表', desc: '营业部、分公司的编码和名称', grain: '每个营业部一行', owner: '零售业务数据组', time: '', words: '机构 分公司' }
 };
 const METRICS: Record<string, { name: string; definition: string; reference_sql: string; unit?: string; consensus: string; table: string }> = {
-  m_risk_degree: { name: '风险度', definition: '保证金占用 / 客户权益，取期末', reference_sql: `SELECT SUM(margin) / NULLIF(SUM(equity), 0) FROM ${FUND_TABLE} WHERE stat_date = '…'`, consensus: 'agreed', table: FUND_TABLE },
-  m_fee_rate: { name: '费率', definition: '手续费收入 / 成交额，先汇总再相除', reference_sql: `SELECT SUM(fee) / NULLIF(SUM(turnover), 0) FROM ${CLIENT_TABLE}`, consensus: 'agreed', table: CLIENT_TABLE }
+  m_risk_degree: { name: '风险度', definition: '保证金占用 / 客户权益，取期末', reference_sql: `SELECT SUM(margin) / NULLIF(SUM(equity), 0) FROM ${full(FUND_TABLE)} WHERE stat_date = '{end_date}'`, consensus: 'agreed', table: FUND_TABLE },
+  m_fee_rate: { name: '费率', definition: '手续费收入 / 成交额，先汇总再相除', reference_sql: `SELECT SUM(fee) / NULLIF(SUM(turnover), 0) FROM ${full(CLIENT_TABLE)} WHERE stat_date BETWEEN '{start_date}' AND '{end_date}'`, consensus: 'agreed', table: CLIENT_TABLE },
+  m_fee: { name: '手续费收入', definition: '当天成交收取的手续费，不含交易所返还', reference_sql: `SELECT SUM(fee) FROM ${full(FUND_TABLE)} WHERE stat_date BETWEEN '{start_date}' AND '{end_date}'`, unit: '元', consensus: 'agreed', table: FUND_TABLE },
+  m_clients: { name: '成交客户数', definition: '有成交的客户，按客户号去重', reference_sql: `SELECT COUNT(DISTINCT client_id) FROM ${full(CLIENT_TABLE)} WHERE stat_date BETWEEN '{start_date}' AND '{end_date}'`, unit: '户', consensus: 'agreed', table: CLIENT_TABLE }
 };
 const timeOf = (t: string) => INFO[t].time ?? 'stat_date';
 

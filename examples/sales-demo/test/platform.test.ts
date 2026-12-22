@@ -38,7 +38,7 @@ describe('数据网关', () => {
   });
   test('表详情：中文名、单位、枚举、分区、口径、说明都带出来；没登记的返回空', async () => {
     const { meta } = gateway(), t = (await meta.table(FUND_TABLE, me))!;
-    expect(t).toMatchObject({ name: FUND_TABLE, dateField: 'stat_date', partitions: ['stat_date'], grain: '每天每个营业部每种客户类型一行', joins: [{ table: 'demo.dim_branch' }], metrics: [{ name: '风险度' }] });
+    expect(t).toMatchObject({ name: FUND_TABLE, dateField: 'stat_date', partitions: ['stat_date'], grain: '每天每个营业部每种客户类型一行', joins: [{ table: 'demo.dim_branch' }], metrics: [{ name: '风险度', sql: expect.stringMatching(/stat_date = :to$/) }, { name: '手续费收入', sql: expect.stringMatching(/BETWEEN :from AND :to$/) }] });
     expect(t.columns.find(c => c.name === 'client_type')).toMatchObject({ label: '客户类型', values: [{ value: 'P', label: '自然人' }, { value: 'G', label: '法人' }, { value: 'S', label: '特殊法人' }] });
     expect(t.notes!.join()).toContain('active_clients：当天去重算好的'); expect(await meta.table('demo.nope', me)).toBeNull();
     const c = (await meta.table(CONTACT_TABLE, me))!; expect(c.access).toBe(false); expect(c.notes!.join()).toContain('可以先申请权限'); expect(c.columns.find(x => x.name === 'phone')!.masked).toBe(true);
@@ -68,6 +68,12 @@ describe('数据网关', () => {
     expect(await a.meta.requestAccess!(ask, me)).toMatchObject({ status: 'pending', id: 'REQ-1001', approver: '客户数据组负责人' }); expect(await a.meta.requestAccess!({ ...ask, table: FUND_TABLE }, me)).toMatchObject({ status: 'not_needed' });
     await expect(b.meta.requestAccess!(ask, me)).rejects.toThrow('连不上'); expect(b.tools()).toEqual(['request_access']);
     const s = gateway(undefined, { as: 'service', token: () => 'svc' }); expect(s.meta.requestAccess).toBeUndefined(); expect((await s.meta.search('客户联系', me))[0].access).toBeUndefined();
+  });
+  test('核对数字：用登记的参考 SQL 真的算一遍；数据集写错列时查得出来', async () => {
+    const { meta } = gateway(), run = async (board: string, conf = seedConfig) => (await createEngine({ config: conf, source: service({ meta }, conf).forUser(me) }, board)).run('reconcile') as Promise<{ ok: boolean; note?: string; items: { widget: string; by: string; diffs?: { measure: string; board: number; ref: number; sql: string }[] }[] }>;
+    for (const b of ['branch', 'clients']) { const r = await run(b); expect(r, b).toMatchObject({ ok: true }); expect(r.note).toBeUndefined(); expect(r.items.find(x => x.widget === 'kpi')!.by).toBe('登记的口径'); }
+    const bad = structuredClone(seedConfig); bad.datasets.fund.measures.fee.column = 'fee_target';
+    const x = (await run('branch', bad)).items.find(i => i.widget === 'kpi')!; expect(x.diffs!.map(d => d.measure)).toEqual(['手续费收入']); expect(x.diffs![0].sql).toMatch(/BETWEEN '\d{4}-\d\d-\d\d' AND '/); expect(x.diffs![0].ref).toBeGreaterThan(0);
   });
   test('选表建数据集：编码换名称、时点值、算好的比率改成公式、去重用 BITMAP；算出来和底表一致', async () => {
     const { meta } = gateway(), d = draftDataset((await meta.table(MONTH_TABLE, me))!), ds = d.dataset;

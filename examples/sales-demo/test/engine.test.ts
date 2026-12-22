@@ -18,8 +18,10 @@ describe('取数与组件', () => {
       for (const w of e.board().widgets) for (let v = 0; v < (w.variants?.length ?? 1); v++) {
         if (w.variants) await e.run('set_widget_view', { widget: w.id, variant: v });
         const d = await e.widgetData(w);
+        // 文字、网页没有数据行：看内容在不在，{{…}} 有没有全部换掉
+        if (e.types[w.type].still) { expect(d.text, `${id}/${w.id}`).toBeTruthy(); expect(d.text).not.toMatch(/\{\{|--/); continue; }
         expect(d.rows.length, `${id}/${w.id}`).toBeGreaterThan(0);
-        if (!e.types[w.type].still) expect(d.sql).toMatch(/SELECT/);
+        expect(d.sql).toMatch(/SELECT/);
       }
     }
   });
@@ -29,6 +31,14 @@ describe('取数与组件', () => {
     const all = (await q([])).rows[0];
     for (const d of ['area', 'province', 'city', 'type', 'sub', 'level', 'channel', 'day', 'week', 'month']) near(sumOf((await q([d])).rows, 'amount'), all.amount);
     near(all.rate, all.profit / all.amount);
+  });
+
+  test('从实时看板切回按天的看板，不把“今天”带过去（当天的数往往还没有）', async () => {
+    const e = await boot('overview'), daily = e.state.range;
+    await e.run('open_dashboard', { dashboard: 'live' });
+    expect(e.state.range.from).toBe(e.state.range.to);
+    await e.run('open_dashboard', { dashboard: 'overview' });
+    expect(e.state.range).toEqual(daily);
   });
 
   test('筛选、联动、下钻会改变取数；源组件不受自身联动影响', async () => {
@@ -134,12 +144,11 @@ describe('AI 编写看板', () => {
     }
   });
 
-  test('describe_data 给出系列维度和组件规则，供 AI 编写看板', async () => {
+  test('describe_data 给出系列维度和取值，供 AI 编写看板', async () => {
     const d = await (await boot()).run('describe_data', {}, 'ai');
     expect(d.seriesDims).toEqual(['area', 'type', 'level', 'channel']);
     expect(d.dims.province.values).toContain('浙江');
     expect(d.dims.day).toEqual({ label: '日期', time: true });
-    expect(d.widgetTypes.stack).toMatch(/必须有 series/);
   });
 });
 

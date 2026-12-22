@@ -1,10 +1,10 @@
 export * from './types';
 export { Engine, createEngine, TIME_DIMS, isTime, type Conditions, type EngineOptions, type Fmt, type Tool, type Patch, type PublishState, type SaveState } from './engine';
-export { builtinCommands, type CommandDef } from './commands';
+export { builtinCommands, filterText, rangeText, LEVEL_NAME, levelOf, type CommandDef, type ToolLevel } from './commands';
 export { patchWidget, widgetPatch } from './patch';
 export { renameWidget, swapDataset, changeDefault } from './remap';
-export { fromTemplate, TEMPLATES, type TemplateId } from './templates';
-export { checkBoard, type BoardCheck, type Problem } from './check';
+export { fromTemplate, sampleWidget, TEMPLATES, type TemplateId } from './templates';
+export { checkBoard, RULES, type BoardCheck, type Fix, type Problem } from './check';
 export { COLS, GAP, ROW, MIN_W, MIN_H, MAX_H, snapX, snapY, overlaps, areaWidgets, autoLayout, defaultHeight, layoutHeight, layoutRects, mobileOrder, moveRect, type Rect, type Rects } from './layout';
 export { boardControls, controlLabel, expandControl, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 export { evalExpr, exprRefs, exprSql, parseExpr, type Expr } from './formula';
@@ -19,9 +19,11 @@ export { createMemoryStore, type MemoryStore, type MemoryStoreOptions } from './
 export { createHttpStore, type HttpStoreOptions } from './http-store';
 export { createHttpSource, type HttpSourceOptions } from './http-source';
 export { httpClient, readEvents, type HttpOptions } from './http';
-export { AI_GUIDE } from './ai-guide';
+export { errorForModel, forModel, layerTools, unwrapCall } from './for-model';
+export { AI_GUIDE, AI_PROMPTS, type AiPrompt } from './ai-guide';
 export { checkShare, resolveShare, shareConfig, openShare, embedCode, MAX_SHARE_WIDGETS, SHARE_BOARD } from './share';
 export { check, compact, S, B, N, I, A, O, type Schema } from './schema';
 export { dimExpr, filterSql, isActive, needsDates, NOTHING, NULL_LABEL, quote, sourceSql, toColumnsSql, toCountSql, toDatesSql, toDetailSql, toFirstDateSql, toLastDateSql, toPreviewSql, toSql, toTreeSql, toValuesSql, whereSql } from './sql';
 export { validateDetail, validateFilter, validateQuery } from './validate-request';
+export { hostAllowed } from './url';
 export { BIError, ConflictError, fail, clone, list, num, short, pct, growth, iso, parseDay, addDays, addMonths, addYears, monthEnd, spanDays, isDate, weekStart, GRAINS, GRAIN_NAME, lastYearOf, periodOf, periodRange, periods, shiftPeriod, PRESETS, presetRange } from './util';

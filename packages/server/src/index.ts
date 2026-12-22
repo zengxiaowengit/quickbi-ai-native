@@ -11,5 +11,5 @@ export { QueryError, explainError, type QueryErrorKind } from './query-error';
 export { eventFor, viewOf, type ViewOptions } from './view';
 export { createSessions, repoStore, shareUrl, type Sessions, type SessionOptions, type OpenOptions } from './sessions';
 export { createAsk, ASK_TOOL, type Asker, type AskResult } from './ask';
-export { handleMcp, mcpTool, MCP_VERSIONS } from './mcp';
+export { handleMcp, MCP_VERSIONS } from './mcp';
 export { createApi, type ApiOptions, type Action, type LlmProxy } from './api';

@@ -41,8 +41,8 @@ ANBI 是一个只做展示端的 BI：看板、图表、筛选、联动、下钻
 - **`engine.run(name, args, by)`**：按 JSON Schema 校验参数 → 检查编辑权限（`canEdit`）→ 执行 → 发事件 → 写 `engine.log`（谁做的：`user` / `ai` / 自定义）。
 - **edit 命令**在配置副本上修改，用 `checkConfig` 整体校验（组件字段、目录里每个看板恰好出现一次、跳转目标存在、数据集字段没被删掉……），通过后才生效，并记一条文档级的撤销记录。
 - **出错时**抛出的 `BIError` 里带可用的取值，例如“没有维度 x。可用：area、province…”，AI 可以据此自己改正。
-- **`engine.tools({ headless })`** 返回 `{ name, description, inputSchema }[]`，可直接用于模型的函数调用或 MCP。`headless` 去掉 `ui` 命令；没有编辑权限的用户拿不到 `edit` 命令。Schema 里不放数据集相关的枚举，工具定义稳定，利于提示词缓存；字段和取值由 `describe_data` 在运行时提供。
-- 规则说明 `AI_GUIDE`（建看板的顺序、选图、布局、版本操作的注意事项）由浏览器助手的系统提示词和 MCP 的 `initialize.instructions` 共用。
+- **`engine.tools({ headless })`** 返回每条命令的名称、说明、参数和级别（只读、修改、危险），`headless` 去掉 `ui` 命令；没有编辑权限的用户拿不到 `edit` 命令。给模型用时再过一层 `layerTools`：用得少的命令（`rare: true`）合成一个 `run_command({ command, args, help })`，清单短一半以上，模型也不容易选错；`forModel` 把结果写成省字数的样子，太长时截断并说明剩下的怎么取；`errorForModel` 在报错后接上下一步怎么做。页面助手和 MCP 共用这三个函数，REST 仍是全部命令。Schema 里不放数据集的字段，工具定义稳定，利于提示词缓存。
+- 规则说明 `AI_GUIDE`（建看板的顺序、选图、布局、版本操作的注意事项）由页面助手的系统提示词和 MCP 的 `initialize.instructions` 共用；`skills/anbi-report/` 是给 AI 平台装的技能，讲得更细，按步骤读。`examples/sales-demo/test/skill.test.ts` 核对里面提到的命令、参数、组件类型和规则都真实存在，例子能直接执行。
 
 React 侧通过 `useSyncExternalStore(engine.subscribe, engine.getVersion)` 订阅引擎；`engine.requestKey(widget)` 变化时重新取数。
 
@@ -208,6 +208,7 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 - 条件格式用独立的状态色 `--good` / `--warn` / `--bad`，不占用图表色板。每种状态都配了符号（✓ ! ✕），色弱用户和打印时也能区分。浅色、深色主题各有一组取值，单元格底色上的对比度都在 5:1 以上。
 - 组件修改的合并规则（`patchWidget`，`update_widget`、组件编辑器、显示设置共用一套）：只改传入的属性，没传的不变，`null` 删除；`style` 按设置项合并，只传要改的那几项，某项为 `null` 表示去掉这项设置，`colors`、`formats` 再按维度取值 / 指标合并；辅助线、条件格式、单个指标的格式和所有数组（维度、指标、快速计算、筛选、提示信息）整体替换，不会留下旧的子字段，也不会按位置错拼。`update_widget` 返回 `updated`：修改后这些属性的完整值，AI 能马上核对结果。组件编辑器用 `widgetPatch(原定义, 新定义)` 只交出改动。
 - `requestKey` 不包含 `style`，所以只改样式不会重新取数。`update_widget` 只改标题、尺寸、样式时，保留组件当前的下钻、页签和排序。
+- 导出在 `packages/react/src/export/`，用到时才加载：`content.ts` 取数和条件的说法，`table.ts` 表格模型（多级表头、行头合并、小计），Excel、打印、图片都从它们出。`xlsx.ts` + `zip.ts` 自己写文件，不依赖第三方库。打印（`pages.tsx`）不截屏：在页面外按纸张宽度重新画一遍，量出高度后由 `paginate.ts` 分排、拆页（纯计算，有单元测试），图表用 SVG 重画。明细表在纸面上最多 100 行，其他表 300 行，超过时注明。
 - 提示信息列在 `WidgetData.cols` 里带 `tip: true`：图表的悬停提示、“查看数据”和导出 CSV 会显示它们，图形本身不画。比率指标的分子分母会一起查，堆积图按类别汇总后重算。
 - 界面入口：编辑模式下组件的 ✎ 打开组件编辑器（数据 / 样式 / 交互 / JSON 四页，右侧实时预览）；⋮ 菜单 →“显示设置”快速切换常用样式。两种方式和 AI 一样调用 `update_widget`，都可以撤销。
 - 看板统一配色（`widgets/palette.ts`）：没有固定颜色时，同一个看板里同一个指标、同一个维度取值在所有图表里颜色相同。指标按在看板上第一次用颜色画出来的顺序取色（柱图的每个指标、趋势线、排行榜和目标完成率的条、交叉表的数据条；指标卡、散点、热力图、明细不占颜色）；维度取值按数据集声明的顺序，没声明的按在这个看板上第一次画出来的顺序记住，筛选后颜色不变，不按名次上色；“其他”是灰色。一个图表里撞色时（看板上超过 8 个指标或取值）后一个顺延到这个图表还没用的颜色。颜色只记主题色的序号，深色、浅色主题各自取值；HTML 组件用 `var(--sN)`，跟着主题变。
@@ -267,20 +268,21 @@ http.createServer((req, res) => req.url!.startsWith('/api/') ? api(req, res, req
 claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Authorization: Bearer <令牌>"
 ```
 
-- 实现了 `initialize`（返回 `AI_GUIDE` 作为 `instructions`，并分配 `Mcp-Session-Id`）、`tools/list`、`tools/call`、`ping`。支持协议版本 2025-11-25、2025-06-18、2025-03-26。
-- 工具就是引擎命令（去掉 `ui` 命令；没有编辑权限的用户只拿到查看类工具）。每个工具带提示：`readOnlyHint`（read 类）、`destructiveHint`（删除、回到发布标签）、`idempotentHint`。
+- 对外的名称是“ANBI”。实现了 `initialize`（协议版本协商，`instructions` 是 `AI_GUIDE`，分配 `Mcp-Session-Id`）、`tools/list`（分页）、`tools/call`、`prompts`（做一张报表、检查一张报表、核对数字）、`resources`（组件说明、数据集说明、看板定义）、`ping`；`GET /mcp` 是事件流，工具有变化时通知客户端。支持协议版本 2025-11-25、2025-06-18、2025-03-26。
+- 工具就是引擎命令（去掉 `ui` 命令；没有编辑权限的用户只拿到查看类工具），名称后标明只读、修改还是危险，带 `readOnlyHint`、`destructiveHint`、`idempotentHint`。
+- 修改类工具和 `open_dashboard` 的结果带 `board: { id, title, status, url }`。没发布的给草稿链接 `?draft=1#<看板 id>`，有编辑权限的人打开就能看草稿。
 - 每个 MCP 会话在服务端有一个无界面引擎（`createSessions`）：有自己的当前看板和条件，配置直接读写配置库。同一会话的调用排队执行；修改类调用等到写进配置库才返回，保存冲突作为错误返回给 AI（“XX 刚被谁修改过”），它重新读取后再改。会话空闲 30 分钟回收。
 - 浏览器发起的请求校验 `Origin`（默认只允许同源，`allowedOrigins` 可配置），防 DNS 重绑定。
-- 典型流程（`AI_GUIDE` 里写明了）：`list_datasets` → `describe_data` → `list_dashboards` / `create_folder` → `create_dashboard` → `add_widget` / `update_widget` → `check_dashboard`（逐个运行组件，报告出错、没数据、类别太多、布局留空）→ 按提醒修正。大改前 `create_release`。
+- 典型流程（`AI_GUIDE` 和技能里写明了）：弄清问题 → `list_datasets`、`describe_data` 找数据 → 出设计稿给人确认 → `create_dashboard` → `check_dashboard`、`fix_dashboard` → `reconcile` 核对数字 → 交草稿链接，由人决定发布。
 
 ### 服务端问数：ask
 
 手机 App 和别的系统不想自己接模型时，问题交给我们答：MCP 的 `ask` 工具，或 `POST /api/tools/ask`（配置了 `llm` 才提供）。
 
-- 参数 `{ question, conversation?, expires_days? }`，返回 `{ text, conversation, shares: [{ title, url, embed, expires_at }] }`。MCP 里 `text` 放在 `content`，整个对象放在 `structuredContent`。
+- 参数 `{ question, conversation?, expires_days?, timeout_seconds? }`，返回 `{ text, conversation, turn, basis, shares: [{ title, url, embed, expires_at }] }`；`basis` 是回答依据的每次查询（数据集、指标、条件）。MCP 里 `text` 放在 `content`，整个对象放在 `structuredContent`。
 - 服务端为每个对话开一个只读、无界面的会话引擎（`ask:<对话 id>`），工具只有查看类命令和 `share`；用和页面助手同一个适配器（按 `llm.protocol` 动态加载），系统提示词是 `AI_GUIDE` + `ASK_PROMPT` + 接入方的 `llm.instructions`（业务口径）。
 - `ASK_PROMPT` 要求：先查数再下结论；已有看板或组件能回答时分享它，否则用 1–4 个组件生成结果页；结论用纯文本，最后一行给出链接。
-- 对话属于发起人，别人传同一个 `conversation` 返回 403；30 分钟不用回收；同一对话的提问排队，单次最长 180 秒（超时 504）。
+- 对话属于发起人，别人传同一个 `conversation` 返回 403；隔一段时间不用就回收引擎，但问答文字留 24 小时，接着问会带上前文；同一对话的提问排队，超时返回 504，客户端断开或取消时立刻停下。
 - 数据按提问人的身份查，和页面上一样受 StarRocks 权限控制。
 
 ### 分享和嵌入
@@ -301,7 +303,7 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 
 ### 页面里的助手
 
-- `@anbi/ai` 的 `<Assistant agent={...}>` 放在 `<Anbi assistant={...}>` 里。面板列出每一步工具调用；如果这一轮改了配置，会提供“撤销这一轮的修改”。用户之后又手动改过时，这个按钮会消失，免得把用户的修改一起撤掉。
+- `@anbi/ai` 的 `<Assistant agent={...}>` 放在 `<Anbi assistant={...}>` 里。面板列出每一步做了什么，展开能看参数、查到的数和 SQL；改了看板后给“看草稿”“撤销这一轮”“发布”，可以中途停止、出错重试，回答后有追问建议；输入 @ 选组件或看板，选中组件后提问会自动带上它。对话太长时换成文字摘要接着聊。用户之后又手动改过时，这个按钮会消失，免得把用户的修改一起撤掉。
 - **看板和 AI 联动**：`useUI().ask(问题)` 把问题交给助手（打开面板并发送），组件菜单的“AI 解读”和联动标签旁的“让 AI 分析”都用它；AI 反过来通过 `set_query`、`link_widget`、`drill_widget` 等命令改看板。`suggestions` 可以传函数，按当前看板生成示例问题。
 - **跟着看别人（或 AI）改**：配置库推送的修改载入后，提示里写明是谁（AI 代谁改的写作“AI（某人）”），改的是别的看板时提供“打开”；当前看板上新增或改动的组件滚动到可见并闪一下。
 - 系统提示词 = `AI_GUIDE` + 面板里的回答方式；每一轮的用户消息附上当前界面状态（`<current_view>`）。系统提示词和工具列表保持不变，可以命中提示词缓存。
@@ -347,7 +349,9 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 | 命令 | `createEngine({ commands })` / `createApi({ commands })`，会自动出现在工具列表和 MCP 里 |
 | 模型 | 服务端 `createApi({ llm: { protocol, upstream, apiKey?, model?, fallbacks?, headers?(user, req) } })` 转发模型请求；页面用 `@anbi/ai/openai` 或 `@anbi/ai/claude`，或实现 `Agent`（`send` / `reset` / `label`），工具执行统一用 `engineToolset(engine).run` |
 | AI 接入入口 | `<Anbi connect>` 显示“AI 接入”面板 |
-| 导出 | `<Anbi download={...}>` 自定义下载方式 |
+| 导出 | `<Anbi download={...}>` 自定义下载方式；`canExport: false` 关掉导出；`settings.exportLimit` 行数上限（默认 5 万）；`settings.watermark` 图片和打印的水印（默认“导出人 时间”，`false` 不加，也可以写文字，`{user}`、`{time}` 会替换） |
+| 自己的图表 | `registerRenderer(类型, chartRenderer(生成配置的函数))`：打印和导出图片会按纸张大小重新画；直接给 React 组件时按页面上的样子画 |
+| 嵌入网页、外部图片 | `settings.embedHosts`：允许的域名，`*.example.com` 含子域名；端口不是默认的要写上 |
 | 外观 | 覆盖 `.anbi` 上的 CSS 变量（`--pri`、色板 `--s1..--s8`、状态色 `--good` / `--warn` / `--bad` 等），深色模式有一组独立的取值；`<Anbi theme>` 固定主题 |
 
 ### 数据集约定
