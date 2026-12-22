@@ -37,6 +37,10 @@ describe('每个入口都按能看的看板过滤', () => {
     expect([Object.keys(ed.config.dashboards), Object.keys(ed.config.published), Object.keys(ed.config.datasets)]).toEqual([['two'], ['two'], ['a', 'b', 'c']]);
     expect(Object.keys((await app.call('admin', 'GET', '/config')).body.config.dashboards)).toEqual(['one', 'two', 'draft']);
   });
+  test('血缘：看不到的看板不出现；只能看的人只看得到已发布的', async () => {
+    const app = await open(), seen = async (u: string) => { const t = JSON.stringify((await app.call(u, 'GET', '/lineage')).body); return ['one', 'two', 'draft'].filter(id => t.includes(`"${id}"`)); };
+    expect([await seen('wang'), await seen('li'), await seen('admin')]).toEqual([['two'], ['two'], ['one', 'two', 'draft']]);
+  });
   test('查数：看不到的看板不能用，不带看板时数据集要有能看的看板在用', async () => {
     const app = await open(), q = (user: string, b: object) => app.call(user, 'POST', '/data/query', b);
     expect((await q('wang', query('b', { board: 'two' }))).status).toBe(200);

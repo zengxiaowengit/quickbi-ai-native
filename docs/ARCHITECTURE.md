@@ -170,7 +170,7 @@ const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、�
 
 - `/health` 只说明进程活着，给“要不要重启”用。
 - `/ready` 检查配置库、StarRocks、菜单服务，给“要不要分流量”用。启动后还没连通过算不可用（503）；连通过以后再断只算降级（200，`degraded`），因为配置和缓存里的数据还能看。准备退出时返回 503。
-- `/metrics` 是 Prometheus 文本：请求数和耗时、查询数和耗时、缓存命中、错误、限流、在线页面数、待写的访问记录。
+- `/metrics` 是 Prometheus 文本：请求数和耗时、查询数和耗时（成功、失败、取消分开）、StarRocks 上正在执行和排队的查询数、连不上的 FE 数、缓存命中、错误、限流、在线页面数、待写的访问记录。
 - 这三个地址在根路径和 `/api` 下都有。直接连到副本上才给细节，经过代理来的 `/ready` 只给结论，`/metrics` 要服务令牌。
 
 ### 给公司其他系统的令牌
@@ -216,7 +216,7 @@ const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、�
 | 数据范围说明 | `createScopeSource` | 读行策略（`authz_scope.v_row_policy`、`authz_rule.v_row_rule`、`v_row_dim`）和本人的权限值（`user_data_scope`、`scope_all*` 角色）。只做说明，过滤由 StarRocks 完成 |
 
 - **选表建数据集**（`draft_dataset`）：给一张表或一条 SELECT，按登记的说明自动写好维度、指标、中文名、单位、数值性质、粒度、编码、上下级；算好的比率如果同表有分子分母就改成公式。拿不准的判断写进 `notes`，人核对后再保存。
-- **血缘**：`GET /lineage?table=&column=&dataset=`（命令 `list_lineage`）给出 表和字段 → 数据集（负责人）→ 看板（是否发布）→ 图、查询条件，结构带版本号（`version: 1`），供中台评估“改这张表影响谁”。SQL 数据集里确定不了是哪一列的，`column` 为 null。
+- **血缘**：`GET /lineage?table=&column=&dataset=`（命令 `list_lineage`）给出 表和字段 → 数据集（负责人）→ 看板（是否发布）→ 图、查询条件，结构带版本号（`version: 1`），供中台评估“改这张表影响谁”。中台用服务令牌来拉（见“给公司其他系统的令牌”），登录的人只看得到自己有权限的看板。SQL 数据集里确定不了是哪一列的，`column` 为 null。
 - 表或列不见了：报错说清是哪个数据集的哪个字段、用到哪一列、找谁。
 
 ## 组件的显示设置和快速计算

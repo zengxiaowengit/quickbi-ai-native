@@ -106,8 +106,8 @@ describe('服务令牌', () => {
     const a = await open({ services: parseServiceTokens(`zt=${T}@/access-log,/lineage`) });
     await a.call('wang', 'POST', '/track', { type: 'open', board: 'one' });
     expect((await a.call(null, 'GET', '/access-log', undefined, auth)).body.items).toHaveLength(1);
-    // 血缘接口由取数那边加上，这里先确认令牌放得过去
-    expect((await a.call(null, 'GET', '/lineage', undefined, auth)).status).not.toBe(403);
+    const all = await a.call(null, 'GET', '/lineage', undefined, auth);
+    expect([all.status, all.body.version, ['one', 'two', 'draft'].map(id => JSON.stringify(all.body).includes(`"${id}"`))]).toEqual([200, 1, [true, true, true]]);
     for (const [m, p] of [['GET', '/config'], ['GET', '/me'], ['POST', '/data/query'], ['POST', '/config/commit'], ['POST', '/access-log'], ['POST', '/mcp']]) expect([p, (await a.call(null, m, p, m === 'POST' ? {} : undefined, auth)).status]).toEqual([p, 403]);
     expect((await a.call(null, 'GET', '/access-log', undefined, { authorization: `Bearer ${T}y` })).status).toBe(401);
   });
@@ -134,6 +134,12 @@ describe('防护', () => {
     expect(await Promise.all([{}, { origin: new URL(a.base).origin }, { origin: 'https://oa.example.com' }, { origin: 'https://bi.example.com' }, { cookie: 'a=1', 'sec-fetch-site': 'same-origin' }, { cookie: 'a=1', authorization: 'Bearer x' }].map(put))).toEqual([200, 200, 200, 200, 200, 200]);
     expect(await Promise.all([{ origin: 'https://evil.example' }, { origin: 'null' }, { origin: 'http://bi.example.com' }, { cookie: 'a=1' }, { cookie: 'a=1', 'sec-fetch-site': 'cross-site' }].map(put))).toEqual([403, 403, 403, 403, 403]);
     expect((await a.call('li', 'GET', '/prefs', undefined, { origin: 'https://evil.example' })).headers.get('access-control-allow-origin')).toBeNull();
+  });
+  test('申请数据权限：要登录，别的网站发来的不收', async () => {
+    const a = await open(), ask = async (user: string | null, h: Record<string, string> = {}) => (await a.call(user, 'POST', '/data/access', { table: 'dw.a', purpose: '看数' }, h)).status;
+    expect([await ask(null), await ask('wang', { origin: 'https://evil.example' }), await ask('wang', { cookie: 'a=1' })]).toEqual([401, 403, 403]);
+    // 过了检查才到数据网关这一步，测试环境没有接
+    expect(await ask('wang')).toBe(400);
   });
   test('请求体太大 413；回复带安全头；内部错误只给编号，原文进日志', async () => {
     const a = await open({ maxBody: 1000, execute: async s => { if (/MAX|MIN/i.test(s)) return execute(s); throw new Error('Access denied for user anbi@10.8.1.2 (using password: YES)'); } });
