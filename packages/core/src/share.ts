@@ -9,8 +9,10 @@ import type { WidgetType } from './widgets';
 
 /** 问数结果页最多几个图 */
 export const MAX_SHARE_WIDGETS = 8;
-/** 分享页里那个看板的 id */
+/** 打开分享页时传给 createEngine 的看板 id。页面上只有一个看板，写什么都是打开它 */
 export const SHARE_BOARD = 'share';
+/** 问数结果页没有对应的看板，查数时用“前缀 + 分享 id”说明来自哪个分享，服务端据此放行并记审计 */
+export const SHARE_PREFIX = 'share-';
 
 /** 校验分享内容（服务端保存前再校验一次，不信任客户端），返回规整后的内容 */
 export function checkShare(input: unknown, conf: BIConfig, types: Record<string, WidgetType>): ShareBody {
@@ -88,9 +90,10 @@ export function resolveShare(s: Share, conf: BIConfig): OpenedShare {
 }
 const gone = (msg: string): never => { throw new BIError(msg, 404); };
 
-/** 分享页的配置：只有一个看板和它的数据集 */
+/** 分享页的配置：只有一个看板和它的数据集。看板用原来的 id，服务端才知道是哪个看板、该用谁的账号查 */
 export function shareConfig(o: OpenedShare): BIConfig {
-  return { menu: [{ id: SHARE_BOARD, title: o.share.title, items: [SHARE_BOARD] }], dashboards: { [SHARE_BOARD]: o.dashboard }, datasets: o.datasets, published: {} };
+  const id = o.share.board ?? SHARE_PREFIX + o.share.id;
+  return { menu: [{ id: SHARE_BOARD, title: o.share.title, items: [id] }], dashboards: { [id]: o.dashboard }, datasets: o.datasets, published: {} };
 }
 
 /** 浏览器读取分享内容：GET <baseUrl>/shares/<id>。不存在返回 404，过期返回 410 */

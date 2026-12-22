@@ -17,17 +17,17 @@ pnpm check      # 类型检查 + 测试
 - 配置库是 `examples/sales-demo/.data/anbi.db`（SQLite）。首次启动时写入出厂配置，之后的修改都存在里面，重启后还在。想回到出厂状态，停掉服务后删除 `.data/anbi.db*` 再启动。
 - 数据来自服务端内存里模拟的几张 StarRocks 表，表说明来自模拟的数据网关，都不需要连接外部系统。
 - 边界场景：开发时打开 http://localhost:5181/test/gallery.html，可以看到没有数据、只有一条、全是 0、有正有负、类别很多名称很长、极大极小、时间有缺口、没有去年同期等 10 种数据下每个组件的样子（左侧切换，加 `?theme=dark` 看深色）。数据和自动测试用的是同一份（`packages/react/test/scenarios.ts`），只在内存里，不影响配置库。
-- 演示用户：默认是“示例用户”（可编辑）。页面地址后面加 `?user=analyst` 是“分析师小王”（可编辑），加 `?user=viewer` 是“只读访客”，加 `?user=east` 只能看华东大区和上海、江苏、浙江三个分公司，加 `?user=newcomer` 还没有分配数据范围（查出来是 0 行，会说明原因）。用两个浏览器窗口分别以不同用户打开，可以看到修改实时同步、同时修改时的冲突提示。
+- 演示用户：默认是“示例用户”（可编辑）。页面地址后面加 `?user=analyst` 是“分析师小王”（可编辑），加 `?user=viewer` 是“只读访客”，加 `?user=east` 只能看华东大区和上海、江苏、浙江三个分公司，加 `?user=newcomer` 还没有分配数据范围（查出来是 0 行，会说明原因），加 `?user=region` 是“区域运营”（只能看和改“区域分析”，以及自己新建的看板），加 `?user=partner` 是“合作方”（只能看“区域分析”，不能导出）。用两个浏览器窗口分别以不同用户打开，可以看到修改实时同步、同时修改时的冲突提示。
 
 ## 接入方提供了什么
 
 | 文件 | 内容 | 生产环境换成 |
 |---|---|---|
-| `server/app.ts` | 组装服务端：配置库、查询服务、认证（演示用户由请求头 `x-anbi-user` 选择）、授权（只读访客不能改配置） | `mysqlDb(pool)`；`createDataService({ execute, meta, dict, scope })` 换成真的 StarRocks、数据网关、平台字典；`auth` 从登录态取用户；`authorize` 接自己的角色 |
+| `server/app.ts` | 组装服务端：配置库、查询服务、认证（演示用户由请求头 `x-anbi-user` 选择）、授权（只读访客不能改配置） | `server/production.ts`：MySQL、StarRocks、数据网关、平台字典、公司登录、菜单权限，都从环境变量接上 |
 | `server/seed.ts` | 出厂配置：5 个数据集（销售、营业部资金、客户成交明细、客户月汇总、实时成交），3 个目录，8 个看板。“客户经营”用了两个数据集，“公司日报”用公共账号查 | 不需要：由管理员、业务人员或 AI 在界面 / 接口上创建 |
 | `server/mock-warehouse.ts` | 模拟数仓（固定随机种子）：每张表的内容见文件开头。查询走和生产一样的 `toSql()`，行权限的规则表和真的一样，最后一步在内存 SQLite 里执行 | StarRocks |
 | `server/mock-gateway.ts` | 模拟的数据网关：说同样的 MCP 协议，返回表说明、登记的口径、权限申请结果 | 数据网关的地址和令牌 |
-| `server/main.ts` | 生产启动：一个 Node 进程同时提供页面和 `/api`，正常退出 | 按公司的部署方式改 |
+| `server/main.ts` | 启动：按 `ANBI_MODE` 选演示或生产模式，一个 Node 进程同时提供页面和 `/api`；`schema mysql` 打印建表语句 | 不用改 |
 | `vite.config.ts` | 开发时把 `server/app.ts` 挂在 `/api` 下 | — |
 | `src/main.tsx` | 前端：`/api/me` 取当前用户，`createHttpStore` / `createHttpSource` 连服务端 | 去掉 `?user=` 演示逻辑 |
 | `src/demo-agent.ts` | 演示助手：不接模型，只认几类说法 | 服务端配置模型后自动改用真模型（OpenAI 兼容或 Claude） |

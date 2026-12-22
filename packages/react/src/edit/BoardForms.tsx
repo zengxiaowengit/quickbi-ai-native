@@ -54,7 +54,10 @@ export function BoardForm({ id, folder, dataset, onClose, onDelete }: { id?: str
     onClose();
   }
   const settings = <>
-    <Section title="谁的数据权限" open={!!orig} brief={ACCESS.find(a => a.value === access)!.title}><Choice label="权限方式" items={ACCESS} cur={access} onPick={setAccess} /></Section>
+    <Section title="谁的数据权限" open={!!orig} brief={ACCESS.find(a => a.value === access)!.title}>
+      <Choice label="权限方式" items={ACCESS.map(a => (a.value === 'menu' && !e.canSharedAccount && orig?.access !== 'menu' ? { ...a, off: '你没有“用公共账号查数”的权限，选不了。需要的话请管理员开通，或者让有这个权限的人来设置。' } : a))} cur={access} onPick={setAccess} />
+      {orig?.access === 'menu' && !e.canSharedAccount && <Notice tone="warn">你没有“用公共账号查数”的权限：改成“你的账号”后自己改不回来，发布也要请有这个权限的人来。</Notice>}
+    </Section>
     <Section title="画布" open={!!orig} brief={CANVAS.find(a => a.value === canvas)!.title}><Choice label="画布方式" items={CANVAS} cur={canvas} onPick={setCanvas} /></Section>
     <Line label="自动刷新" hint="看板开着时按这个间隔重新取数。每天更新一次的数据不用开。"><Select label="自动刷新" value={refresh} empty="不自动刷新" options={refresh && !REFRESH.some(([v]) => v === refresh) ? [[refresh, `每 ${refresh} 秒`], ...REFRESH] : REFRESH} onChange={setRefresh} /></Line>
   </>;

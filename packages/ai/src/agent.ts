@@ -16,6 +16,8 @@ export interface AgentStep {
 
 /** 一问一答，只留文字 */
 export interface Turn { q: string; a: string }
+/** 对话记录。messages 是和模型往来的原文，只有同一种适配器认识；turns 是每轮的文字，换了适配器或原文太长时用它 */
+export interface Memory { messages: unknown[]; turns: Turn[] }
 
 export interface SendOptions {
   /** 模型输出的文字增量 */
@@ -34,6 +36,8 @@ export interface Agent {
   send(text: string, o?: SendOptions): Promise<string>;
   /** 清空对话 */
   reset(): void;
+  /** 取出对话记录：服务端问数存进会话，下次建助手时传回来，换一个副本也能接着问 */
+  memory?(): Memory;
 }
 
 /**

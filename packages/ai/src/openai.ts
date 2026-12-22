@@ -2,7 +2,7 @@
 // 通义千问、DeepSeek、智谱 GLM、Kimi、豆包、vLLM、Ollama 以及大多数公司模型网关都提供这个格式，接哪家只换地址和模型名。
 // 不依赖任何 SDK，只用 fetch。部署同 Claude 适配器：浏览器不保存 Key，baseURL 指向本服务的 /llm 转发或公司网关。
 import type { Engine } from '@anbi/core';
-import { engineToolset, MAX_HISTORY, recap, SYSTEM_PROMPT, tooLong, turnContext, type Agent, type SendOptions, type Turn } from './agent';
+import { engineToolset, MAX_HISTORY, recap, SYSTEM_PROMPT, tooLong, turnContext, type Agent, type Memory, type SendOptions, type Turn } from './agent';
 
 export interface OpenAIAgentOptions {
   /** 接口地址，请求发到 <baseURL>/chat/completions。如 ./api/llm、https://dashscope.aliyuncs.com/compatible-mode/v1 */
@@ -22,8 +22,8 @@ export interface OpenAIAgentOptions {
   system?: string;
   /** 服务端用：去掉只在界面上有意义的命令 */
   headless?: boolean;
-  /** 接着之前的对话（只有文字）：会话被回收、页面刷新后还能追问 */
-  history?: Turn[];
+  /** 接着之前的对话 */
+  memory?: Memory;
   /** 对话超过这么多字符时换新的一段，只带文字摘要。模型上下文小的调低 */
   maxHistory?: number;
   /** 测试或自定义网络层时替换 */
@@ -44,7 +44,7 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
   const url = `${o.baseURL.replace(/\/+$/, '')}/chat/completions`, doFetch = o.fetch ?? globalThis.fetch.bind(globalThis);
   const toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
   const system = (o.system ?? SYSTEM_PROMPT) + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
-  let history: Message[] = [], turns: Turn[] = [...(o.history ?? [])];
+  let history = (o.memory?.messages ?? []) as Message[], turns: Turn[] = [...(o.memory?.turns ?? [])];
 
   /** 调一次模型：流式读回文字和工具调用 */
   async function complete(messages: Message[], ev: SendOptions) {
@@ -84,6 +84,7 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
   return {
     label: o.model,
     reset() { history = []; turns = []; },
+    memory: () => ({ messages: history, turns: turns.slice(-20) }),
     async send(text: string, ev: SendOptions = {}) {
       if (JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
       const before = history, ask = () => ({ role: 'user' as const, content: `${history.length ? '' : recap(turns)}${turnContext(engine)}\n\n${text}` });

@@ -161,8 +161,8 @@ export function Seg<T extends string | number>({ items, cur, onPick, label }: { 
   return <div className="seg" role="group" aria-label={label}>{items.map(([v, t]) => <button type="button" key={String(v)} aria-pressed={v === cur} onClick={() => onPick(v)}>{t}</button>)}</div>;
 }
 /** 几种做法里选一种，每种都写清楚后果 */
-export function Choice<T extends string>({ items, cur, onPick, label }: { items: readonly { value: T; title: string; desc: string; icon?: ReactNode }[]; cur: NoInfer<T>; onPick(v: NoInfer<T>): void; label: string }) {
-  return <div className="k-choice" role="radiogroup" aria-label={label}>{items.map(x => <label key={x.value}><input type="radio" name={label} checked={x.value === cur} onChange={() => onPick(x.value)} />{x.icon}<b>{x.title}</b><small>{x.desc}</small></label>)}</div>;
+export function Choice<T extends string>({ items, cur, onPick, label }: { items: readonly { value: T; title: string; desc: string; icon?: ReactNode; /** 不能选时写原因 */ off?: string }[]; cur: NoInfer<T>; onPick(v: NoInfer<T>): void; label: string }) {
+  return <div className="k-choice" role="radiogroup" aria-label={label}>{items.map(x => <label key={x.value}><input type="radio" name={label} checked={x.value === cur} disabled={!!x.off} onChange={() => onPick(x.value)} />{x.icon}<b>{x.title}</b><small>{x.desc}</small>{x.off && <em>{x.off}</em>}</label>)}</div>;
 }
 /** 文字输入。lazy：离开输入框或按回车才算改完，用在“改一下就执行一条命令”的地方 */
 export function TextBox({ value, onChange, label, placeholder, max, lazy, area, mono, disabled }: { value: string; onChange(v: string): void; label: string; placeholder?: string; max?: number; lazy?: boolean; area?: number; mono?: boolean; disabled?: boolean }) {

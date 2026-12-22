@@ -11,7 +11,7 @@ import { fromTemplate, TEMPLATES, type TemplateId } from '../templates';
 import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, ID_RE, MAX_WIDGETS } from '../validate';
-import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, newId, putInMenu, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
+import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, FIELD_NAMES, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newBoardId, newId, putInMenu, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
 
 /** 当前看板的草稿。修改类命令都改草稿，和页面上正在看草稿还是已发布的内容无关 */
 const draft = (e: Engine, c: BIConfig = e.conf): Dashboard => c.dashboards[e.state.dash];
@@ -22,7 +22,7 @@ const tabOf = (d: Dashboard, id: string): BoardTab => d.tabs?.find(t => t.id ===
 /** 命令里的页签参数：空字符串是页签上方的公共区 */
 const place = (d: Dashboard, w: WidgetDef, tab: string | undefined) => { if (tab) { tabOf(d, tab); w.tab = tab; } else delete w.tab; };
 const TAB_ARG = S('页签 id，空字符串是页签上方的公共区');
-const ACCESS_DESC = 'user 用打开人自己的账号查，按他的数据权限（默认）；menu 用公共账号查，能打开的人看到的数都一样';
+const ACCESS_DESC = 'user 用打开人自己的账号查，按他的数据权限（默认）；menu 用公共账号查，能打开的人看到的数都一样（要有用公共账号查数的权限）';
 /** 控件所在的列表：看板自己的，或者某个页签的。看板没有写 controls 时先按默认值补上 */
 function controlList(e: Engine, d: Dashboard, tab: string | null): (string | Control)[] {
   if (tab) return (tabOf(d, tab).controls ??= []);
@@ -96,9 +96,10 @@ export const editCommands: Record<string, CommandDef> = {
     async run(a: { id?: string; title: string; dataset?: string; folder?: string; template?: TemplateId; widgets?: WidgetDef[]; tabs?: BoardTab[] } & Partial<Pick<Dashboard, 'desc' | 'controls' | 'refresh' | 'canvas' | 'access'>>, e) {
       const ds = e.dataset(a.dataset ?? (e.hasBoard() ? e.board().dataset : fail(`请指定 dataset。可用：${list(Object.keys(e.conf.datasets))}`)));
       if (a.template && a.widgets?.length) fail('template 和 widgets 只能用一个');
+      if (a.access === 'menu') needSharedAccount(e, '新建用公共账号查数的看板');
       const t = a.template ? fromTemplate(a.template, ds) : null;
       const id = e.edit(c => {
-        const id = a.id ?? newId('board', x => Object.hasOwn(c.dashboards, x));
+        const id = a.id ?? newBoardId(e, c);
         if (!ID_RE.test(id)) fail('id 只能用字母开头的英文、数字、下划线、短横线');
         if (Object.hasOwn(c.dashboards, id)) fail(`看板 id ${id} 已存在`);
         if (!c.menu.length) c.menu.push({ id: 'f1', title: '我的看板', items: [] });
@@ -124,6 +125,7 @@ export const editCommands: Record<string, CommandDef> = {
     run(x: { dashboard?: string; folder?: string; index?: number } & Partial<Dashboard>, e) {
       const a = { ...x, dashboard: x.dashboard ?? e.state.dash };
       e.board(a.dashboard);
+      if (a.access === 'menu' && e.conf.dashboards[a.dashboard].access !== 'menu') needSharedAccount(e, '把看板改成用公共账号查数');
       e.edit(c => {
         if (a.dataset) c.dashboards[a.dashboard] = changeDefault(c.dashboards[a.dashboard], e.dataset(a.dataset).id);
         const d = c.dashboards[a.dashboard];
@@ -154,7 +156,9 @@ export const editCommands: Record<string, CommandDef> = {
     async run(a: { dashboard: string; title?: string; folder?: string }, e) {
       const src = e.board(a.dashboard);
       const id = e.edit(c => {
-        const id = newId('board', x => Object.hasOwn(c.dashboards, x)), copy: Dashboard = { ...clone(src), title: (a.title ?? `${src.title} 副本`).slice(0, 30) };
+        const id = newBoardId(e, c), copy: Dashboard = { ...clone(src), title: (a.title ?? `${src.title} 副本`).slice(0, 30) };
+        // 没有这个权限的人复制出来的，按打开人的数据权限查
+        if (!e.canSharedAccount) delete copy.access;
         // 组件跳转到原看板自身的，副本里也跳到副本
         copy.widgets.forEach(w => { if (w.jump === a.dashboard) w.jump = id; });
         c.dashboards[id] = copy;
@@ -190,6 +194,7 @@ export const editCommands: Record<string, CommandDef> = {
       if (!e.conf.dashboards[id].widgets.length) fail('看板还没有组件，不能发布');
       const diff = boardDiff(e.conf.published[id] ?? null, e.conf.dashboards[id]);
       if (e.publishState(id) === 'published') return { dashboard: id, published: true, changes: '草稿和线上一致，不用重新发布' };
+      if (e.conf.dashboards[id].access === 'menu') needSharedAccount(e, '发布用公共账号查数的看板');
       e.edit(c => { c.published[id] = clone(c.dashboards[id]); });
       return { page: 1, dashboard: id, published: true, changes: diff };
     }

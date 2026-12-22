@@ -3,11 +3,12 @@
 // 只读：问数会话不给修改类命令。数据按提问人的身份查（StarRocks 权限照常生效）。
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { ASK_PROMPT, type Agent, type AgentStep, type Turn } from '@anbi/ai';
+// 只引对话循环：总入口还带着助手面板，会把 React 和图表库一起打进服务端
+import { ASK_PROMPT, type Agent, type AgentStep, type Memory } from '@anbi/ai/agent';
 import { BIError, embedCode, fail, filterText, type Engine, type Filter, type Range, type Tool, type User } from '@anbi/core';
 import type { LlmProxy } from './api';
-import type { Repo } from './repo';
 import type { Sessions } from './sessions';
+import { withCall } from './util';
 
 const str = (description: string) => ({ type: 'string', description }), strs = (description: string) => ({ type: 'array', items: { type: 'string' }, description });
 export const ASK_TOOL: Tool & { outputSchema: object } = {
@@ -73,21 +74,14 @@ function basisOf(e: Engine, steps: AgentStep[]): AskBasis[] {
   return [...out.values()];
 }
 
-/** 对话。空闲一阵后助手和引擎会回收，只留文字，再追问时接着文字往下聊 */
-interface Conversation { user: string; turn: number; turns: Turn[]; engine?: Engine; agent?: Agent; last: number; queue: Promise<unknown> }
-/** 文字留多久、最多留多少个对话 */
-const KEEP = 86_400_000, MAX_CONVS = 2000;
+/** 对话存在会话里，追问落到哪个副本都接得上。换了模型接口格式时，之前的只接得上文字 */
+interface Talk { protocol: LlmProxy['protocol']; turn: number; memory: Memory }
+/** 一天内还能追问 */
+const KEEP = 86_400_000;
 
-export function createAsk(o: { llm: LlmProxy; sessions: Sessions; repo: Repo; ttl?: number; timeout?: number }) {
-  const convs = new Map<string, Conversation>(), ttl = o.ttl ?? 1_800_000;
-  const timer = setInterval(() => {
-    const t = Date.now();
-    for (const [id, c] of convs) if (t - c.last > KEEP) convs.delete(id); else if (t - c.last > ttl) { delete c.agent; delete c.engine; }
-  }, 60_000);
-  timer.unref?.();
-
-  async function makeAgent(engine: Engine, user: User, req: IncomingMessage, history: Turn[]): Promise<Agent> {
-    const x = o.llm, headers = x.headers?.(user, req), common = { system: ASK_PROMPT, headless: true, instructions: x.instructions, history };
+export function createAsk(o: { llm: LlmProxy; sessions: Sessions; timeout?: number }) {
+  async function makeAgent(engine: Engine, user: User, req: IncomingMessage, memory?: Memory): Promise<Agent> {
+    const x = o.llm, headers = x.headers?.(user, req), common = { system: ASK_PROMPT, headless: true, instructions: x.instructions, memory };
     if (x.protocol === 'openai') {
       const { createOpenAIAgent } = await import('@anbi/ai/openai');
       return createOpenAIAgent(engine, { ...common, baseURL: x.upstream, model: x.model ?? fail('服务端没有配置模型名（llm.model）'), apiKey: x.apiKey, headers });
@@ -101,37 +95,23 @@ export function createAsk(o: { llm: LlmProxy; sessions: Sessions; repo: Repo; tt
     if (!q || q.length > 2000) fail('question 需要 1–2000 字');
     const int = (k: 'expires_days' | 'timeout_seconds', min: number, max: number) => { const v = a[k]; return v == null ? undefined : Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : fail(`${k} 应为 ${min}–${max} 的整数`); };
     const days = int('expires_days', 1, 3650), wait = int('timeout_seconds', 10, 600);
-    let id = typeof a.conversation === 'string' && a.conversation ? a.conversation : '', c = id ? convs.get(id) : undefined;
-    if (c && c.user !== user.id) throw new BIError('这个对话属于其他用户', 403);
-    if (!c) {
-      id = randomUUID();
-      if (convs.size >= MAX_CONVS) convs.delete([...convs].sort((x, y) => x[1].last - y[1].last)[0][0]);
-      convs.set(id, c = { user: user.id, turn: 0, turns: [], last: 0, queue: Promise.resolve() });
-    }
-    c.last = Date.now();
-    const conv = c, limit = AbortSignal.timeout(wait ? wait * 1000 : o.timeout ?? 180_000), signal = AbortSignal.any([limit, ...(ctx.signal ? [ctx.signal] : [])]);
+    // 对话编号由我们生成；传来的编号不认识（过期了）时用原编号从头开始
+    const id = typeof a.conversation === 'string' && a.conversation ? (/^[\w-]{1,64}$/.test(a.conversation) ? a.conversation : fail('conversation 不正确，请原样传回上次返回的值')) : randomUUID();
+    const limit = AbortSignal.timeout(wait ? wait * 1000 : o.timeout ?? 180_000), signal = AbortSignal.any([limit, ...(ctx.signal ? [ctx.signal] : [])]);
     // 超时和取消要分开说：超时是问题太大，取消是对方自己停的
     const stopped = () => { if (limit.aborted) throw new BIError('回答超时，请把问题问得具体一些再试', 504); if (signal.aborted) throw new BIError('已取消', 499); };
-    const job = conv.queue.then(async () => {
+    return withCall({ channel: 'ask' }, () => o.sessions.use(`ask:${id}`, user, { readonly: true, page: ctx.page, shareDays: days, taken: '这个对话属于其他用户', keep: KEEP }, async s => {
       stopped();
-      const s = await o.sessions.open(`ask:${id}`, user, { readonly: true, page: ctx.page, shareDays: days });
-      // 会话空闲太久被回收过，引擎换了：重新建一个助手，接着之前的文字
-      if (!conv.agent || conv.engine !== s.engine) { conv.agent = await makeAgent(s.engine, user, ctx.req, conv.turns); conv.engine = s.engine; }
-      const from = s.shared.length, steps: AgentStep[] = [];
-      if ((await o.repo.revision()) > s.engine.revision) await s.engine.sync();
-      const text = await conv.agent.send(q, { signal, onStep: x => steps.push(x) });
+      // 每次都新建助手：模型网关的请求头里可能带着这次请求的登录信息
+      const { protocol } = o.llm, was = s.data as Talk | undefined, agent = await makeAgent(s.engine, user, ctx.req, was && { ...was.memory, ...(was.protocol !== protocol && { messages: [] }) }), steps: AgentStep[] = [];
+      const text = await agent.send(q, { signal, onStep: x => steps.push(x) }).catch((e: Error) => { stopped(); throw e instanceof BIError ? e : new BIError(e.message, 502); });
       stopped();
-      conv.turns = [...conv.turns, { q, a: text }].slice(-20);
-      conv.last = Date.now();
-      return {
-        text, conversation: id, turn: ++conv.turn, basis: basisOf(s.engine, steps),
-        shares: s.shared.slice(from).map(l => ({ title: l.title, url: l.url, embed: embedCode(l.url, l.title), expires_at: l.expiresAt }))
-      };
-    });
-    conv.queue = job.catch(() => {});
-    return job;
+      const turn = (was?.turn ?? 0) + 1;
+      s.data = { protocol, turn, memory: agent.memory!() } satisfies Talk;
+      return { text, conversation: id, turn, basis: basisOf(s.engine, steps), shares: s.shared.map(l => ({ title: l.title, url: l.url, embed: embedCode(l.url, l.title), expires_at: l.expiresAt })) };
+    }));
   }
 
-  return { ask, close() { clearInterval(timer); convs.clear(); } };
+  return { ask };
 }
 export type Asker = ReturnType<typeof createAsk>;

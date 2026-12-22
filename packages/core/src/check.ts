@@ -9,7 +9,7 @@ import { blockedReason, derived, expandMeasures, TIME_AGG_NAME, timeAggOf } from
 import { patchWidget } from './patch';
 import type { Dataset, WidgetData, WidgetDef } from './types';
 import { list } from './util';
-import { checkWidget, isTime } from './validate';
+import { isTime } from './validate';
 import { hasData } from './widgets';
 
 /** 一键修：执行这条命令就行，label 是按钮上的字 */
@@ -54,7 +54,7 @@ export async function checkBoard(e: Engine, brief: (r: Record<string, unknown>) 
     problems.push({ level, rule, text: o.w && !text.startsWith('「') ? `「${o.w.title}」${text}` : text, how, ...(o.fix && { fix: o.fix }), ...(o.w && { widget: o.w.id }), ...(o.dataset && { dataset: o.dataset }), ...((o.tab ?? o.w?.tab) && { tab: o.tab ?? o.w!.tab }) });
   /** 改组件的修法：依次试几种改法，用第一种能通过校验的；都不行就不给，免得点了报错 */
   const patch = (w: WidgetDef, label: string, ...tries: Record<string, unknown>[]): Fix | null => {
-    for (const p of tries) try { checkWidget(patchWidget(w, p), { types: e.types, conf: e.conf }, d.dataset); return { command: 'update_widget', args: { widget: w.id, patch: p }, label }; } catch { /* 换下一种改法 */ }
+    for (const p of tries) try { e.checkWidget(patchWidget(w, p), e.conf, d.dataset); return { command: 'update_widget', args: { widget: w.id, patch: p }, label }; } catch { /* 换下一种改法 */ }
     return null;
   };
 

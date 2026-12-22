@@ -23,12 +23,15 @@ export function CalcList({ ds, set, rows, boards }: { ds: Dataset; set: Set; /**
 }
 function Item({ k, m, ds, set, rows, used }: { k: string; m: MeasureDef; ds: Dataset; set: Set; rows?: Row[]; used: number }) {
   const p = (x: Partial<MeasureDef>) => set(patchMeasure(ds, k, x)), others = measureOpts(ds).filter(o => o.value !== k), v = rows?.length ? tryMeasure(ds, k, rows) : null, pc = m.format === 'percent';
+  // 很小的数（如万分之几的费率）按现在的小数位会显示成 0：试算多给几位，并提示调多少
+  const n = v == null ? 0 : v * (pc ? 100 : 1), dec = m.decimals ?? 2, need = n && !Number(n.toFixed(dec)) ? Math.min(6, Math.ceil(-Math.log10(Math.abs(n))) + 1) : 0;
   return (
     <section className="ds-card" aria-label={m.label}>
       <div className="ds-ch">
         <TextBox lazy label="指标名称" max={20} value={m.label} onChange={x => x.trim() && p({ label: x.trim() })} />
         <span className="k-mono sub">{k}</span>
-        {rows?.length ? <span className="ds-try" title="只用预览的这几行算，看看量级对不对">试算 <b>{v == null ? '—' : pc ? `${(v * 100).toFixed(m.decimals ?? 2)}%` : v.toLocaleString('zh-CN', { maximumFractionDigits: m.decimals ?? 2 })}</b></span> : null}
+        {rows?.length ? <span className="ds-try" title="只用预览的这几行算，看看量级对不对">试算 <b>{v == null ? '—' : pc ? `${n.toFixed(need || dec)}%` : n.toLocaleString('zh-CN', { maximumFractionDigits: need || dec })}</b></span> : null}
+        {need > 0 && <button type="button" className="link" title="现在的小数位会把它显示成 0" onClick={() => p({ decimals: need })}>改成 {need} 位小数</button>}
         <button type="button" className="link" disabled={used > 0} title={used ? `有 ${used} 处在用，先从图里去掉` : undefined} onClick={() => set(drop(ds, k, 'measure'))}>{used ? `${used} 处在用` : '删除'}</button>
       </div>
       {m.ratio ? <div className="ds-ratio"><Combo label="分子" value={m.ratio[0]} options={others} onChange={x => p({ ratio: [x, m.ratio![1]] })} /><b>÷</b><Combo label="分母" value={m.ratio[1]} options={others} onChange={x => p({ ratio: [m.ratio![0], x] })} /></div> : <Formula k={k} m={m} ds={ds} onChange={expr => p({ expr })} />}

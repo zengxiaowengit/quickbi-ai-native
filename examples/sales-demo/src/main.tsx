@@ -7,6 +7,7 @@ import '@anbi/react/styles.css';
 import '@anbi/ai/styles.css';
 import { createDemoAgent } from './demo-agent';
 import { INSTRUCTIONS } from './instructions';
+import { fetchWithLogin, goLogin } from './login';
 
 /** 演示用：地址加 ?user=viewer（只读）或 ?user=analyst 切换身份。生产环境由登录态决定，不需要这个头 */
 const who = new URLSearchParams(location.search).get('user');
@@ -45,7 +46,7 @@ function suggest(e: Engine): string[] {
   ].filter(Boolean);
 }
 
-type Me = { user: User; canEdit: boolean; canAi: boolean; settings: Partial<Settings>; assistant?: AssistantInfo };
+type Me = { user: User; canEdit: boolean; canPublish: boolean; canExport: boolean; canSharedAccount: boolean; canAi: boolean; settings: Partial<Settings>; logout: string | null; assistant?: AssistantInfo };
 const params = new URLSearchParams(location.search);
 
 /**
@@ -54,7 +55,7 @@ const params = new URLSearchParams(location.search);
  * 页面上只有一个只读看板，数据照常经 /api/data 按当前登录人的身份实时查。
  */
 async function sharePage(id: string, me: Me) {
-  const http = { baseUrl: './api', headers }, embed = params.get('embed') === '1', theme = params.get('theme');
+  const http = { baseUrl: './api', headers, fetch: fetchWithLogin }, embed = params.get('embed') === '1', theme = params.get('theme');
   const opened = await openShare(http, id).catch((e: BIError) => {
     const [title, text] = e.status === 410 ? ['链接已过期', '请联系分享人重新分享。'] : e.status === 404 ? ['打不开这个链接', e.message] : ['加载失败', e.message];
     createRoot(document.getElementById('root')!).render(<div className="anbi"><main><div className="blank big"><h1>{title}</h1><p>{text}</p></div></main></div>);
@@ -62,8 +63,8 @@ async function sharePage(id: string, me: Me) {
   });
   if (!opened) return;
   const engine = await createEngine({
-    config: shareConfig(opened), source: createHttpSource({ baseUrl: './api/data', headers }),
-    user: me.user, canEdit: false, settings: me.settings, live: false, layout: { sidebar: false, assistant: false }
+    config: shareConfig(opened), source: createHttpSource({ baseUrl: './api/data', headers, fetch: fetchWithLogin }),
+    user: me.user, canEdit: false, canExport: me.canExport, settings: me.settings, live: false, layout: { sidebar: false, assistant: false }
   }, SHARE_BOARD);
   const s = opened.share, prefs = await createHttpStore(http).loadPrefs().catch(() => null);
   if (prefs?.theme) engine.state.theme = prefs.theme;
@@ -81,14 +82,15 @@ async function main() {
   let dash = '';
   try { dash = decodeURIComponent(location.hash.slice(1)); } catch { /* 忽略 */ }
   const res = await fetch('./api/me', { headers: headers() }).catch(() => null);
+  if (res && (await goLogin(res))) return;
   if (!res?.ok) throw new Error(res ? `服务返回 ${res.status}` : '连不上服务端，请确认已经启动（pnpm dev）');
   const me: Me = await res.json();
   const share = params.get('s');
   if (share) return sharePage(share, me);
   const engine = await createEngine({
-    store: createHttpStore({ baseUrl: './api', headers }),
-    source: createHttpSource({ baseUrl: './api/data', headers }),
-    user: me.user, canEdit: me.canEdit, settings: me.settings,
+    store: createHttpStore({ baseUrl: './api', headers, fetch: fetchWithLogin }),
+    source: createHttpSource({ baseUrl: './api/data', headers, fetch: fetchWithLogin }),
+    user: me.user, canEdit: me.canEdit, canPublish: me.canPublish, canExport: me.canExport, canSharedAccount: me.canSharedAccount, settings: me.settings,
     layout: { sidebar: innerWidth > 900, assistant: innerWidth > 1280 }
   }, dash);
   // 草稿链接（AI 建完看板给的）：?draft=1#<看板 id>，有编辑权限的人打开后直接看草稿
@@ -102,7 +104,7 @@ async function main() {
     />
   );
   // connect：目录底部“AI 接入”里给出 MCP、OpenAPI、工具接口的地址和一键复制的命令
-  createRoot(document.getElementById('root')!).render(<Anbi engine={engine} brand="ANBI" tag="示例数据" assistant={assistant} connect={me.canAi ? { api: './api', ask: !!me.assistant } : undefined} />);
+  createRoot(document.getElementById('root')!).render(<Anbi engine={engine} brand="ANBI" tag="示例数据" assistant={assistant} topExtra={me.logout && <button className="btn" onClick={() => location.assign(`./api${me.logout}`)}>退出登录</button>} connect={me.canAi ? { api: './api', ask: !!me.assistant } : undefined} />);
 }
 
 main().catch(e => {

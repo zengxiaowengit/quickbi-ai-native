@@ -333,8 +333,10 @@ export interface ConfigSnapshot {
   meta: Record<DocKey, DocMeta>;
   /** 全局修订号，每次提交加一 */
   revision: number;
+  /** 只含当前用户能看到的看板：还有别的看板没有列出来，新建看板自动起 id 时要避开它们 */
+  partial?: boolean;
 }
-export interface CommitResult { meta: Record<DocKey, DocMeta>; revision: number }
+export interface CommitResult { meta: Record<DocKey, DocMeta>; revision: number; /** 目录和别人刚提交的改动合在了一起，实际保存的和提交的不完全一样 */ merged?: boolean }
 export interface VersionInfo extends DocMeta { text: string; deleted: boolean }
 export interface DeletedDoc { kind: DocKind; id: string; title: string; version: number; by: string; at: string }
 /** 发布标签：记下某一时刻所有文档的版本，可以整体回到这个状态 */

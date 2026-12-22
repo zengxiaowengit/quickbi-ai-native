@@ -60,6 +60,11 @@ function Apply({ t }: { t: TableInfo }) {
   );
 }
 
+/** 查不了的原因。是没有权限的，就在这里申请 */
+function Denied({ err, tables }: { err: string; tables: string[] }) {
+  return <><Notice tone="bad">{err}</Notice>{err.includes('权限') && tables.filter(t => err.includes(t)).map(t => <section key={t} className="ds-card"><b className="k-mono">{t}</b><Apply t={{ name: t }} /></section>)}</>;
+}
+
 /** SQL 有没有问题；没有时为空 */
 export const sqlErr = (sql: string) => { if (!sql.trim()) return '写一条 SELECT'; try { checkSql(sql); return ''; } catch (e) { return (e as Error).message; } };
 export function SqlBox({ value, onChange }: { value: string; onChange(v: string): void }) {
@@ -69,7 +74,7 @@ export function SqlBox({ value, onChange }: { value: string; onChange(v: string)
       onKeyDown={ev => { if (ev.key === 'Tab' && !ev.shiftKey && value) { ev.preventDefault(); const el = ev.currentTarget, a = el.selectionStart; onChange(`${value.slice(0, a)}  ${value.slice(el.selectionEnd)}`); requestAnimationFrame(() => el.setSelectionRange(a + 2, a + 2)); } }} />
     {value && <Notice tone={err ? 'bad' : 'good'}>{err || `用到 ${info!.tables.join('、')}${info!.star ? '；用了 *，表加字段后结果会变，最好把字段写出来' : `，输出 ${info!.columns.length} 列`}`}</Notice>}
     <div><button type="button" className="btn" disabled={busy || !!err} onClick={async () => setP((await run<Preview>('preview_data', { sql: value, limit: 100 })) ?? null)}>{busy ? '正在查…' : '预览前 100 行'}</button></div>
-    {failed && <Notice tone="bad">{failed}</Notice>}
+    {failed && <Denied err={failed} tables={info?.tables ?? []} />}
     {p && <PreviewTable p={p} />}
   </>;
 }
