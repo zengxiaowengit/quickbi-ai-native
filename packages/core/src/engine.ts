@@ -369,10 +369,10 @@ export class Engine {
     return t.data(ctx);
   }
   /**
-   * 明细行：点数字看明细、AI 查明细共用。给了 widget 时在它当前的条件上再加 filters、range（点中的那一格）。
-   * 字段默认用数据集的 detail 设置，没有设置时取日期、前几个维度和普通指标。
+   * 明细的定义：点数字看明细、AI 查明细、导出明细共用。给了 widget 时在它当前的条件上再加 filters、range（点中的那一格）。
+   * 字段默认用数据集的 detail 设置，没有设置时取日期、前几个维度和普通指标。返回的 def 是一个明细表组件，交给导出用。
    */
-  async detailRows(o: { widget?: string; dataset?: string; filters?: Filter[]; range?: Range; fields?: string[]; sort?: SortSpec; offset?: number; limit?: number }): Promise<WidgetData> {
+  detailDef(o: { widget?: string; dataset?: string; filters?: Filter[]; range?: Range; fields?: string[]; sort?: SortSpec }) {
     const w = o.widget ? this.eff(this.widget(o.widget)) : null, ds = w ? this.dsOf(w) : this.dataset(o.dataset), c = w ? this.conditions(w) : null, plain = Object.keys(ds.measures).filter(k => !derived(ds.measures[k]));
     const fields = o.fields ?? ds.detail ?? [ds.timeField ? 'minute' : 'day', ...Object.keys(ds.dims).slice(0, 8), ...[...new Set([...(w ? expandMeasures(ds, w.measures ?? []) : []), ...plain])].filter(k => plain.includes(k)).slice(0, 6)];
     const dims = fields.filter(k => Object.hasOwn(dimsOf(ds), k)), measures = fields.filter(k => plain.includes(k)), bad = fields.filter(k => !dims.includes(k) && !measures.includes(k));
@@ -382,7 +382,13 @@ export class Engine {
     const base = c?.range ?? (this.hasBoard() && ds.id === this.board().dataset ? this.state.range : this.presetRange(this.settings.defaultRange, ds.id)), r = o.range;
     const range = r ? { from: !c || r.from > base.from ? r.from : base.from, to: !c || r.to < base.to ? r.to : base.to } : base;
     if (range.from > range.to) fail('点中的时间不在当前时间范围里');
-    const res = await this.source.detail({ dataset: ds.id, dims, measures, range, filters: [...(c?.filters ?? []), ...(o.filters ?? [])], ...(c?.having && { having: c.having }), sort: o.sort, offset: o.offset ?? 0, limit: o.limit ?? 20, board: this.state.dash || undefined, widget: o.widget });
+    const filters = [...(c?.filters ?? []), ...(o.filters ?? [])];
+    const def: WidgetDef = { id: w?.id ?? 'detail', type: 'detail', title: `${w?.title ?? ds.title} 明细`.slice(0, 40), dataset: ds.id, w: 12, dims, measures, range: { from: range.from, to: range.to }, ...(w?.tab && { tab: w.tab }), filters: [...(w?.filters ?? []), ...(o.filters ?? [])], ...(o.sort && { sort: o.sort }) };
+    return { def, ds, dims, measures, range, filters, having: c?.having ?? null };
+  }
+  async detailRows(o: { widget?: string; dataset?: string; filters?: Filter[]; range?: Range; fields?: string[]; sort?: SortSpec; offset?: number; limit?: number }): Promise<WidgetData> {
+    const { ds, dims, measures, range, filters, having } = this.detailDef(o);
+    const res = await this.source.detail({ dataset: ds.id, dims, measures, range, filters, ...(having && { having }), sort: o.sort, offset: o.offset ?? 0, limit: o.limit ?? 20, board: this.state.dash || undefined, widget: o.widget });
     const key = ds.rowKey && !dims.includes(ds.rowKey.field) ? [{ key: ds.rowKey.field, label: ds.rowKey.label }] : [];
     return { cols: [...key, ...dims.map(k => ({ key: k, label: this.label(k, ds) })), ...measures.map(k => ({ key: k, label: this.label(k, ds), m: k, ref: k }))], rows: res.rows, sql: res.sql ?? '', total: res.total, paged: true };
   }

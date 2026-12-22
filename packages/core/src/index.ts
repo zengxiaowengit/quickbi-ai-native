@@ -1,11 +1,12 @@
 export * from './types';
 export { Engine, createEngine, TIME_DIMS, isTime, type Conditions, type EngineOptions, type Fmt, type Tool, type Patch, type PublishState, type SaveState } from './engine';
 export { builtinCommands, type CommandDef } from './commands';
+export { ftxt as filterText, rtxt as rangeText } from './commands/shared';
 export { patchWidget, widgetPatch } from './patch';
 export { renameWidget, swapDataset, changeDefault } from './remap';
 export { fromTemplate, TEMPLATES, type TemplateId } from './templates';
 export { checkBoard, type BoardCheck, type Problem } from './check';
-export { COLS, GAP, ROW, MIN_W, MIN_H, MAX_H, snapX, snapY, overlaps, areaWidgets, autoLayout, defaultHeight, layoutHeight, layoutRects, mobileOrder, moveRect, type Rect, type Rects } from './layout';
+export { COLS, GAP, ROW, MIN_W, MIN_H, MAX_H, snapX, snapY, overlaps, areaWidgets, autoLayout, defaultHeight, layoutHeight, layoutRects, mobileOrder, moveRect, moveRects, type Rect, type Rects } from './layout';
 export { boardControls, controlLabel, expandControl, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 export { evalExpr, exprRefs, exprSql, parseExpr, type Expr } from './formula';
 export { additive, additiveOverTime, AGG_NAME, blockedReason, derived, expandMeasures, fillDerived, NATURE_NAME, refsOf, sumRows, TIME_AGG_NAME, timeAggOf } from './measure';
@@ -22,4 +23,5 @@ export { checkShare, resolveShare, shareConfig, openShare, embedCode, MAX_SHARE_
 export { check, compact, S, B, N, I, A, O, type Schema } from './schema';
 export { dimExpr, filterSql, isActive, needsDates, NULL_LABEL, quote, sourceSql, toColumnsSql, toCountSql, toDateRangeSql, toDatesSql, toDetailSql, toPreviewSql, toSql, toTreeSql, toValuesSql, whereSql } from './sql';
 export { validateDetail, validateFilter, validateQuery } from './validate-request';
+export { hostAllowed } from './url';
 export { BIError, ConflictError, fail, clone, list, num, short, pct, growth, iso, parseDay, addDays, addMonths, addYears, monthEnd, spanDays, isDate, weekStart, GRAINS, GRAIN_NAME, lastYearOf, periodOf, periodRange, periods, shiftPeriod, PRESETS, presetRange } from './util';

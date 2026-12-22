@@ -64,16 +64,27 @@ export function layoutRects(widgets: WidgetDef[], types: Record<string, WidgetTy
 }
 export const layoutHeight = (rs: Rects) => Math.max(0, ...[...rs.values()].map(r => r.y + r.h));
 
-/** 移动或缩放一个组件之后的整体位置。grid：越过别的组件一半就换位，其余让开再往上靠；free：只动它自己 */
-export function moveRect(rs: Rects, id: string, to: Partial<Rect>, canvas: Dashboard['canvas'] = 'grid'): Rects {
-  const old = rs.get(id);
-  if (!old) return rs;
-  const w = Math.max(MIN_W, Math.min(COLS, snapX(to.w ?? old.w))), n: Rect = { w, x: Math.max(0, Math.min(COLS - w, snapX(to.x ?? old.x))), y: Math.max(0, snapY(to.y ?? old.y)), h: Math.max(MIN_H, Math.min(MAX_H, snapY(to.h ?? old.h))) };
-  if (canvas === 'free') return new Map([...rs].map(([k, r]) => [k, k === id ? n : r]));
-  const key = ([k, r]: [string, Rect]) => (k === id ? n.y : r.y + r.h / 2);
-  const items = [...rs].map(([k, r]) => [k, k === id ? n : r] as [string, Rect]);
-  return compact(items.sort((a, b) => key(a) - key(b) || a[1].x - b[1].x));
+/**
+ * 把一个或几个组件放到指定位置之后，整个区域的位置。to 里没写的属性保持不变；不在 rs 里的（从别的页签拖来、新加的）要写全。
+ *   grid：越过别的组件一半就换位，其余让开再往上靠。几个组件一起平移时当成一整块，别的组件不会插进中间
+ *   free：只动它们自己
+ */
+export function moveRects(rs: Rects, to: ReadonlyMap<string, Partial<Rect>>, canvas: Dashboard['canvas'] = 'grid'): Rects {
+  const out: Rects = new Map(rs), shift = new Set<string>();
+  for (const [id, t] of to) {
+    const o = rs.get(id) ?? { x: 0, y: 0, w: 6, h: 336, ...t }, w = Math.max(MIN_W, Math.min(COLS, snapX(t.w ?? o.w)));
+    const n = { x: Math.max(0, Math.min(COLS - w, snapX(t.x ?? o.x))), y: Math.max(0, snapY(t.y ?? o.y)), w, h: Math.max(MIN_H, Math.min(MAX_H, snapY(t.h ?? o.h))) };
+    shift.add([n.x - o.x, n.y - o.y, n.w - o.w, n.h - o.h].join());
+    out.set(id, n);
+  }
+  if (canvas === 'free') return out;
+  const block = to.size > 1 && shift.size === 1 && /,0,0$/.test([...shift][0]), top = Math.min(...[...to.keys()].map(id => out.get(id)!.y));
+  // 排序用的位置：放过去的看上边，其余的看中线；一整块平移的都看这一块的上边，内部仍按原来的上下
+  const key = ([k, r]: [string, Rect]) => (!to.has(k) ? r.y + r.h / 2 : block ? top + (r.y - top) / 1e5 : r.y);
+  return compact([...out].sort((a, b) => key(a) - key(b) || a[1].x - b[1].x));
 }
+/** 移动或缩放一个组件之后的整体位置 */
+export const moveRect = (rs: Rects, id: string, to: Partial<Rect>, canvas: Dashboard['canvas'] = 'grid'): Rects => (rs.has(id) ? moveRects(rs, new Map([[id, to]]), canvas) : rs);
 
 /** 手机上的顺序：按 mobile.order，其余按电脑上从上到下、从左到右；去掉隐藏的 */
 export function mobileOrder(d: Dashboard, widgets: WidgetDef[], rs: Rects): WidgetDef[] {

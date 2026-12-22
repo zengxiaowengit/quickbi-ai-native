@@ -3,9 +3,19 @@ import type { Engine } from '../engine';
 import { A, B, I, O, S } from '../schema';
 import { THEME_MODES, type DialogMode, type Filter, type Grain, type Layout, type Range, type SortSpec, type ThemeMode, type WidgetDef } from '../types';
 import { fail, periodRange } from '../util';
+import { hostAllowed } from '../url';
 import { isTime } from '../validate';
 import { DID, FILTERS, ftxt, RANGE, rtxt, THEME_NAMES, title, WID, WIDS, type CommandDef } from './shared';
 
+/** 外部链接的地址：{字段} 换成点中的取值，没点中的从当前条件里取（只选了一个值时）。只允许 settings.embedHosts 里的 http、https 网站 */
+export function linkUrl(e: Engine, w: WidgetDef, values: Record<string, string>): string {
+  if (!w.href) fail(`组件 ${w.id} 没有设置外部链接（href）`);
+  const one = new Map(e.conditions(w).filters.filter(f => (f.op ?? 'in') === 'in' && f.values.length === 1).map(f => [f.field, f.values[0]])), lost: string[] = [];
+  const url = w.href.replace(/\{([^}]*)\}/g, (_, k: string) => { const v = values[k] ?? one.get(k); if (v == null) lost.push(e.label(k, e.dsOf(w))); return encodeURIComponent(v ?? ''); });
+  if (lost.length) fail(`打开这个链接需要先选定一个${lost.join('、')}`);
+  if (!hostAllowed(url, e.settings.embedHosts)) fail(`不能打开 ${url.slice(0, 80)}：只允许打开管理员允许的网站（settings.embedHosts）`);
+  return url;
+}
 const resetPages = (e: Engine) => Object.values(e.state.widgets).forEach(w => { delete w.page; });
 const TIME_VALUE: [RegExp, Grain][] = [[/^\d{4}$/, 'year'], [/^\d{4}-Q[1-4]$/, 'quarter'], [/^\d{4}-\d\d$/, 'month'], [/^\d{4}-\d\d-\d\d$/, 'day'], [/^\d{4}-\d\d-\d\d \d\d:\d\d$/, 'minute']];
 
@@ -155,6 +165,26 @@ export const viewCommands: Record<string, CommandDef> = {
       return 'dialog';
     }
   },
+  export_detail: {
+    kind: 'view', ui: true, title: '导出明细', desc: '把某个数字背后的明细行导出成文件，条件和 show_detail 一样。fields 是要导出的字段，不填用数据集的默认明细字段。', params: O({ widget: WID, filters: FILTERS, range: O({ from: S('开始日期'), to: S('结束日期') }, ['from', 'to']), fields: A(S('字段')), sort: S('按哪个字段排序'), desc: B('是否降序，默认是'), format: S('格式', { enum: ['xlsx', 'csv'] }) }, ['widget', 'format']),
+    say: (a, e) => `${e.widget(a.widget).title} ${String(a.format).toUpperCase()}`,
+    async run(a: { widget: string; filters?: Filter[]; range?: Range; fields?: string[]; sort?: string; desc?: boolean; format: 'xlsx' | 'csv' }, e) {
+      if (!e.canExport) fail('当前用户没有导出权限');
+      const w = e.widget(a.widget), filters = a.filters && await e.checkFilters(a.filters, e.dsOf(w).id);
+      const { def } = e.detailDef({ widget: w.id, filters, range: a.range, fields: a.fields, sort: a.sort ? { key: a.sort, desc: a.desc ?? true } : undefined });
+      await e.host.save(def, a.format);
+      e.track({ type: 'export', board: e.state.dash, widget: w.id, format: a.format });
+      return {};
+    }
+  },
+  open_link: {
+    kind: 'view', ui: true, title: '打开外部页面', desc: '组件设置了外部链接（href）时，取得点中某个取值后要打开的地址。网页会在新窗口打开，浏览器可能拦住 AI 打开的窗口，这时把返回的 url 给用户点。', params: O({ widget: WID, values: { type: 'object', description: '点中的取值：{ 字段: 取值 }，如 { "cust_id": "10023" }' } }, ['widget']),
+    say: (a, e) => e.widget(a.widget).title,
+    run(a: { widget: string; values?: Record<string, string> }, e) {
+      const w = e.widget(a.widget);
+      return { url: linkUrl(e, w, a.values ?? {}) };
+    }
+  },
   select_widgets: {
     kind: 'view', ui: true, title: '选中组件', desc: '在编辑模式里选中一个或多个组件；空数组取消选中。用户说“这个图”“选中的这些”时，指的就是 get_state 返回的 selected。', params: O({ widgets: WIDS }, ['widgets']),
     say: (a, e) => a.widgets.map((id: string) => e.widget(id).title).join('、') || '取消选中',
@@ -213,7 +243,7 @@ export const viewCommands: Record<string, CommandDef> = {
       if (!l.edit) e.state.selected = [];
       if (l.edit === was) return preview ? 'page' : 'chrome';
       // 草稿和线上不一样时，显示的内容整个换了
-      if (e.hasBoard() && e.publishState() === 'changed') { const tab = e.state.tab; await e.openBoard(e.state.dash, e.board().tabs?.some(t => t.id === tab) ? tab : undefined); }
+      if (e.hasBoard() && e.publishState() === 'changed') { const tab = e.state.tab; await e.enter(e.state.dash); e.open(e.state.dash, e.board().tabs?.some(t => t.id === tab) ? tab : undefined); }
       return 'page';
     }
   }
