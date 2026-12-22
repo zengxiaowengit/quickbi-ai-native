@@ -1,11 +1,14 @@
-// 命令的结果和报错写成适合模型读的样子：页面助手和 MCP 共用。
+// 命令给模型用时的样子：页面助手和 MCP 共用。
+//   清单：常用命令各是一个工具，用得少的合成一个 run_command，清单短一半，模型也不容易选错
 //   结果：一组同样字段的行写成 { cols, rows: [[…]] }，字段名只出现一次；太长时截掉多余的行，并说明怎么取剩下的
 //   报错：原因后面接上下一步怎么做，模型不用猜
-import type { Engine } from './engine';
+import { LEVEL_NAME } from './commands';
+import type { Engine, Tool } from './engine';
 import type { Schema } from './schema';
+import { fail } from './util';
 
 /** 一个工具结果最多这么多字符，约 8 千 token */
-export const MAX_RESULT = 24_000;
+const MAX_RESULT = 24_000;
 /** 查数的 SQL 只是给人看依据，留个开头就够 */
 const MAX_SQL = 400;
 
@@ -59,7 +62,7 @@ export function forModel(name: string, result: unknown, max = MAX_RESULT): strin
 }
 
 /** 参数写成一行说明：widget*（组件 id）、limit（行数）。带星号的必填 */
-export const paramsText = (s: Schema): string => Object.entries(s.properties ?? {}).map(([k, p]) => `${k}${s.required?.includes(k) ? '*' : ''}${p.enum ? `=${p.enum.join('|')}` : ''}${p.description ? `（${p.description.slice(0, 80)}）` : ''}`).join('、') || '没有参数';
+const paramsText = (s: Schema): string => Object.entries(s.properties ?? {}).map(([k, p]) => `${k}${s.required?.includes(k) ? '*' : ''}${p.enum ? `=${p.enum.join('|')}` : ''}${p.description ? `（${p.description.slice(0, 80)}）` : ''}`).join('、') || '没有参数';
 
 /** 出错时接上下一步怎么做。原因里已经写了的不重复 */
 export function errorForModel(e: Pick<Engine, 'commands' | 'types'>, name: string, args: unknown, err: unknown): string {
@@ -74,4 +77,21 @@ export function errorForModel(e: Pick<Engine, 'commands' | 'types'>, name: strin
     return '';
   })();
   return tip ? `${msg}${end}${tip}` : msg;
+}
+
+/** 常用的直接列，用得少的合成 run_command：说明里列出名称和级别，参数要用时再查 */
+export function layerTools(all: Tool[]): Tool[] {
+  const rare = all.filter(t => t.rare);
+  return [...all.filter(t => !t.rare), ...(rare.length ? [{
+    name: 'run_command', title: '执行其他命令', level: 'danger' as const,
+    description: `执行用得少的命令。不清楚参数时先传 help: true，返回说明和参数，不执行。\n${rare.map(t => `${t.name} ${t.title}${t.level === 'read' ? '' : `（${LEVEL_NAME[t.level]}）`}`).join('；')}`,
+    inputSchema: { type: 'object' as const, properties: { command: { type: 'string' as const, description: '命令名' }, args: { type: 'object' as const, description: '命令参数' }, help: { type: 'boolean' as const, description: '只看说明' } }, required: ['command'] }
+  }] : [])];
+}
+/** 把 run_command 还原成真正的命令；只看说明时返回 help，不执行 */
+export function unwrapCall(e: Pick<Engine, 'commands'>, name: string, args: Obj): { name: string; args: Obj; help?: Obj } {
+  if (name !== 'run_command') return { name, args };
+  const k = args.command, c = typeof k === 'string' && Object.hasOwn(e.commands, k) ? e.commands[k] : fail(`没有命令 ${String(k ?? '')}。命令名见 run_command 的说明`);
+  if (args.help === true) return { name, args, help: { command: k, title: c.title, desc: c.desc, args: paramsText(c.params) } };
+  return { name: k as string, args: args.args == null ? {} : isObj(args.args) ? args.args : fail('args 应为 JSON 对象') };
 }

@@ -17,7 +17,7 @@ export { createMemoryStore, type MemoryStore, type MemoryStoreOptions } from './
 export { createHttpStore, type HttpStoreOptions } from './http-store';
 export { createHttpSource, type HttpSourceOptions } from './http-source';
 export { httpClient, readEvents, type HttpOptions } from './http';
-export { errorForModel, forModel, MAX_RESULT, paramsText } from './for-model';
+export { errorForModel, forModel, layerTools, unwrapCall } from './for-model';
 export { AI_GUIDE, AI_PROMPTS, type AiPrompt } from './ai-guide';
 export { checkShare, resolveShare, shareConfig, openShare, embedCode, MAX_SHARE_WIDGETS, SHARE_BOARD } from './share';
 export { check, compact, S, B, N, I, A, O, type Schema } from './schema';

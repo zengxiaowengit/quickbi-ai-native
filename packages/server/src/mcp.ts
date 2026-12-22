@@ -3,7 +3,7 @@
 //   tools      常用命令直接列出；用得少的通过 run_command 按名调用，工具清单短一半，按原名直接调用也行
 //   prompts    现成的流程：做报表、检查、核对数字
 //   resources  数据集说明、看板定义、组件写法，读了就能照着写
-import { AI_GUIDE, AI_PROMPTS, BIError, errorForModel, fail, forModel, LEVEL_NAME, paramsText, type Engine, type Tool, type User } from '@anbi/core';
+import { AI_GUIDE, AI_PROMPTS, BIError, errorForModel, fail, forModel, layerTools, LEVEL_NAME, unwrapCall, type Engine, type Tool, type User } from '@anbi/core';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AskResult } from './ask';
 import type { Repo } from './repo';
@@ -20,7 +20,6 @@ type RpcRes = { jsonrpc: '2.0'; id: string | number | null; result?: unknown; er
 const INSTRUCTIONS = `${AI_GUIDE}
 
 通过连接器使用时
-- 工具清单里没有的命令（复制、移动、页签改名、版本、回收站、删除等）用 run_command 按名调用。
 - 会话记着当前看板和查询条件：先 open_dashboard 打开要看或要改的看板。
 - 修改后的返回里有 board：url 是草稿链接，做完后给用户；status 说明有没有发布。
 - 标了“危险”的操作会删除内容或影响看的人，用户明确要求时才做。`;
@@ -31,13 +30,6 @@ export const mcpTool = (t: Tool & { outputSchema?: object }) => ({
   name: t.name, title: t.title, description: t.level === 'danger' ? `${t.description}${DANGER}` : t.description, inputSchema: t.inputSchema, ...(t.outputSchema && { outputSchema: t.outputSchema }),
   annotations: { title: `${t.title}（${LEVEL_NAME[t.level]}）`, readOnlyHint: t.level === 'read', destructiveHint: t.level === 'danger', idempotentHint: t.level === 'read', openWorldHint: false }
 });
-/** 用得少的命令合成一个工具：说明里列出名称和级别，参数要用时再查 */
-export const runCommandTool = (rare: Tool[]): Tool => ({
-  name: 'run_command', title: '执行其他命令', level: 'danger',
-  description: `执行用得少的命令。不清楚参数时先传 help: true，返回说明和参数，不执行。\n${rare.map(t => `${t.name} ${t.title}${t.level === 'read' ? '' : `（${LEVEL_NAME[t.level]}）`}`).join('；')}`,
-  inputSchema: { type: 'object', properties: { command: { type: 'string', description: '命令名' }, args: { type: 'object', description: '命令参数' }, help: { type: 'boolean', description: '只看说明' } }, required: ['command'] }
-});
-
 /** 看板在页面上的地址。draft 表示打开草稿（要有编辑权限） */
 export const boardUrl = (id: string, page: string | undefined, draft: boolean) => { const q = `${draft ? '?draft=1' : ''}#${id}`; return page ? new URL(q, page).href : q; };
 /** 修改之后告诉 AI：改的是哪个看板、发布了没有、链接 */
@@ -63,12 +55,6 @@ export interface McpContext {
 }
 /** 正在执行的调用，客户端发 notifications/cancelled 时中止。键是会话加请求 id */
 const running = new Map<string, AbortController>();
-
-/** 这个用户能用的工具：常用的直接列，其余合成 run_command */
-export async function mcpTools(ctx: Pick<McpContext, 'user' | 'sessions' | 'ask'>) {
-  const all = await ctx.sessions.tools(ctx.user), rare = all.filter(t => t.rare);
-  return [...(ctx.ask ? [ctx.ask.tool] : []), ...all.filter(t => !t.rare), ...(rare.length ? [runCommandTool(rare)] : [])].map(mcpTool);
-}
 
 async function resources(ctx: McpContext) {
   const run = (name: string) => ctx.sessions.call(ctx.session, ctx.user, name, {}, 'ai', { page: ctx.page }) as Promise<any>;
@@ -97,15 +83,10 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
   // 问数：文字给模型和只能显示文字的客户端；structuredContent 给要自己取链接、嵌入结果页的程序
   if (name === 'ask' && ctx.ask) try { const r = await ctx.ask.run(args, signal); return say(r.text, false, { structuredContent: r }); } catch (e) { return say((e as Error).message, true); }
   const e = (await ctx.sessions.open(ctx.session, ctx.user, { page: ctx.page })).engine;
-  if (name === 'run_command') {
-    const c = typeof args.command === 'string' && Object.hasOwn(e.commands, args.command) ? e.commands[args.command] : null;
-    if (!c) return say(`没有命令 ${String(args.command ?? '')}。命令名见 run_command 的说明`, true);
-    if (args.help === true) return say(JSON.stringify({ command: args.command, title: c.title, desc: c.desc, args: paramsText(c.params) }));
-    name = args.command as string;
-    args = (args.args ?? {}) as Record<string, unknown>;
-    if (!args || typeof args !== 'object' || Array.isArray(args)) return say('args 应为 JSON 对象', true);
-  }
   try {
+    const call = unwrapCall(e, name, args);
+    if (call.help) return say(JSON.stringify(call.help));
+    ({ name, args } = call);
     const r = await ctx.sessions.call(ctx.session, ctx.user, name, args, 'ai', { page: ctx.page });
     // 改完带上看板链接和发布状态：AI 要把草稿链接交给用户
     const board = e.commands[name]?.kind === 'edit' || name === 'open_dashboard' ? boardInfo(e, ctx.page) : undefined;
@@ -131,7 +112,7 @@ export async function handleMcp(msg: RpcReq, ctx: McpContext): Promise<RpcRes | 
         instructions: INSTRUCTIONS
       });
       case 'ping': return ok({});
-      case 'tools/list': return ok(page(await mcpTools(ctx), 'tools', p.cursor));
+      case 'tools/list': return ok(page([...(ctx.ask ? [ctx.ask.tool] : []), ...layerTools(await ctx.sessions.tools(ctx.user))].map(mcpTool), 'tools', p.cursor));
       case 'tools/call': {
         const args = p.arguments ?? {};
         if (typeof p.name !== 'string') return err(-32602, '缺少工具名 name');

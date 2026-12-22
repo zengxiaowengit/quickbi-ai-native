@@ -1,6 +1,6 @@
 // 与模型无关的部分：把引擎命令变成工具、系统提示词、每轮附带的界面状态，以及 Agent 接口。
 // 接入任何模型，只要实现 Agent 接口；工具执行一律走 engine.run(..., 'ai')，和界面操作同一条路径、同一份日志。
-import { AI_GUIDE, errorForModel, forModel, type CommandKind, type Engine, type Tool } from '@anbi/core';
+import { AI_GUIDE, errorForModel, forModel, layerTools, unwrapCall, type CommandKind, type Engine, type Tool } from '@anbi/core';
 
 export interface AgentStep {
   name: string;
@@ -47,23 +47,23 @@ export const recap = (turns: Turn[]) => (turns.length ? `<earlier_conversation>\
 /** 模型报错说内容太长：换成文字摘要再试 */
 export const tooLong = (msg: string) => /prompt is too long|context.{0,20}(length|window|limit)|maximum context|too many (input )?tokens|input.{0,20}too long|超出.{0,10}长度|上下文.{0,10}(超|长)/i.test(msg);
 
-/** 引擎命令 → 工具定义 + 执行函数。headless：服务端用，去掉只在界面上有意义的命令（弹窗、导出文件、界面布局） */
+/** 引擎命令 → 工具定义 + 执行函数。用得少的命令合在 run_command 里，记录里仍是真正的命令。headless：服务端用，去掉只在界面上有意义的命令（弹窗、导出文件、界面布局） */
 export function engineToolset(engine: Engine, o: { headless?: boolean } = {}) {
   return {
-    tools: (): Tool[] => engine.tools({ headless: o.headless }),
+    tools: (): Tool[] => layerTools(engine.tools({ headless: o.headless })),
     async run(name: string, input: unknown, onStart?: SendOptions['onStart']): Promise<{ content: string; isError: boolean; step: AgentStep }> {
-      const kind = Object.hasOwn(engine.commands, name) ? engine.commands[name].kind : 'unknown';
-      if (!input || typeof input !== 'object' || Array.isArray(input)) {
-        const error = '工具参数不是 JSON 对象，请重新生成完整参数';
-        return { content: error, isError: true, step: { name, text: name, kind, ok: false, error } };
-      }
-      const args = input as Record<string, unknown>, text = engine.describe(name, args);
-      onStart?.({ name, text });
+      const bad = (error: string): { content: string; isError: boolean; step: AgentStep } => ({ content: error, isError: true, step: { name, text: name, kind: 'unknown', ok: false, error } });
+      if (!input || typeof input !== 'object' || Array.isArray(input)) return bad('工具参数不是 JSON 对象，请重新生成完整参数');
+      let call: ReturnType<typeof unwrapCall>;
+      try { call = unwrapCall(engine, name, input as Record<string, unknown>); } catch (e) { return bad((e as Error).message); }
+      const { args, help } = call, kind: AgentStep['kind'] = help ? 'read' : Object.hasOwn(engine.commands, call.name) ? engine.commands[call.name].kind : 'unknown', text = help ? `查看命令说明：${help.title}` : engine.describe(call.name, args), base = { name: call.name, text, kind, args };
+      onStart?.({ name: call.name, text });
+      if (help) return { content: JSON.stringify(help), isError: false, step: { ...base, ok: true, result: help } };
       try {
-        const result = await engine.run(name, args, 'ai');
-        return { content: forModel(name, result), isError: false, step: { name, text, kind, ok: true, args, result } };
+        const result = await engine.run(call.name, args, 'ai');
+        return { content: forModel(call.name, result), isError: false, step: { ...base, ok: true, result } };
       } catch (e) {
-        return { content: errorForModel(engine, name, args, e), isError: true, step: { name, text, kind, ok: false, error: (e as Error).message, args } };
+        return { content: errorForModel(engine, call.name, args, e), isError: true, step: { ...base, ok: false, error: (e as Error).message } };
       }
     }
   };
