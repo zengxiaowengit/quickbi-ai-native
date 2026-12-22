@@ -69,7 +69,10 @@
 /* 直接按浏览器的打印快捷键：去掉外框，内容全部展开，卡片不被切断。排好版的打印用“打印 / 存成 PDF” */
 .anbi:not(.prt){height:auto;overflow:visible;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .anbi:not(.prt) .shell,.anbi:not(.prt) main{display:block;height:auto;overflow:visible}
-.anbi:not(.prt) .shell>:not(main),.anbi:not(.prt) .top,.anbi:not(.prt) .ch .tools,.anbi:not(.prt) .pager,.anbi:not(.prt) .job{display:none}
+.anbi:not(.prt) .shell>:not(main),.anbi:not(.prt) .top,.anbi:not(.prt) .ch .tools,.anbi:not(.prt) .pager,.anbi:not(.prt) .job{display:none!important}
+/* 画布不会跟着纸张变窄重画，按比例缩小 */
+.anbi:not(.prt) .plot>div{width:100%!important}
+.anbi:not(.prt) .plot canvas{width:100%!important;height:auto!important}
 .anbi:not(.prt) .card{break-inside:avoid}
 .anbi:not(.prt) .scroll{max-height:none;overflow:visible}
 }
