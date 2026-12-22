@@ -113,7 +113,7 @@ export const serviceRights: Rights = { can: async a => a === 'edit' || a === 'ad
 // 页面的 /config 接口和 AI 会话都用它，过滤和权限只写这一处。
 
 /** 页面地址 + ?s=<id>。page 不知道时给相对地址 */
-export const shareUrl = (id: string, page?: string) => (page ? new URL(`?s=${encodeURIComponent(id)}`, page).href : `?s=${encodeURIComponent(id)}`);
+const shareUrl = (id: string, page?: string) => (page ? new URL(`?s=${encodeURIComponent(id)}`, page).href : `?s=${encodeURIComponent(id)}`);
 
 /** 会话里分享时用的上下文：页面地址（生成链接）、强制的有效期（服务端问数时由调用方指定）、记下生成过的链接 */
 export interface ShareContext { page?: string; shareDays?: number | null; shared?: (ShareLink & { title: string })[] }
