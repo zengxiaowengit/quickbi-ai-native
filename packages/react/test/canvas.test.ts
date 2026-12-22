@@ -2,13 +2,24 @@
 import { describe, expect, test } from 'vitest';
 import { builtinWidgets, checkWidget, moveRects, type BIConfig, type Rect, type Rects } from '@anbi/core';
 import { seedConfig } from '../../../examples/sales-demo/server/seed';
-import { align, autoScroll, boxOf, colWidth, dropIndex, grow, guides, inBox, keyCommand, modeOf, movedIndex, nudge, resizeRect, shiftRects, slide } from '../src/canvas/geometry';
+import { align, autoScroll, boxOf, colWidth, dropIndex, flowHeight, grow, guides, inBox, keyCommand, modeOf, movedIndex, narrowSpans, nudge, resizeRect, shiftRects, slide } from '../src/canvas/geometry';
 import { starter } from '../src/canvas/starter';
 
 const R = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
 const map = (o: Record<string, Rect>): Rects => new Map(Object.entries(o));
 
 describe('位置计算', () => {
+  test('中等宽度排两列：窄的两两并排，落单的和宽的占满一行', () => {
+    const spans = (...ws: number[]) => [...narrowSpans(ws.map((w, i) => ({ id: `${i}`, w }))).values()];
+    expect(spans(4, 4, 4)).toEqual([1, 1, 2]);
+    expect(spans(3, 8, 6, 6)).toEqual([2, 2, 1, 1]);
+  });
+  test('手机上：文字和指标卡按内容撑开，图表不会太矮或太高', () => {
+    expect(flowHeight('tiles', 'kpi', 152, 'phone')).toBeNull();
+    expect(flowHeight('chart', 'bar', 120, 'phone')).toBe(240);
+    expect(flowHeight('chart', 'bar', 900, 'phone')).toBe(340);
+    expect(flowHeight('table', 'detail', 900, 'phone')).toBe(460);
+  });
   test('12 栅格铺满画布宽度，空隙在格子里', () => {
     const cw = colWidth(1188);
     expect(boxOf(R(0, 0, 12, 200), cw)).toEqual({ left: 0, top: 0, width: 1188, height: 188 });

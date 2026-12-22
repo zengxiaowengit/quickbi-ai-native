@@ -24,8 +24,7 @@ export function narrowSpans(ws: { id: string; w: number }[]): Map<string, 1 | 2>
 /** 单列、两列时的高度：图表不要太高也不要太扁，表格在框里滚动，指标卡和文字按内容（null） */
 export function flowHeight(kind: string | undefined, type: string, h: number, mode: 'phone' | 'narrow'): number | null {
   if (type === 'text' || kind === 'tiles' || !kind) return null;
-  if (kind === 'table') return Math.min(h, 460);
-  return kind === 'list' ? Math.min(h, 460) : clamp(h, 240, mode === 'phone' ? 340 : 420);
+  return kind === 'table' || kind === 'list' ? Math.min(h, 460) : clamp(h, 240, mode === 'phone' ? 340 : 420);
 }
 
 /** 一栅格的宽度。组件右边的空隙算在格子里，最右边一列的空隙伸到画布外面 */

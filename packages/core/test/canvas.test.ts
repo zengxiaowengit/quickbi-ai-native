@@ -1,16 +1,15 @@
 // 画布操作：几个组件一起移动、拖到别的页签、粘贴、复制的落点；看明细和外部链接。
 import { describe, expect, test } from 'vitest';
-import { builtinWidgets, createEngine, createMemoryStore, layoutRects, moveRects, overlaps, type BIConfig, type Dashboard, type Dataset, type DataSource, type DetailRequest, type Rects, type WidgetDef } from '../src';
+import { builtinWidgets, createEngine, createMemoryStore, layoutRects, moveRects, overlaps, type BIConfig, type Dashboard, type Dataset, type DataSource, type Rects, type WidgetDef } from '../src';
 
 const A: Dataset = {
   id: 'a', title: '甲', table: 'dw.a', dateField: 'dt', dims: { area: { label: '区域', values: ['华东', '华南'] }, cust: { label: '客户' } },
   measures: { fee: { label: '手续费', unit: '元' }, cnt: { label: '笔数', unit: '笔' }, avg: { label: '笔均', ratio: ['fee', 'cnt'] } }
 };
 const W = (id: string, o: Partial<WidgetDef> = {}): WidgetDef => ({ id, type: 'bar', title: id, w: 6, h: 200, dims: ['area'], measures: ['fee'], ...o });
-const asked: DetailRequest[] = [];
 const source: DataSource = {
   async dateRange() { return { from: '2025-01-01', to: '2026-03-31' }; }, async values(_d, f) { return f === 'area' ? ['华东', '华南'] : ['10 23', '10024']; },
-  async query() { return { rows: [] }; }, async detail(q) { asked.push(q); return { rows: [{ day: '2026-03-01', area: '华东', fee: 1 }], total: 1 }; }
+  async query() { return { rows: [] }; }, async detail() { return { rows: [{ day: '2026-03-01', area: '华东', fee: 1 }], total: 1 }; }
 };
 const boot = (d: Dashboard, o: object = {}) => {
   const conf: BIConfig = { menu: [{ id: 'm', title: '目录', items: ['d', 'x'] }], dashboards: { d, x: { title: '另一个', dataset: 'a', widgets: [] } }, datasets: { a: A }, published: {} };
