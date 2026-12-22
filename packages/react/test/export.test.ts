@@ -11,6 +11,7 @@ import { csvBlob, csvCell } from '../src/export/csv';
 import { saveBook, saveWidget } from '../src/export/files';
 import type { Job } from '../src/export/job';
 import { sheetNames, Styles, writeXlsx, xml } from '../src/export/xlsx';
+import { webProblem } from '../src/widgets/web';
 import { createScenarioSource, WIDGETS, type Fact } from './scenarios';
 
 const python = (() => { try { execFileSync('python3', ['-c', 'import zipfile, xml.etree.ElementTree']); return true; } catch { return false; } })();
@@ -143,6 +144,38 @@ test('行数上限：没导全时说清楚；取消后马上停下', async () =>
   stop.abort();
   await expect(saveWidget(e, e.widget('d'), 'xlsx', { ...t, job: quiet(stop.signal) })).rejects.toThrow('已取消导出');
   expect(t.files).toHaveLength(1);
+});
+test('导出命令：没有权限时拒绝，工具清单里也没有；每次导出都记录行数；文字只能导图片', async () => {
+  const text: WidgetDef = { id: 't', type: 'text', title: '说明', w: 12, text: '你好' }, e = await boot([detail, text]), log: unknown[] = [];
+  e.track = x => { log.push(x); };
+  e.host = { save: async () => ({ file: 'a.xlsx', rows: 12 }), saveBoard: async () => ({ file: 'b.pdf' }) };
+  expect(await e.run('export_widget', { widget: 'd', format: 'xlsx' })).toMatchObject({ file: 'a.xlsx', rows: 12 });
+  await e.run('export_dashboard', { format: 'pdf', portrait: true });
+  expect(log).toEqual([{ type: 'export', board: 'b', widget: 'd', format: 'xlsx', rows: 12 }, { type: 'export', board: 'b', format: 'pdf' }]);
+  await expect(e.run('export_widget', { widget: 't', format: 'csv' })).rejects.toThrow('只能导出图片');
+  Object.defineProperty(e, 'canExport', { value: false });
+  await expect(e.run('export_widget', { widget: 'd', format: 'xlsx' })).rejects.toThrow('没有导出权限');
+  await expect(e.run('export_dashboard', { format: 'xlsx' })).rejects.toThrow('没有导出权限');
+  expect(e.tools().filter(t => t.name.startsWith('export_'))).toEqual([]);
+  expect(log).toHaveLength(2);
+});
+test('文字组件：{{日期}} 和 {{指标}} 换成当前条件下的值；查不到数时文字照常显示', async () => {
+  const e = await boot([{ id: 't', type: 'text', title: '说明', w: 12, text: '{{日期}}：{{cnt}}，同比 {{cnt:yoy}}' }]);
+  await e.run('set_query', { range: { from: '2026-06-01', to: '2026-06-30' } });
+  expect((await e.widgetData(e.widget('t'))).text).toBe('2026-06-01 至 2026-06-30：120，同比 0.0%');
+  e.source.query = () => Promise.reject(new Error('查询超时'));
+  await e.run('set_query', { range: { from: '2026-07-01', to: '2026-07-31' } });
+  const d = await e.widgetData(e.widget('t'));
+  expect(d.text).toBe('2026-07-01 至 2026-07-31：--，同比 --');
+  expect(d.notes?.join()).toContain('查询超时');
+});
+test('网页组件：不能嵌入时说清原因', () => {
+  const http = { protocol: 'http:' }, https = { protocol: 'https:' };
+  expect(webProblem('https://oa.example.com/a', ['*.example.com'], https)).toBeNull();
+  expect(webProblem('https://oa.example.com/a', undefined, https)).toContain('还没有设置');
+  expect(webProblem('https://evil.test/', ['*.example.com'], https)).toContain('evil.test 不在允许');
+  expect(webProblem('javascript:alert(1)', ['*.example.com'], http)).not.toBeNull();
+  expect(webProblem('http://oa.example.com/', ['oa.example.com'], https)).toContain('不允许嵌入 http');
 });
 test('5 万行：几秒内写完，中间让出主线程，可以中途取消', async () => {
   const styles = new Styles(), n = styles.id({ num: '#,##0.00' }), sheet = { name: '大表', widths: Array(12).fill(12), count: 50_000, row: (i: number) => ({ cells: Array.from({ length: 12 }, (_, c): [string | number, number] => (c < 4 ? [`文字${(i * 7 + c) % 900}`, 0] : [i * c + 0.5, n])) }) };

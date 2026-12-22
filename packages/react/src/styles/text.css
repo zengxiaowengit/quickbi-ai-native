@@ -58,7 +58,7 @@
 
 /* 网页组件 */
 .anbi .web{height:100%;min-height:200px;display:flex;flex-direction:column;position:relative}
-.anbi .web iframe{flex:1;width:100%;border:1px solid var(--line2);border-radius:4px;background:#fff}
+.anbi .web iframe{flex:1;min-height:0;width:100%;border:1px solid var(--line2);border-radius:4px;background:#fff}
 .anbi .web-t{margin:0 0 4px;color:var(--ink);font-weight:600}
 .anbi .web-warn{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-bottom:8px;padding:8px 12px;border-radius:4px;font-size:13px;color:var(--warn);background:color-mix(in srgb,var(--warn) 11%,var(--card))}
 .anbi .web-wait{position:absolute;inset:0 0 28px;display:grid;place-items:center;color:var(--ink2);pointer-events:none}

@@ -26,8 +26,8 @@ const kindOf = (w: WidgetDef) => renderers[w.type]?.kind;
 export const isTable = (g: Got) => !g.error && kindOf(g.x) === 'table' && g.d.rows.length > 0;
 /** 大小可以随意调的图表 */
 export const isChart = (g: Got) => !g.error && kindOf(g.x) === 'chart' && g.d.rows.length > 0;
-/** 横向柱图条目多时要更高，不然名称挤在一起被隐藏 */
-export const chartHeight = (g: Got, h: number, max: number) => (g.x.horizontal ? Math.max(h, Math.min(max, g.d.rows.length * 20 + 110)) : h);
+/** 横向柱图条目多时要更高，不然名称挤在一起被隐藏。堆积图一个条目有好几行，按条目数，不按行数 */
+export const chartHeight = (g: Got, h: number, max: number) => (g.x.horizontal ? Math.max(h, Math.min(max, new Set(g.d.rows.map(r => r[g.d.level ?? g.x.dims![0]])).size * 20 + 110)) : h);
 
 function StaticChart({ e, g, C, width, height }: { e: Engine; g: Got; C: Colors; width: number; height: number }) {
   const ref = useRef<HTMLDivElement>(null), w: WidgetDef = { ...g.x, style: { ...g.x.style, scroll: false, zoom: false } }, link = e.state.link;
