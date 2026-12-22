@@ -1,6 +1,7 @@
 // 编辑面板的入口：顶栏、目录、看板标题栏、组件菜单都通过 ui.panel(...) 打开这里的弹窗。
 import type { Panel } from '../context';
 import { useEngine, useUI } from '../context';
+import { BatchEditor } from './BatchEditor';
 import { BoardForm, DeleteFolder, FolderForm } from './BoardForms';
 import { DatasetPanel } from './DatasetPanel';
 import { CheckPanel, HistoryPanel } from './HistoryPanel';
@@ -13,6 +14,7 @@ export function Panels({ panel }: { panel: Panel | null }) {
   if (!panel) return null;
   switch (panel.kind) {
     case 'widget': return e.hasBoard() ? <WidgetEditor key={panel.id ?? '_new'} id={panel.id} onClose={close} /> : null;
+    case 'widgets': return e.hasBoard() ? <BatchEditor ids={panel.ids} onClose={close} /> : null;
     case 'board': return <BoardForm key={panel.id ?? '_new'} id={panel.id && e.conf.dashboards[panel.id] ? panel.id : undefined} folder={panel.folder} onClose={close} onDelete={id => { close(); void deleteBoard(ui, e.conf.dashboards[id]?.title ?? id, id); }} />;
     case 'folder': return <FolderForm id={panel.id} onClose={close} />;
     case 'deleteFolder': return <DeleteFolder id={panel.id} onClose={close} />;

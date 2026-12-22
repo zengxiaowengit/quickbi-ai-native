@@ -95,6 +95,10 @@
 .anbi .k-opt em{font-style:normal;font-size:12px;color:var(--ink2);flex:none}
 .anbi .k-opt>i{font-style:normal;flex:none}
 .anbi .k-optn{margin:0;padding:10px 8px;color:var(--ink2);font-size:13px}
+.anbi .k-table{font-size:13px}
+.anbi .k-table th{text-align:left;font-weight:400;font-size:12px;color:var(--ink2);padding:6px 8px;background:var(--bg);white-space:nowrap}
+.anbi .k-table td{padding:5px 8px;border-bottom:1px solid var(--line2)}
+.anbi .fm{display:flex;flex-direction:column;gap:8px}
 /* 拖拽时跟着走的文字和插入位置 */
 .anbi .dragghost{position:fixed;z-index:90;pointer-events:none;background:var(--pri);color:var(--on);border-radius:4px;padding:4px 10px;font-size:13px;box-shadow:var(--shade);opacity:.94;white-space:nowrap}
 .anbi .dragmark{position:fixed;z-index:89;pointer-events:none;background:var(--pri);border-radius:1px}

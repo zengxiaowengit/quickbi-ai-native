@@ -2,6 +2,7 @@
 import { builtinWidgets, checkWidget, type BIConfig, type Dataset, type WidgetDef } from '@anbi/core';
 import { describe, expect, test } from 'vitest';
 import { matchFields, widgetFields } from '../src/edit/match';
+import { batchItems } from '../src/edit/widget/batch';
 import { addField, autoTitle, fitDataset, fitType, restore, setSlot, toType, withStyle } from '../src/edit/widget/model';
 
 const types = builtinWidgets, V = (n: number) => Array.from({ length: n }, (_, i) => `值${i}`);
@@ -62,4 +63,13 @@ test('换数据集：名称相同的字段对应过去，对不上的去掉、�
 test('自动标题', () => {
   expect(autoTitle({ id: 'x', type: 'rank', title: '', w: 6, dims: ['branch'], measures: ['fee'] }, ds)).toBe('营业部手续费排行');
   expect(autoTitle({ id: 'x', type: 'trend', title: '', w: 6, series: 'kind', measures: ['fee'] }, ds)).toBe('手续费走势（按类型）');
+});
+test('批量修改：只改支持的图，条件同字段的换成新的，没变化的不提交', () => {
+  const ws: WidgetDef[] = [{ ...bar, filters: [{ field: 'kind', values: ['值1'] }, { field: 'area', values: ['值1'] }] }, { id: 't', type: 'text', title: '字', w: 12, text: '字' }, { id: 'c', type: 'cross', title: '表', w: 12, dims: ['area'], measures: ['fee'], filters: [{ field: 'kind', values: ['值2'] }] }];
+  const items = batchItems(ws, { style: { labels: null, legend: 'bottom' }, filters: { mode: 'add', list: [{ field: 'kind', values: ['值2'] }] } }, types, 'a');
+  expect(items).toEqual([{ widget: 'x', patch: { style: { labels: null, legend: 'bottom' }, filters: [{ field: 'area', values: ['值1'] }, { field: 'kind', values: ['值2'] }] } }]);
+  const swap = batchItems(ws, { swap: { from: 'a', to: other, map: { area: 'region', fee: 'amount', ret: null, branch: null, kind: 'kind' } }, style: {}, filters: { mode: 'keep', list: [] } }, types, 'a');
+  expect(swap.map(i => i.widget)).toEqual(['x', 'c']);
+  expect(swap[1].patch).toMatchObject({ dataset: 'b', dims: ['region'], measures: ['amount'] });
+  expect(batchItems(ws, { style: {}, filters: { mode: 'keep', list: [] } }, types, 'a')).toEqual([]);
 });
