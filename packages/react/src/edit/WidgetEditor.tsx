@@ -102,7 +102,8 @@ export function WidgetEditor({ id, onClose }: { id?: string; onClose(): void }) 
         <div className="we-r" role="region" aria-label="预览">
           <div className={`card${full.style?.look && full.style.look !== 'card' ? ` ${full.style.look}` : ''}`} style={{ '--w': 12 } as CSSProperties}>
             {draft.type !== 'text' && <div className="ch"><h3>{title || '（没有标题）'}</h3></div>}
-            {preview ? <WidgetBody w={preview} /> : <div className="none">{checked.err || '…'}</div>}
+            {/* 换了类型就重新开始：旧类型的数据不能拿给新图画 */}
+            {preview ? <WidgetBody key={preview.type} w={preview} /> : <div className="none">{checked.err || '…'}</div>}
           </div>
           {checked.err && shown && <Notice tone="warn">{checked.err}，下面还是改之前的样子。</Notice>}
           {!still && shown && <Scope w={shown} />}

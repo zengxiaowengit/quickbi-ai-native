@@ -64,6 +64,7 @@ test('换数据集：名称相同的字段对应过去，对不上的去掉、�
 test('自动标题', () => {
   expect(autoTitle({ id: 'x', type: 'rank', title: '', w: 6, dims: ['branch'], measures: ['fee'] }, ds)).toBe('营业部手续费排行');
   expect(autoTitle({ id: 'x', type: 'trend', title: '', w: 6, series: 'kind', measures: ['fee'] }, ds)).toBe('手续费走势（按类型）');
+  expect(autoTitle({ id: 'x', type: 'stack', title: '', w: 6, dims: ['branch'], series: 'kind', measures: ['fee'] }, ds)).toBe('各营业部手续费（按类型）');
 });
 test('批量修改：只改支持的图，条件同字段的换成新的，没变化的不提交', () => {
   const ws: WidgetDef[] = [{ ...bar, filters: [{ field: 'kind', values: ['值1'] }, { field: 'area', values: ['值1'] }] }, { id: 't', type: 'text', title: '字', w: 12, text: '字' }, { id: 'c', type: 'cross', title: '表', w: 12, dims: ['area'], measures: ['fee'], filters: [{ field: 'kind', values: ['值2'] }] }];

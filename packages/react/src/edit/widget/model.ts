@@ -173,13 +173,13 @@ export function fitType(w: WidgetDef, type: string, types: Types, ds: Dataset): 
 
 /** 没有起标题时，按字段自动起一个 */
 export function autoTitle(w: WidgetDef, ds: Dataset): string {
-  const name = (k?: string) => (k ? w.style?.names?.[k] ?? ds.dims[k]?.label ?? ds.measures[k]?.label ?? '' : ''), m = (w.measures ?? []).slice(0, 2).map(name).join('、'), d = name(w.dims?.find(k => !isTime(k)));
+  const name = (k?: string) => (k ? w.style?.names?.[k] ?? ds.dims[k]?.label ?? ds.measures[k]?.label ?? '' : ''), m = (w.measures ?? []).slice(0, 2).map(name).join('、'), d = name(w.dims?.find(k => !isTime(k))), by = w.series ? `（按${name(w.series)}）` : '';
   if (w.type === 'text') return '文字';
   if (w.type === 'web') return '网页';
   if (w.type === 'kpi') return (w.measures?.length ?? 0) > 1 ? '核心指标' : m;
   if (w.type === 'detail') return '明细';
-  if (w.type === 'trend' || w.type === 'area') return `${m}走势${w.series ? `（按${name(w.series)}）` : ''}`;
-  return (w.type === 'pie' ? `${d}${m}占比` : w.type === 'rank' ? `${d}${m}排行` : w.type === 'goal' ? `${d}目标完成率` : d ? `各${d}${m}` : `${m}`).slice(0, 40) || '新组件';
+  if (w.type === 'trend' || w.type === 'area') return `${m}走势${by}`;
+  return ((w.type === 'pie' ? `${d}${m}占比` : w.type === 'rank' ? `${d}${m}排行` : w.type === 'goal' ? `${d}目标完成率` : w.type === 'heat' ? `${d}${m}分布` : d ? `各${d}${m}` : m) + by).slice(0, 40) || '新组件';
 }
 
 /** 多天怎么合并的说明 */
