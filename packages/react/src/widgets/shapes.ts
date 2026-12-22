@@ -14,14 +14,15 @@ const footnote = (C: ChartInput['C'], text: string) => ({ text, left: 'center', 
 
 /** 环图：最多 6 块，超过时留前 5 项，其余合并为“其他”。rose 时画成玫瑰图：每块角度一样，半径表示大小 */
 export function pie(x: ChartInput): ChartSpec {
-  const { e, w, d, sel, C, f } = x, ds = e.dsOf(w), k = d.level!, m = w.measures![0], name = nameOf(d, m, ds), known = e.knownValues(k, ds.id), rose = !!w.rose;
+  const { e, w, d, sel, C, f } = x, ds = e.dsOf(w), k = d.level!, m = w.measures![0], name = nameOf(d, m, ds), known = e.knownValues(k, ds.id);
   let rows: { name: string; value: number; other?: boolean; row?: Row }[] = d.rows.filter(r => r[m] > 0).map(r => ({ name: String(r[k]), value: r[m], row: r, other: !!r._other }));
   // 环图只能表示正数的构成：0 和负数不画，在下面注明
   const skipped = d.rows.filter(r => finite(r[m]) && r[m] <= 0).length, minus = d.rows.some(r => r[m] < 0);
   if (!rows.length) return nothing(skipped ? `${name}都是 0 或负数，环图画不出构成，可以换成柱图查看` : undefined);
   if (!known || rows.length > 6) rows.sort((a, b) => b.value - a.value);
   if (rows.length > 6) { const rest = rows.splice(5); rows.push({ name: `其他 ${rest.length} 项`, value: sum(rest.map(r => r.value)), other: true }); }
-  const total = sum(rows.map(r => r.value)), one = rows.length === 1, sums = additive(ds.measures[m]) && !rose, labels = w.style?.labels !== false && !one, legend = w.style?.legend !== 'none';
+  // 只有一块时玫瑰图和环图没有区别，画成环图，中间能写合计
+  const total = sum(rows.map(r => r.value)), one = rows.length === 1, rose = !!w.rose && !one, sums = additive(ds.measures[m]) && !rose, labels = w.style?.labels !== false && !one, legend = w.style?.legend !== 'none';
   // 颜色跟着取值走（和看板上其他图表一致），不跟名次走；“其他”用灰色
   const named = rows.filter(r => !r.other).map(r => r.name), colors = valueColors(e, C, w, k, named), note = skipped ? `另有 ${skipped} 项为 0 或负数，没有画出` : rose && additive(ds.measures[m]) ? `${name}合计 ${f(total, m)}` : '';
   const pct = (v: number) => share(v, total), tipAt = (i: number) => { const r = rows[i]; return tip(r.name, [{ c: r.other ? C.mute : colors[named.indexOf(r.name)], n: name, v: f(r.value, m), x: pct(r.value) }, ...calcTips(x, r.row), ...extraTips(x, r.row)]); };

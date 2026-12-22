@@ -354,7 +354,8 @@ export const builtinWidgets: Record<string, WidgetType> = {
     check(w, { at }) { if ((w.dims?.length ?? 0) ? w.measures!.length !== 1 : w.measures!.length < 2) fail(`${at}漏斗图要么 1 个维度加 1 个指标，要么不放维度、放 2 个以上指标`); },
     async data(c) {
       const steps = (rows: { step: string; value: number | null; m: string }[], rs: QueryResult[]) => {
-        const out = rows.map((r, i) => ({ ...r, rate: i && rows[i - 1].value ? (r.value ?? 0) / rows[i - 1].value! : null, all: i && rows[0].value ? (r.value ?? 0) / rows[0].value : null }));
+        // 有负数时转化率没有意义，留空
+        const part = (a: number | null, b: number | null) => ((a ?? 0) >= 0 && (b ?? 0) > 0 ? (a ?? 0) / b! : null), out = rows.map((r, i) => ({ ...r, rate: i ? part(r.value, rows[i - 1].value) : null, all: i ? part(r.value, rows[0].value) : null }));
         return c.out([{ key: 'step', label: '步骤' }, { key: 'value', label: '数量', self: true }, { key: 'rate', label: '上一步转化率', pct: true }, { key: 'all', label: '总转化率', pct: true }], out, rs, { level: c.w.dims?.[0] });
       };
       if (c.w.dims?.length) { const r = await grouped(c), d = r.level!; return { ...steps(r.rows.map(x => ({ step: x[d], value: x[c.m[0]], m: c.m[0] })), []), sql: r.sql }; }

@@ -12,7 +12,9 @@ import type { RenderProps, RendererDef } from './types';
 
 /** 图表的完整配置：公共样式 + 图表配置，给了尺寸时再合并按尺寸计算的部分。测试和导出用它得到和页面上一样的配置 */
 export function chartOption(spec: ChartSpec, C: Colors, box?: Box) {
-  const o = deepMerge(baseOption(C), spec.option);
+  const o = deepMerge(baseOption(C), spec.option), { animationDuration, animationDurationUpdate } = o;
+  // 环图、矩形树图自带 0.5–1.5 秒的动画，统一成公共样式里的时长
+  o.series = o.series?.map((s: object) => ({ animationDuration, animationDurationUpdate, ...s }));
   if (!box) return o;
   const x = spec.fit?.(box);
   return deepMerge(o, x ? deepMerge(sizedText(box), x) : sizedText(box));
