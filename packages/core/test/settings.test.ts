@@ -11,7 +11,7 @@ const conf = (settings?: Partial<Settings>): BIConfig => ({
   dashboards: { d: { title: '看板', dataset: 'a', widgets: [{ id: 'w', type: 'bar', title: '图', w: 6, dims: ['area'], measures: ['fee'] }] } },
   datasets: { a: { id: 'a', title: '数据', table: 'dw.a', dateField: 'dt', dims: { area: { label: '区域' } }, measures: { fee: { label: '手续费', unit: '元' } } } }
 });
-const boot = async (o: { settings?: Partial<Settings>; canAdmin?: boolean; canEdit?: boolean } = {}) => createEngine({ store: createMemoryStore(conf(o.settings), { types: builtinWidgets }), source, canAdmin: o.canAdmin, canEdit: o.canEdit });
+const boot = async (o: { settings?: Partial<Settings>; admin?: boolean } = {}) => createEngine({ store: createMemoryStore(conf(o.settings), { types: builtinWidgets }), source, admin: o.admin });
 
 describe('取值', () => {
   test('每一项的默认值自己就通过校验，都有名称和说明', () => {
@@ -74,9 +74,9 @@ describe('命令', () => {
   test('不是管理员：看不到这两条命令，直接调也不行；用绕路的写法也不行', async () => {
     const store = createMemoryStore(conf({ brand: '甲' }), { types: builtinWidgets }), boss = await createEngine({ store, source });
     await boss.run('update_settings', { brand: '乙' }); await boss.whenSaved();
-    const e = await createEngine({ store: store.as({ id: 'li', name: '小李' }), source, canAdmin: false });
+    const e = await createEngine({ store: store.as({ id: 'li', name: '小李' }), source, admin: false });
     expect(e.tools().map(t => t.name).filter(n => n.endsWith('_settings'))).toEqual([]);
-    for (const [c, a] of [['update_settings', { brand: '甲' }], ['get_settings', {}], ['restore_version', { kind: 'settings', version: 1 }]] as const) await expect(e.run(c, a), c).rejects.toThrow(/管理/);
+    for (const [c, a] of [['update_settings', { brand: '甲' }], ['get_settings', {}], ['restore_version', { kind: 'settings', version: 1 }]] as const) await expect(e.run(c, a), c).rejects.toThrow(/平台管理员才能/);
     expect(e.settings.brand).toBe('乙');
   });
   test('快照不带系统设置：整体退回时设置不变', async () => {
@@ -86,11 +86,14 @@ describe('命令', () => {
     await e.run('restore_release', { release: (await e.run('list_releases')).items[0].id });
     expect([e.conf.dashboards.d.title, e.settings.brand]).toEqual(['看板', '数据看板']);
   });
-  test('分享链接有上限时：没写天数按上限，超过的拒绝', async () => {
-    const e = await boot({ settings: { shareDays: 7 } }), days = (r: { expires_at: string | null }) => r.expires_at && Math.round((Date.parse(r.expires_at) - Date.now()) / 86_400_000);
+  test('分享链接默认 30 天；上限更短时按上限，超过的拒绝；没发布的不能分享', async () => {
+    const e = await boot({ settings: { shareDays: 7 } }), days = (r: { expires_at: string }) => Math.round((Date.parse(r.expires_at) - Date.now()) / 86_400_000);
+    await expect(e.run('share')).rejects.toThrow('看板「看板」还没有发布，先发布给用户角色再分享');
+    await e.run('publish_dashboard');
     expect([days(await e.run('share')), days(await e.run('share', { expires_days: 3 }))]).toEqual([7, 3]);
     await expect(e.run('share', { expires_days: 30 })).rejects.toThrow('分享链接最长有效 7 天，请改短一些');
-    expect((await (await boot()).run('share')).expires_at).toBeNull();
+    const f = await boot(); await f.run('publish_dashboard');
+    expect(days(await f.run('share'))).toBe(30);
   });
   test('检查规则可以不查，也可以改轻重', async () => {
     const rules = async (checks: Settings['checks']) => (await (await boot({ settings: { checks } })).run('check_dashboard')).problems.map((p: { rule: string; level: string }) => [p.rule, p.level]) as [string, string][];

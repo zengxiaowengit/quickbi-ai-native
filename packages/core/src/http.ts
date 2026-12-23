@@ -4,6 +4,8 @@ import { BIError, ConflictError } from './util';
 export interface HttpOptions {
   /** 服务地址，如 /api */
   baseUrl: string;
+  /** 在哪个空间：每个请求的地址后面加 space=。不写时服务端用上次的 */
+  space?: string;
   /** 每次请求附带的头，如登录令牌 */
   headers?: () => Record<string, string> | Promise<Record<string, string>>;
   /** 超时毫秒，默认 30 秒 */
@@ -13,7 +15,7 @@ export interface HttpOptions {
 
 export function httpClient(o: HttpOptions) {
   const f = o.fetch ?? fetch.bind(globalThis), base = o.baseUrl.replace(/\/$/, '');
-  const url = (path: string) => base + path;
+  const url = (path: string) => base + path + (o.space ? `${path.includes('?') ? '&' : '?'}space=${encodeURIComponent(o.space)}` : '');
   async function call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, timeout = o.timeout ?? 30_000, signal?: AbortSignal): Promise<T> {
     const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeout), stop = () => ctrl.abort();
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });

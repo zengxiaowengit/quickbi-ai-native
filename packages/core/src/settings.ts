@@ -9,7 +9,7 @@ import { THEME_MODES, type Settings } from './types';
 import { BIError, clone, fail, PRESETS } from './util';
 
 export type SettingKey = keyof Settings;
-export const SETTING_GROUPS = { look: '外观', board: '看板默认', link: '链接和嵌入', out: '分享和导出', ai: 'AI', run: '查询和运行', check: '检查规则' } as const;
+export const SETTING_GROUPS = { look: '外观', board: '看板默认', link: '链接和嵌入', out: '分享和导出', ai: 'AI', people: '平台管理员', run: '查询和运行', check: '检查规则' } as const;
 export type SettingGroup = keyof typeof SETTING_GROUPS;
 export interface SettingDef {
   group: SettingGroup; title: string; desc: string; init: unknown; schema: Schema;
@@ -52,10 +52,12 @@ export const SETTINGS: Record<SettingKey, SettingDef> = {
   applyUrl: { group: 'link', title: '数据权限申请地址', desc: '没有数据权限时，告诉他去这里申请', init: '', none: '没有', schema: S('数据权限申请页的网址；空字符串不显示'), tidy: (v: string) => v.trim(), check: v => v !== '' && !isUrl(v) && '应是 http 或 https 开头的网址' },
 
   exportLimit: { group: 'out', title: '一次最多导出', desc: '超过时只导出前面这些行，并写明没导全', init: 50_000, unit: '行', schema: I('明细一次最多看、最多导出多少行', 100, 50_000) },
-  shareDays: { group: 'out', title: '分享链接最长有效', desc: '填了以后不能再生成永久链接。已经发出去的不受影响', init: 0, unit: '天', none: '不限，可以永久有效', schema: I('分享链接最长有效几天，0 不限', 0, 3650) },
+  shareDays: { group: 'out', title: '分享链接最长有效', desc: '到期后打不开，要重新生成。已经发出去的不受影响', init: 90, unit: '天', schema: I('分享链接最长有效几天', 1, 365) },
 
-  aiNotes: { group: 'ai', title: '业务说明', desc: 'AI 每次回答前都会看：公司的叫法、口径约定、要注意的事。页面助手、问数接口和外部 AI 客户端都会收到', init: '', none: '没有', as: 'area', schema: S('给 AI 看的业务说明，最多 8000 字'), tidy: (v: string) => v.trim(), check: text(0, 8000) },
+  aiNotes: { group: 'ai', title: '业务说明', desc: 'AI 每次回答前都会看：公司的叫法、口径约定、要注意的事。每个空间还能写自己的说明，接在后面', init: '', none: '没有', as: 'area', schema: S('给 AI 看的业务说明，最多 8000 字'), tidy: (v: string) => v.trim(), check: text(0, 8000) },
   aiModel: { group: 'ai', title: '模型', desc: '页面助手和问数用哪个模型，要是模型网关上有的名字。留空用部署时配的', init: '', none: '部署时配的', schema: S('模型名，如 qwen-plus；空字符串用部署时配的'), tidy: (v: string) => v.trim(), check: v => v !== '' && !/^[\w.:/@-]{1,100}$/.test(v) && '只能有字母、数字和 . : / @ - _' },
+
+  admins: { group: 'people', title: '平台管理员', desc: '能建空间、停用空间、指定空间超管、改系统设置、看全部访问记录；看不到各空间的看板和数据。写工号，一行一个。部署时配的管理员不用写', init: [], none: '只有部署时配的', as: 'lines', schema: A(S('工号'), '平台管理员的工号'), tidy: (v: string[]) => [...new Set(v.map(x => x.trim()).filter(Boolean))], check: (v: string[]) => (v.length > 50 ? '最多 50 个' : v.some(x => x.length > 64) && '工号最长 64 位') },
 
   queryTimeout: { group: 'run', title: '一次查询最长', desc: '超过就停掉，并提示缩小范围', init: 60, unit: '秒', schema: I('一次查询最长多少秒', 5, 600) },
   queryConcurrency: { group: 'run', title: '同时查询', desc: '每个副本同时在 StarRocks 上执行的查询，多的排队', init: 16, unit: '个', schema: I('每个副本同时执行多少个查询', 1, 200) },
@@ -128,9 +130,11 @@ export function settingNotes(s: Settings): string[] {
   return near.length ? [`公司配色里${near.slice(0, 3).map(([a, b]) => `第 ${a} 个和第 ${b} 个`).join('、')}颜色太接近，放在一张图里不好分辨`] : [];
 }
 
-/** 分享链接实际的有效天数，null 为永久。系统设了上限时：没写天数的按上限，超过的拒绝 */
-export function shareDaysOf(s: Settings, days: number | null | undefined): number | null {
+/** 分享链接的有效天数能选哪些 */
+export const SHARE_DAYS = [7, 30, 90];
+/** 分享链接实际的有效天数：没写按 30 天，超过系统上限的拒绝 */
+export function shareDaysOf(s: Settings, days: number | null | undefined): number {
   const max = s.shareDays;
-  if (max && days != null && days > max) throw new BIError(`分享链接最长有效 ${max} 天，请改短一些`, 400);
-  return days ?? (max || null);
+  if (days != null && days > max) throw new BIError(`分享链接最长有效 ${max} 天，请改短一些`, 400);
+  return days ?? Math.min(30, max);
 }

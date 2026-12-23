@@ -16,7 +16,7 @@ function linkUrl(e: Engine, w: WidgetDef, values: Record<string, string>): strin
   if (!hostAllowed(url, e.settings.embedHosts)) fail(`不能打开 ${url.slice(0, 80)}：它不在允许的网站里，管理员可以在系统设置里加（embedHosts）`);
   return url;
 }
-const NO_EXPORT = '你没有导出权限，需要的话请联系看板负责人';
+const needRows = (e: Engine, dsId?: string) => { const no = e.noRows(dsId); if (no) throw new BIError(no, 403); };
 const resetPages = (e: Engine) => Object.values(e.state.widgets).forEach(w => { delete w.page; });
 const TIME_VALUE: [RegExp, Grain][] = [[/^\d{4}$/, 'year'], [/^\d{4}-Q[1-4]$/, 'quarter'], [/^\d{4}-\d\d$/, 'month'], [/^\d{4}-\d\d-\d\d$/, 'day'], [/^\d{4}-\d\d-\d\d \d\d:\d\d$/, 'minute']];
 
@@ -164,6 +164,7 @@ export const viewCommands: Record<string, CommandDef> = {
     say: (a, e) => [e.widget(a.widget).title, a.filters && ftxt(e, a.filters, e.dsOf(e.widget(a.widget)))].filter(Boolean).join('，'),
     async run(a: { widget: string; filters?: Filter[]; range?: Range; sort?: SortSpec }, e) {
       const w = e.widget(a.widget), filters = a.filters && await e.checkFilters(a.filters, e.dsOf(w).id);
+      needRows(e, e.dsOf(w).id);
       e.state.dialog = { widget: w.id, mode: 'rows', ...(filters?.length && { filters }), ...(a.range && { range: a.range }), ...(a.sort && { sort: a.sort }) };
       return 'dialog';
     }
@@ -193,8 +194,8 @@ export const viewCommands: Record<string, CommandDef> = {
     }, ['widget', 'format']),
     say: (a, e) => `${e.widget(a.widget).title}${a.rows ? ' 的明细' : ''} ${String(a.format).toUpperCase()}`,
     async run(a: { widget: string; format: 'xlsx' | 'csv' | 'png'; rows?: RowsQuery }, e) {
-      if (!e.canExport) throw new BIError(NO_EXPORT, 403);
       const w = e.widget(a.widget);
+      needRows(e, e.dsOf(w).id);
       if (e.types[w.type]?.still && a.format !== 'png') fail(`「${w.title}」没有数据，只能导出图片`);
       if (a.rows && a.format === 'png') fail('明细行只能导出 xlsx 或 csv');
       const rows = a.rows && { ...a.rows, ...(a.rows.filters && { filters: await e.checkFilters(a.rows.filters, e.dsOf(w).id) }) }, r = await e.host.save(w, a.format, rows);
@@ -208,7 +209,7 @@ export const viewCommands: Record<string, CommandDef> = {
     params: O({ format: S('格式', { enum: ['xlsx', 'pdf'] }), portrait: B('pdf：纸张竖放，默认横放') }, ['format']),
     say: (a, e) => `${title(e, e.state.dash)} ${String(a.format).toUpperCase()}`,
     async run(a: { format: 'xlsx' | 'pdf'; portrait?: boolean }, e) {
-      if (!e.canExport) throw new BIError(NO_EXPORT, 403);
+      needRows(e);
       if (!e.board().widgets.length) fail('这个看板还没有组件');
       const r = await e.host.saveBoard(a.format, a.portrait ? { portrait: true } : undefined);
       e.track({ type: 'export', board: e.state.dash, format: a.format, ...(r?.rows != null && { rows: r.rows }) });

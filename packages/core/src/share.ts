@@ -1,6 +1,7 @@
 // 分享：生成链接，手机、电脑都能打开，也能用 iframe 嵌进别的系统。链接里只有定义和条件，打开时按打开人的身份实时查数。
 // 分享页就是一个只有一个看板的只读引擎：shareConfig 把服务端返回的内容拼成配置，界面照常渲染。
 import { httpClient, type HttpOptions } from './http';
+import { boardOf } from './space';
 import type { BIConfig, Dashboard, Dataset, Filter, OpenedShare, Range, Share, ShareBody, WidgetDef } from './types';
 import { BIError, clone, fail, isDate, PRESETS } from './util';
 import { checkWidget } from './validate';
@@ -38,7 +39,7 @@ export function checkShare(input: unknown, conf: BIConfig, types: Record<string,
   } else {
     const own = typeof b.board === 'string' && Object.hasOwn(conf.dashboards, b.board) ? conf.dashboards[b.board] : fail(`没有看板 ${b.board ?? '（未指定）'}`);
     // 打开分享的人看到的是已发布的内容
-    const d = conf.published[b.board!] ?? own;
+    const d = conf.published[b.board!] ?? fail(`看板「${own.title}」还没有发布，先发布给用户角色再分享`);
     if (b.widget != null && !d.widgets.some(w => w.id === b.widget)) fail(own.widgets.some(w => w.id === b.widget) ? `组件 ${b.widget} 还没有发布，先发布看板再分享` : `看板「${d.title}」里没有组件 ${b.widget}`);
     out.board = b.board;
     if (b.widget != null) out.widget = b.widget;
@@ -72,13 +73,13 @@ export function resolveShare(s: Share, conf: BIConfig): OpenedShare {
   let d: Dashboard;
   if (s.widgets) d = { title: s.title, dataset: s.dataset!, widgets: clone(s.widgets) };
   else {
-    // 分享看板给别人看的是已发布的内容；从没发布过的按草稿显示，方便发给同事先看
-    const b = conf.published[s.board!] ?? (Object.hasOwn(conf.dashboards, s.board!) ? conf.dashboards[s.board!] : gone('分享的看板已经被删除'));
-    d = clone(b);
+    // 分享看板给别人看的是已发布的内容
+    const b = conf.published[s.board!] ?? gone(NOT_YOURS);
+    d = boardOf(clone(b));
     d.title = s.title;
     if (s.widget) {
       const { tab: _t, x: _x, y: _y, ...w } = d.widgets.find(w => w.id === s.widget) ?? gone(`分享的组件已经从「${b.title}」里删除`);
-      d = { title: d.title, dataset: d.dataset, ...(d.access && { access: d.access }), controls: d.controls, widgets: [{ ...w, w: 12 } as WidgetDef] };
+      d = { title: d.title, dataset: d.dataset, controls: d.controls, widgets: [{ ...w, w: 12 } as WidgetDef] };
       d.controls = d.controls?.filter(c => typeof c === 'string' || !c.only || c.only.includes(w.id));
     }
   }
@@ -88,6 +89,8 @@ export function resolveShare(s: Share, conf: BIConfig): OpenedShare {
   for (const id of new Set([d.dataset, ...d.widgets.map(w => w.dataset ?? d.dataset)])) datasets[id] = Object.hasOwn(conf.datasets, id) ? conf.datasets[id] : gone('分享用到的数据集已经被删除');
   return { share: s, dashboard: d, datasets, ...(conf.settings && { settings: conf.settings }) };
 }
+/** 打不开时说的话：不透露看板的名字，也不说是没权限还是删掉了 */
+export const NOT_YOURS = '你没有它的权限，或者它已经被删除';
 const gone = (msg: string): never => { throw new BIError(msg, 404); };
 
 /** 分享页的配置：只有一个看板和它的数据集。看板用原来的 id，服务端才知道是哪个看板、该用谁的账号查 */

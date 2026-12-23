@@ -78,7 +78,7 @@ const conf = (settings?: Partial<Settings>): BIConfig => ({
   dashboards: { d: { title: '看板', dataset: 'a', widgets: [{ id: 'w', type: 'bar', title: '图', w: 6, dims: ['area'], measures: ['fee'] }] } },
   datasets: { a: { id: 'a', title: '数据', table: 'dw.a', dateField: 'dt', dims: { area: { label: '区域' } }, measures: { fee: { label: '手续费', unit: '元' } } } }
 });
-const boot = async (settings?: Partial<Settings>) => createEngine({ store: createMemoryStore(conf(settings), { types: builtinWidgets }), source, canAdmin: true });
+const boot = async (settings?: Partial<Settings>) => createEngine({ store: createMemoryStore(conf(settings), { types: builtinWidgets }), source });
 
 describe('选配色', () => {
   test('看板自己选的优先，没选就用系统设置的；公司配色没填时当没选', () => {

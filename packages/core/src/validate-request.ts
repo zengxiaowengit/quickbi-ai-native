@@ -52,7 +52,7 @@ export function validateQuery(ds: Dataset, r: QueryRequest, maxLimit = 5000): Qu
   const limit = r.limit == null ? maxLimit : Number.isInteger(r.limit) && r.limit > 0 ? Math.min(r.limit, maxLimit) : fail('limit 不正确');
   return {
     dataset: ds.id, dims, measures: ms, range: { from: r.range.from, to: r.range.to }, filters, sort: r.sort, limit,
-    ...(having && { having }), ...(r.until && { until: r.until }), ...(Object.keys(time).length && { time }), ...(typeof r.board === 'string' && { board: r.board }), ...(typeof r.widget === 'string' && { widget: r.widget }), ...(typeof r.maxAge === 'number' && r.maxAge >= 0 && { maxAge: r.maxAge })
+    ...(having && { having }), ...(r.until && { until: r.until }), ...(Object.keys(time).length && { time }), ...(typeof r.board === 'string' && { board: r.board }), ...(r.mine === true && { mine: true as const }), ...(typeof r.widget === 'string' && { widget: r.widget }), ...(typeof r.maxAge === 'number' && r.maxAge >= 0 && { maxAge: r.maxAge })
   };
 }
 

@@ -8,13 +8,14 @@ import type { Engine } from '../engine';
 import { areaWidgets, autoLayout, defaultHeight, fitGap, layoutHeight, layoutRects, moveRects, type Rect } from '../layout';
 import { patchWidget } from '../patch';
 import { changeDefault, swapDataset } from '../remap';
-import { A, I, N, O, S, type Schema } from '../schema';
+import { A, B, I, N, O, S, type Schema } from '../schema';
 import { changeSettings, SETTING_KEYS, settingNotes, SETTINGS, settingsDiff } from '../settings';
+import { boardOf } from '../space';
 import { fromTemplate, TEMPLATES, type TemplateId } from '../templates';
 import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, PaletteKey, Settings, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, ID_RE, MAX_WIDGETS } from '../validate';
-import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, fieldNames, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newId, putInMenu, randomId, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
+import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, fieldNames, folder, ftitle, keyOf, KIND, layoutOf, newId, putInMenu, randomId, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
 
 /** 当前看板的草稿。修改类命令都改草稿，和页面上正在看草稿还是已发布的内容无关 */
 const draft = (e: Engine, c: BIConfig = e.conf): Dashboard => c.dashboards[e.state.dash];
@@ -28,7 +29,13 @@ const TAB_ARG = S('页签 id，空字符串是页签上方的公共区');
 const PALETTE = S(`图表配色：default 跟随系统设置，${Object.entries(PALETTE_NAMES).map(([k, t]) => `${k} ${t}`).join('，')}`, { enum: ['default', ...Object.keys(PALETTE_NAMES)] });
 /** 看板存的配色；跟随系统设置时不存 */
 const paletteOf = (e: Engine, v: PaletteKey | 'default' | undefined): PaletteKey | undefined => (v === 'custom' && !e.settings.colors.length ? fail('公司配色还没有填，请管理员在系统设置里填，或者换一套') : v === 'default' ? undefined : v);
-const ACCESS_DESC = 'user 用打开人自己的账号查，按他的数据权限（默认）；menu 用公共账号查，能打开的人看到的数都一样（要有用公共账号查数的权限）';
+const DETAIL = B('允许看报表的人看明细、导出。只影响“大家看一样的”数据集，它默认不允许；空间超管才能改');
+/** 新看板的日期条件：空间设了默认时间范围的用它，没设过按最近 30 天。实时数据照旧看当天 */
+function firstControls(e: Engine, ds: Dataset, cs: (string | Control)[] | undefined): (string | Control)[] | undefined {
+  if (!e.conf.space || ds.realtime) return cs;
+  const list = cs ?? e.controls(null).map(({ tab: _t, ...c }) => (c.kind === 'date' && c.id === 'date' && !c.default ? 'date' : c.field === c.id && c.kind === 'select' ? c.id : c));
+  return list.map(c => (c === 'date' ? { id: 'date', kind: 'date', default: { preset: e.conf.space!.defaults?.range ?? 'last30' } } : c));
+}
 /** 控件所在的列表：看板自己的，或者某个页签的。看板没有写 controls 时先按默认值补上 */
 function controlList(e: Engine, d: Dashboard, tab: string | null): (string | Control)[] {
   if (tab) return (tabOf(d, tab).controls ??= []);
@@ -107,20 +114,19 @@ export const editCommands: Record<string, CommandDef> = {
   create_dashboard: {
     kind: 'edit', board: false, title: '新建看板',
     desc: '新建看板草稿并打开。template 按数据集自动生成一个能用的再改：overview 总览、topic 专题（分析、明细两个页签）、detail 明细查询；或用 widgets 一次给全；或先建空的再 add_widget。',
-    params: O({ id: S('英文短 id，可省略'), title: S('标题，1–30 字'), desc: S('说明'), dataset: S('默认数据集 id'), folder: FID, template: S('模板', { enum: Object.keys(TEMPLATES) }), controls: CONTROLS, tabs: A(TAB, '页签'), widgets: WIDGETS, refresh: I('自动刷新间隔（秒）', 5, 86400), canvas: S('grid 自动对齐（默认）、free 自由摆放', { enum: ['grid', 'free'] }), palette: PALETTE, access: S(ACCESS_DESC, { enum: ['user', 'menu'] }) }, ['title']),
+    params: O({ id: S('英文短 id，可省略'), title: S('标题，1–30 字'), desc: S('说明'), dataset: S('默认数据集 id'), folder: FID, template: S('模板', { enum: Object.keys(TEMPLATES) }), controls: CONTROLS, tabs: A(TAB, '页签'), widgets: WIDGETS, refresh: I('自动刷新间隔（秒）', 5, 86400), canvas: S('grid 自动对齐（默认）、free 自由摆放', { enum: ['grid', 'free'] }), palette: PALETTE }, ['title']),
     say: a => a.title,
-    async run(a: { id?: string; title: string; dataset?: string; folder?: string; template?: TemplateId; widgets?: WidgetDef[]; tabs?: BoardTab[]; palette?: PaletteKey | 'default' } & Partial<Pick<Dashboard, 'desc' | 'controls' | 'refresh' | 'canvas' | 'access'>>, e) {
+    async run(a: { id?: string; title: string; dataset?: string; folder?: string; template?: TemplateId; widgets?: WidgetDef[]; tabs?: BoardTab[]; palette?: PaletteKey | 'default' } & Partial<Pick<Dashboard, 'desc' | 'controls' | 'refresh' | 'canvas'>>, e) {
       const ds = e.dataset(a.dataset ?? (e.hasBoard() ? e.board().dataset : fail(`请指定 dataset。可用：${list(Object.keys(e.conf.datasets))}`)));
       if (a.template && a.widgets?.length) fail('template 和 widgets 只能用一个');
-      if (a.access === 'menu') needSharedAccount(e, '新建用公共账号查数的看板');
       const t = a.template ? fromTemplate(a.template, ds) : null, palette = paletteOf(e, a.palette);
       const id = e.edit(c => {
         const id = a.id ?? randomId('board', c.dashboards);
         if (!ID_RE.test(id)) fail('id 只能用字母开头的英文、数字、下划线、短横线');
         if (Object.hasOwn(c.dashboards, id)) fail(`看板 id ${id} 已存在`);
         if (!c.menu.length) c.menu.push({ id: 'f1', title: '我的看板', items: [] });
-        const fid = a.folder ?? e.folderOf(e.state.dash)?.id ?? c.menu[0].id, tabs = (a.tabs ?? t?.tabs)?.map((x, i) => ({ ...x, id: x.id || `t${i + 1}` })), controls = a.controls ?? t?.controls;
-        const d: Dashboard = c.dashboards[id] = { title: a.title.trim(), ...(a.desc && { desc: a.desc }), dataset: ds.id, ...(controls && { controls }), ...(tabs?.length && { tabs }), ...(a.canvas && { canvas: a.canvas }), ...(palette && { palette }), ...((a.refresh ?? t?.refresh) && { refresh: a.refresh ?? t?.refresh }), ...(a.access && { access: a.access }), widgets: [] };
+        const fid = a.folder ?? e.folderOf(e.state.dash)?.id ?? c.menu[0].id, tabs = (a.tabs ?? t?.tabs)?.map((x, i) => ({ ...x, id: x.id || `t${i + 1}` })), controls = firstControls(e, ds, a.controls ?? t?.controls);
+        const d: Dashboard = c.dashboards[id] = { title: a.title.trim(), ...(a.desc && { desc: a.desc }), dataset: ds.id, ...(controls && { controls }), ...(tabs?.length && { tabs }), ...(a.canvas && { canvas: a.canvas }), ...(palette && { palette }), ...((a.refresh ?? t?.refresh) && { refresh: a.refresh ?? t?.refresh }), widgets: [] };
         putInMenu(c, id, fid);
         (a.widgets ?? t?.widgets ?? []).forEach(w => e.addWidget(d.widgets, w, c, ds.id));
         return id;
@@ -131,17 +137,16 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   update_dashboard: {
-    kind: 'edit', title: '修改看板', desc: '改看板的标题、说明、目录位置、配色、自动刷新、权限方式、画布、手机显示。dataset 只换默认数据集，现有组件不变；要一起换用 swap_dataset。',
+    kind: 'edit', title: '修改看板', desc: '改看板的标题、说明、目录位置、配色、自动刷新、画布、手机显示、能不能看明细和导出。dataset 只换默认数据集，现有组件不变；要一起换用 swap_dataset。',
     params: O({
       dashboard: DID, title: S('新标题'), desc: S('说明'), folder: FID, index: I('在目录里的位置', 0, 200), dataset: S('默认数据集 id'), controls: CONTROLS, refresh: I('自动刷新间隔（秒），0 表示关闭', 0, 86400),
-      access: S(ACCESS_DESC, { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐、free 自由摆放', { enum: ['grid', 'free'] }), palette: PALETTE,
+      detail: DETAIL, canvas: S('grid 自动对齐、free 自由摆放', { enum: ['grid', 'free'] }), palette: PALETTE,
       mobile: { ...O({ order: A(S('组件 id'), '手机上的组件顺序'), hidden: A(S('组件 id'), '手机上不显示的组件') }), brief: { type: 'object', description: '手机显示 { order?: 组件 id 顺序, hidden?: 不显示的组件 id }' } }
     }),
-    say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}：${[a.title && '标题', a.desc != null && '说明', a.controls && '查询控件', (a.folder || a.index != null) && '位置', a.dataset && '默认数据集', a.refresh != null && '自动刷新', a.access && '权限方式', a.canvas && '画布方式', a.palette && `配色「${a.palette === 'default' ? '跟随系统' : PALETTE_NAMES[a.palette as PaletteKey]}」`, a.mobile && '手机显示'].filter(Boolean).join('、')}`,
+    say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}：${[a.title && '标题', a.desc != null && '说明', a.controls && '查询控件', (a.folder || a.index != null) && '位置', a.dataset && '默认数据集', a.refresh != null && '自动刷新', a.detail != null && (a.detail ? '允许看明细和导出' : '不允许看明细和导出'), a.canvas && '画布方式', a.palette && `配色「${a.palette === 'default' ? '跟随系统' : PALETTE_NAMES[a.palette as PaletteKey]}」`, a.mobile && '手机显示'].filter(Boolean).join('、')}`,
     run(x: { dashboard?: string; folder?: string; index?: number; palette?: PaletteKey | 'default' } & Partial<Omit<Dashboard, 'palette'>>, e) {
       const a = { ...x, dashboard: x.dashboard ?? e.state.dash }, palette = paletteOf(e, a.palette);
       e.board(a.dashboard);
-      if (a.access === 'menu' && e.conf.dashboards[a.dashboard].access !== 'menu') needSharedAccount(e, '把看板改成用公共账号查数');
       e.edit(c => {
         if (a.dataset) c.dashboards[a.dashboard] = changeDefault(c.dashboards[a.dashboard], e.dataset(a.dataset).id);
         const d = c.dashboards[a.dashboard];
@@ -149,7 +154,7 @@ export const editCommands: Record<string, CommandDef> = {
         if (a.desc != null) a.desc ? (d.desc = a.desc) : delete d.desc;
         if (a.controls) d.controls = a.controls;
         if (a.refresh != null) a.refresh ? (d.refresh = a.refresh) : delete d.refresh;
-        if (a.access) a.access === 'menu' ? (d.access = 'menu') : delete d.access;
+        if (a.detail != null) a.detail ? (d.detail = true) : delete d.detail;
         if (a.palette) palette ? (d.palette = palette) : delete d.palette;
         // 换成自由摆放时，把现在的位置固定下来，画面不变
         if (a.canvas && a.canvas !== (d.canvas ?? 'grid')) {
@@ -173,9 +178,9 @@ export const editCommands: Record<string, CommandDef> = {
     async run(a: { dashboard: string; title?: string; folder?: string }, e) {
       const src = e.board(a.dashboard);
       const id = e.edit(c => {
-        const id = randomId('board', c.dashboards), copy: Dashboard = { ...clone(src), title: (a.title ?? `${src.title} 副本`).slice(0, 30) };
-        // 没有这个权限的人复制出来的，按打开人的数据权限查
-        if (!e.canSharedAccount) delete copy.access;
+        const id = randomId('board', c.dashboards), copy: Dashboard = { ...boardOf(clone(src)), title: (a.title ?? `${src.title} 副本`).slice(0, 30) };
+        // 能不能看明细由空间超管定，搭建人复制出来的按默认
+        if (!e.isOwner) delete copy.detail;
         // 组件跳转到原看板自身的，副本里也跳到副本
         copy.widgets.forEach(w => { if (w.jump === a.dashboard) w.jump = id; });
         c.dashboards[id] = copy;
@@ -202,28 +207,34 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   publish_dashboard: {
-    kind: 'edit', level: 'danger', title: '发布看板', desc: '把草稿发布出去，看的人马上看到。先用 check_dashboard 检查，用户看过草稿并同意后才调用。', params: O({ dashboard: DID, note: S('这次改了什么') }),
+    kind: 'edit', level: 'danger', title: '发布看板', desc: '把草稿发布给选中的用户角色，他们马上看到。先用 check_dashboard、check_publish 检查，角色见 list_user_roles；用户看过草稿、定了给谁看才调用。只能发布自己建的，空间超管都能。',
+    params: O({ dashboard: DID, roles: A(S('用户角色编号'), '发布给哪些用户角色，不写沿用上次的'), confirmed: B('check_publish 返回了 confirm、用户也确认了，写 true'), note: S('这次改了什么') }),
     say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}${a.note ? `（${a.note}）` : ''}`,
-    run(a: { dashboard?: string; note?: string }, e) {
-      if (!e.canPublish) fail('当前用户没有发布权限，请让有权限的人发布');
-      const id = a.dashboard ?? e.state.dash;
+    async run(a: { dashboard?: string; roles?: string[]; confirmed?: boolean; note?: string }, e) {
+      const id = a.dashboard ?? e.state.dash, key = docKey('dashboard', id);
       e.board(id);
+      if (e.notMine(key)) fail(e.notMine(key));
       if (!e.conf.dashboards[id].widgets.length) fail('看板还没有组件，不能发布');
-      const diff = boardDiff(e.conf.published[id] ?? null, e.conf.dashboards[id]);
-      if (e.publishState(id) === 'published') return { dashboard: id, published: true, changes: '草稿和线上一致，不用重新发布' };
-      if (e.conf.dashboards[id].access === 'menu') needSharedAccount(e, '发布用公共账号查数的看板');
-      e.edit(c => { c.published[id] = clone(c.dashboards[id]); });
-      return { page: 1, dashboard: id, published: true, changes: diff };
+      const old = e.conf.published[id], roles = [...new Set(a.roles ?? old?.roles ?? [])], diff = boardDiff(old ?? null, { ...e.conf.dashboards[id], roles });
+      if (e.publishState(id) === 'published' && JSON.stringify(roles) === JSON.stringify(old?.roles ?? [])) return { dashboard: id, published: true, changes: '草稿和线上一致，不用重新发布' };
+      // 检查的是存进配置库的草稿，先等保存完
+      await e.stored();
+      const check = await e.store.spaces?.publishCheck(id, roles);
+      if (check?.errors.length) fail(`不能发布：${check.errors.map(x => `${x.text}。${x.how}`).join('')}`);
+      if (check?.confirm && !a.confirmed) fail(`发布前要确认：${check.confirm}。确认后写 confirmed: true 再发布`);
+      e.edit(c => { c.published[id] = { ...clone(c.dashboards[id]), ...(roles.length && { roles }) }; });
+      await e.stored(true);
+      return { page: 1, dashboard: id, published: true, changes: diff, ...(check?.people != null && { people: check.people }), ...(check?.warnings.length && { warnings: check.warnings.map(x => x.text) }) };
     }
   },
   unpublish_dashboard: {
     kind: 'edit', rare: true, level: 'danger', title: '下线看板', desc: '下线，看的人不能再看到，草稿保留。用户明确要求时才用。', params: O({ dashboard: DID }),
     say: (a, e) => title(e, a.dashboard ?? e.state.dash),
-    run(a: { dashboard?: string }, e) {
-      if (!e.canPublish) fail('当前用户没有发布权限');
+    async run(a: { dashboard?: string }, e) {
       const id = a.dashboard ?? e.state.dash;
       if (!e.conf.published[id]) fail('这个看板还没有发布');
       e.edit(c => { delete c.published[id]; });
+      await e.stored(true);
       return { page: 1, dashboard: id };
     }
   },
@@ -233,7 +244,7 @@ export const editCommands: Record<string, CommandDef> = {
     run(a: { dashboard?: string }, e) {
       const id = a.dashboard ?? e.state.dash;
       if (!e.conf.published[id]) fail('这个看板还没有发布过，没有可以恢复的线上版本');
-      e.edit(c => { c.dashboards[id] = clone(c.published[id]); });
+      e.edit(c => { c.dashboards[id] = boardOf(clone(c.published[id])); });
       return { page: 1, dashboard: id };
     }
   },
@@ -528,11 +539,14 @@ export const editCommands: Record<string, CommandDef> = {
   // ———————————————— 数据集 ————————————————
   save_dataset: {
     kind: 'edit', board: false, title: '保存数据集',
-    desc: '新建或整体替换数据集。先 describe_table 看字段、preview_data 看数据再存。会校验所有用到它的看板；改了马上对它们生效。',
+    desc: '新建或整体替换数据集。只能用分到的表，见 list_space_tables。先 describe_table 看字段、preview_data 看数据再存。会校验所有用到它的看板；改了马上对它们生效。',
     params: O({ dataset: DATASET }, ['dataset']),
     say: a => a.dataset?.title ?? a.dataset?.id,
     async run(a: { dataset: Dataset }, e) {
-      const ds = checkDataset(clone(a.dataset)), isNew = !Object.hasOwn(e.conf.datasets, ds.id);
+      const ds = checkDataset(clone(a.dataset)), old = e.conf.datasets[ds.id], isNew = !old;
+      // 看数方式用 set_dataset_view 改，这里原样保留
+      delete ds.view; delete ds.viewBy; delete ds.viewAt;
+      if (old?.view === 'same') Object.assign(ds, { view: old.view, viewBy: old.viewBy, viewAt: old.viewAt });
       e.edit(c => { c.datasets[ds.id] = ds; });
       e.forget(ds.id);
       return { page: isNew ? undefined : 1, dataset: ds.id, created: isNew, ...(!isNew && { usedBy: boardsUsing(e.conf, ds.id).map(([, d]) => d.title) }) };
@@ -552,7 +566,7 @@ export const editCommands: Record<string, CommandDef> = {
 
   // ———————————————— 系统设置 ————————————————
   update_settings: {
-    kind: 'edit', rare: true, admin: true, level: 'danger', board: false, title: '改系统设置',
+    kind: 'edit', rare: true, who: 'admin', level: 'danger', board: false, title: '改系统设置',
     desc: '改全公司生效的设置，马上对所有人生效。只传要改的项；列表整体替换，checks 只改传了的规则。用户明确要求时才用，能用 undo 退回。',
     params: O({ ...Object.fromEntries(SETTING_KEYS.map(k => [k, SETTINGS[k].schema])), reset: A(S('设置项', { enum: SETTING_KEYS }), '这些项恢复默认') }),
     say: (a, e) => settingsDiff(e.conf.settings, changed(e, a)).join('；'),
@@ -566,12 +580,12 @@ export const editCommands: Record<string, CommandDef> = {
   // ———————————————— 版本 ————————————————
   restore_version: {
     kind: 'edit', board: false, title: '恢复历史版本',
-    desc: '把看板草稿、数据集、目录、系统设置恢复到某个历史版本；published 直接换回以前发布的内容。version 不写时取最近一个没删除的版本（从回收站找回）。',
+    desc: '把看板草稿、数据集、目录、设置恢复到某个历史版本；published 直接换回以前发布的内容（空间超管）。version 不写时取最近一个没删除的版本（从回收站找回）。',
     params: O({ kind: KIND, id: S('看板或数据集 id；目录省略'), version: I('版本号', 1), folder: FID }),
     say: (a, e) => `${a.kind && isSingle(a.kind) ? DOC_NAMES[a.kind as DocKind] : a.kind === 'dataset' ? e.conf.datasets[a.id]?.title ?? a.id : title(e, a.id ?? e.state.dash)}${a.kind === 'published' ? '的线上内容' : ''}${a.version ? ` 到版本 ${a.version}` : ''}`,
     async run(a: { kind?: DocKind; id?: string; version?: number; folder?: string }, e) {
       const k = keyOf(a.kind ?? 'dashboard', a.id, e), { kind, id } = parseKey(k);
-      if (kind === 'published' && !e.canPublish) fail('当前用户没有发布权限');
+      if (kind === 'published' && !e.isOwner) fail('只有空间超管能直接换回以前发布的内容。搭建人可以恢复草稿，再发布');
       const v = a.version ?? (await e.store.history(k, 100)).find(x => !x.deleted)?.version ?? fail(`${DOC_NAMES[kind]} ${id} 没有可恢复的版本`);
       const body = await e.store.version(k, v) ?? fail(`版本 ${v} 是删除记录，请选一个更早的版本`);
       e.edit(c => {
@@ -584,20 +598,18 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   create_release: {
-    kind: 'edit', rare: true, board: false, undoable: false, title: '存快照', desc: '把现在的全部看板、数据集和目录记下来，大改前用。', params: O({ name: S('名称，1–40 字，如“改版之前”'), note: S('说明') }, ['name']),
+    kind: 'edit', rare: true, who: 'owner', board: false, undoable: false, title: '存快照', desc: '把现在的全部看板、数据集和目录记下来，大改前用。', params: O({ name: S('名称，1–40 字，如“改版之前”'), note: S('说明') }, ['name']),
     say: a => a.name,
     async run(a: { name: string; note?: string }, e) {
-      await e.whenSaved();
-      if (e.dirty()) fail('还有修改没有保存成功，请稍后再存快照');
+      await e.stored();
       const r = await e.store.createRelease(a.name, a.note ?? '');
       return { release: r.id, name: r.name, docs: Object.keys(r.docs).length };
     }
   },
   restore_release: {
-    kind: 'edit', rare: true, level: 'danger', board: false, title: '回到快照', desc: '把全部看板、数据集、目录回到某个快照时的样子，之后新建的进回收站，系统设置不变。用户明确要求时才用。', params: O({ release: I('快照编号，见 list_releases', 1) }, ['release']),
+    kind: 'edit', rare: true, who: 'owner', level: 'danger', board: false, title: '回到快照', desc: '把全部看板、数据集、目录回到某个快照时的样子，之后新建的进回收站，空间设置和系统设置不变。用户明确要求时才用。', params: O({ release: I('快照编号，见 list_releases', 1) }, ['release']),
     say: a => `#${a.release}`,
     async run(a: { release: number }, e) {
-      if (!e.canPublish) fail('当前用户没有发布权限');
       const r = (await e.store.releases()).find(x => x.id === a.release) ?? fail(`没有快照 ${a.release}`), next: Record<DocKey, unknown | null> = {};
       for (const [k, v] of Object.entries(r.docs)) next[k] = await e.store.version(k, v);
       const { dashboards, datasets, published } = e.conf;
@@ -609,11 +621,11 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   undo: {
-    kind: 'edit', board: false, title: '撤销', desc: '撤销自己上一次修改。', params: O(),
+    kind: 'edit', who: 'anyone', board: false, title: '撤销', desc: '撤销自己上一次修改。', params: O(),
     run: (_a, e) => travel(e, true)
   },
   redo: {
-    kind: 'edit', rare: true, board: false, title: '重做', desc: '恢复刚撤销的修改。', params: O(),
+    kind: 'edit', rare: true, who: 'anyone', board: false, title: '重做', desc: '恢复刚撤销的修改。', params: O(),
     run: (_a, e) => travel(e, false)
   }
 };

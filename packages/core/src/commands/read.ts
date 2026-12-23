@@ -13,7 +13,8 @@ import { checkSql, tablesOf } from '../sql-check';
 import type { AccessRequest, Dashboard, Dataset, DocKind, Filter, Range, Settings, ShareBody, SortSpec, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, grainsOf, isTime, TABLE_RE } from '../validate';
-import { boardDiff, boardsUsing, DID, FILTERS, FILTERS_REF, keyOf, KIND, RANGE, RANGE_REF, round, TIME, title, usedSets, WID, WIDS, type CommandDef } from './shared';
+import { lackOf, usedSets } from '../space';
+import { boardDiff, boardsUsing, DID, FILTERS, FILTERS_REF, keyOf, KIND, RANGE, RANGE_REF, round, TIME, title, WID, WIDS, type CommandDef } from './shared';
 import { widgetCommon, widgetDoc, widgetList } from './widget-doc';
 
 /** describe_data 每个维度最多列几个取值；超过时给出总数 count，要找具体的值用 query_data 按这个维度查 */
@@ -49,9 +50,9 @@ export const readCommands: Record<string, CommandDef> = {
     }
   },
   list_datasets: {
-    kind: 'read', board: false, title: '列出数据集', desc: '全部数据集：id、标题、说明、来源表，哪些看板在用。', params: O(),
-    run: (_a, e) => Object.values(e.conf.datasets).map(d => ({
-      id: d.id, title: d.title, ...(d.desc && { desc: d.desc }), tables: tablesOf(d), ...(d.sql && { kind: 'SQL 数据集' }), ...(d.realtime && { realtime: true }), dims: Object.keys(d.dims).length, measures: Object.keys(d.measures).length,
+    kind: 'read', board: false, title: '列出数据集', desc: '你能用的数据集：id、标题、说明、来源表、看数方式，哪些看板在用。', params: O(),
+    run: (_a, e) => Object.values(e.conf.datasets).filter(d => !e.canEdit || !lackOf(e.conf.space, e.user.id, d).length).map(d => ({
+      id: d.id, title: d.title, ...(d.desc && { desc: d.desc }), tables: tablesOf(d), ...(d.sql && { kind: 'SQL 数据集' }), ...(d.view === 'same' && { view: '大家看一样的' }), ...(d.realtime && { realtime: true }), dims: Object.keys(d.dims).length, measures: Object.keys(d.measures).length,
       usedBy: boardsUsing(e.conf, d.id).map(([id, b]) => `${id}:${b.title}`)
     }))
   },
@@ -144,13 +145,13 @@ export const readCommands: Record<string, CommandDef> = {
     }
   },
   get_data_scope: {
-    kind: 'read', board: false, title: '查看数据权限', desc: '你看这个数据集时用谁的账号查、按什么过滤、能看哪些值。用来回答“为什么看不到上海”“为什么我的数和别人不一样”。默认看当前看板。',
+    kind: 'read', board: false, title: '查看数据范围', desc: '你看这个数据集时用哪个账号查、按什么过滤、能看哪些值、哪天到期。用来回答“为什么看不到上海”“为什么我的数和别人不一样”。默认看当前看板。',
     params: O({ dataset: S('数据集 id') }),
     say: (a, e) => (a.dataset ? e.conf.datasets[a.dataset]?.title ?? a.dataset : ''),
     async run(a: { dataset?: string }, e) {
       if (!e.source.scope) fail('当前环境没有接数据权限说明');
       const ids = a.dataset ? [e.dataset(a.dataset).id] : usedSets(e.board());
-      return { datasets: await Promise.all(ids.map(async id => ({ dataset: id, title: e.dataset(id).title, ...(await e.source.scope!(id, !a.dataset || (e.hasBoard() && usedSets(e.board()).includes(id)) ? e.state.dash : undefined)) }))) };
+      return { datasets: await Promise.all(ids.map(async id => ({ dataset: id, title: e.dataset(id).title, ...(await e.source.scope!(id, e.via(id))) }))) };
     }
   },
   request_access: {
@@ -177,9 +178,10 @@ export const readCommands: Record<string, CommandDef> = {
       const having = fs.filter(isM), by = dims.filter(d => !isTime(d));
       if (having.length && !by.length) fail('按指标的数值范围筛选时，需要至少一个维度');
       const range = a.range ? e.checkRange(a.range, ds.id) : here ? e.state.range : e.presetRange(e.settings.defaultRange, ds.id);
+      // 只看报表的人只能问自己能打开的看板里的数据，由服务端按数据集找是哪个看板
       const r = await e.source.query({
         dataset: ds.id, dims, measures: e.expand(a.measures, ds), range, filters: fs.filter(f => !isM(f)).map(({ control: _c, ...f }) => f), ...(having.length && { having: { by, filters: having } }), ...(a.time && { time: a.time }),
-        sort: a.sort ? { key: a.sort, desc: a.desc ?? true } : undefined, limit: a.limit ?? 50, ...(here && { board: e.state.dash })
+        sort: a.sort ? { key: a.sort, desc: a.desc ?? true } : undefined, limit: a.limit ?? 50, ...e.via(ds.id)
       });
       const keep = [...dims, ...a.measures];
       return { range, rows: r.rows.map(x => round(Object.fromEntries(keep.map(k => [k, x[k]])))), ...(r.notes && { notes: r.notes }), sql: r.sql };
@@ -202,7 +204,8 @@ export const readCommands: Record<string, CommandDef> = {
     say: (a, e) => (a.widget ? e.widget(a.widget).title : a.dataset ?? ''),
     async run(a: { widget?: string; dataset?: string; filters?: Filter[]; range?: Range; fields?: string[]; sort?: string; desc?: boolean; offset?: number; limit?: number }, e) {
       if (a.widget && !e.hasBoard()) fail('还没有打开看板');
-      const ds = a.widget ? e.dsOf(e.widget(a.widget)) : e.dataset(a.dataset);
+      const ds = a.widget ? e.dsOf(e.widget(a.widget)) : e.dataset(a.dataset), no = e.noRows(ds.id);
+      if (no) fail(no);
       await e.prepare(ds.id);
       const sort: SortSpec | undefined = a.sort ? { key: a.sort, desc: a.desc ?? true } : undefined;
       const r = await e.detailRows({ widget: a.widget, dataset: ds.id, filters: a.filters && await e.checkFilters(a.filters, ds.id), range: a.range && e.checkRange(a.range, ds.id), fields: a.fields, sort, offset: a.offset ?? 0, limit: a.limit ?? 20 });
@@ -249,16 +252,16 @@ export const readCommands: Record<string, CommandDef> = {
   },
 
   get_settings: {
-    kind: 'read', rare: true, admin: true, board: false, title: '查看系统设置', desc: '全公司生效的设置：每一项现在的值、默认值、说明。用 update_settings 改。', params: O(),
+    kind: 'read', rare: true, who: 'admin', board: false, title: '查看系统设置', desc: '全公司生效的设置：每一项现在的值、默认值、说明。用 update_settings 改。', params: O(),
     run: (_a, e) => SETTING_KEYS.map(k => { const d = SETTINGS[k]; return { key: k, group: SETTING_GROUPS[d.group], title: d.title, value: e.settings[k], ...(e.conf.settings && k in e.conf.settings && { default: d.init }), desc: d.desc }; })
   },
   share: {
     kind: 'read', board: false, title: '分享',
-    desc: '生成分享链接和 iframe 嵌入代码，手机、电脑都能打开，按打开人的权限实时查数。默认分享当前看板；widget 只分享一个组件；charts 生成问数结果页（结论 text 加几个图，不进目录）。条件默认用现在的。',
+    desc: '生成分享链接和 iframe 嵌入代码，手机、电脑都能打开。链接不带权限：打开的人要自己有看板的权限，看到的是他自己范围内的数。默认分享当前看板；widget 只分享一个组件；charts 生成问数结果页（结论 text 加几个图，不进目录）。条件默认用现在的。',
     params: O({
       title: S('标题，1–30 字'), text: S('结论，最多 500 字'), board: DID, widget: WID,
       dataset: S('charts 的数据集 id'), charts: A({ type: 'object' }, `1–${MAX_SHARE_WIDGETS} 个组件，写法同 add_widget 的 widget`),
-      range: RANGE_REF, filters: FILTERS_REF, expires_days: I('有效天数，不传为永久；系统设置了上限时按上限', 1, 3650)
+      range: RANGE_REF, filters: FILTERS_REF, expires_days: I('有效天数，常用 7、30、90；默认 30。系统设置了上限时按上限', 1, 3650)
     }),
     say: (a, e) => a.title ?? (a.board ?? (e.hasBoard() ? e.state.dash : '') ? title(e, a.board ?? e.state.dash) : ''),
     async run(a: { title?: string; text?: string; board?: string; widget?: string; dataset?: string; charts?: WidgetDef[]; range?: Range; filters?: Filter[]; expires_days?: number }, e) {
@@ -278,6 +281,7 @@ export const readCommands: Record<string, CommandDef> = {
       } else {
         const board = a.board ?? (e.hasBoard() ? e.state.dash : fail('还没有看板。分享问数结果请传 charts')), d = e.board(board);
         const w = a.widget == null ? null : d.widgets.find(x => x.id === a.widget) ?? fail(`看板「${d.title}」里没有组件 ${a.widget}。可用：${list(d.widgets.map(x => x.id))}`);
+        if (!e.conf.published[board] && e.canEdit) fail(`看板「${d.title}」还没有发布，先发布给用户角色再分享`);
         ds = d.dataset;
         await e.prepare(ds);
         const same = board === e.state.dash, tab = same && !w ? e.tab() : null, ranges = same ? e.state.ranges : {};

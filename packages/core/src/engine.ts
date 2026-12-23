@@ -6,17 +6,17 @@
 // - 撤销记录的是“文档改动前后的内容”，撤销本身也是一次提交，配置库里每一步都有历史版本。
 // - 别人（或 AI 服务）提交后，配置库推送变更，引擎重新载入，并丢掉涉及这些文档的撤销记录。
 import { builtinCommands, levelOf, type CommandDef, type ToolLevel } from './commands';
-import { changedKeys, docKey, docOf, docsOf, MENU_KEY, parseKey, putDoc, docTitle, SETTINGS_KEY } from './docs';
+import { changedKeys, docKey, docOf, docsOf, MENU_KEY, parseKey, putDoc, docTitle } from './docs';
 import { boardControls, controlLabel, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 import { areaWidgets, layoutRects, type Rects } from './layout';
 import { additive, derived, expandMeasures, fillDerived, sumRows } from './measure';
 import { check, compact, type Schema } from './schema';
 import { resolveSettings } from './settings';
-import { SHARE_PREFIX } from './share';
+import { boardOf, checkRights, lackOf, lackSets, lackText, ownersText, ROLE_NAMES, roleIn, usedSets } from './space';
 import { createMemoryStore } from './memory-store';
 import type {
-  Actor, BIConfig, Col, CommitMeta, ConfigEvent, ConfigSnapshot, ConfigStore, Dashboard, DataSource, Dataset, DateInfo, DocChange, DocKey, DocMeta,
-  EngineEvent, Filter, Grain, Host, Layout, Listener, LogEntry, NumFormat, PresetKey, QueryRequest, Range, Row, Rule, Settings, SortSpec, State, ThemeMode, TrackEvent, User, ViewState, WidgetData, WidgetDef
+  Actor, BIConfig, Col, CommitMeta, ConfigEvent, ConfigSnapshot, ConfigStore, Creator, Dashboard, DataSource, Dataset, DateInfo, DocChange, DocKey, DocMeta,
+  EngineEvent, Filter, Grain, Host, Layout, Listener, LogEntry, NumFormat, PresetKey, QueryRequest, Range, Role, Row, Rule, Settings, SortSpec, State, ThemeMode, TrackEvent, User, Via, ViewState, WidgetData, WidgetDef
 } from './types';
 import { isActive } from './sql';
 import { addDays, addMonths, addYears, BIError, clone, ConflictError, fail, iso, list, num, pct, periods, presetRange, short, spanDays } from './util';
@@ -42,18 +42,12 @@ export interface EngineOptions {
   /** 扩展命令（会一起导出给 AI） */
   commands?: Record<string, CommandDef>;
   maxUndo?: number;
-  /** 当前用户能否修改配置。只控制界面入口和 edit 命令；最终以配置服务的鉴权为准 */
-  canEdit?: boolean;
+  /** 在空间里的角色。不填时按空间设置里的成员算；分享页固定是 viewer。只控制界面入口和命令，最终以配置服务的判断为准 */
+  role?: Role;
+  /** 是不是平台管理员，不填时用配置库返回的 */
+  admin?: boolean;
   /** 是否订阅配置库推送的变更，默认开启 */
   live?: boolean;
-  /** 能不能导出数据，默认能 */
-  canExport?: boolean;
-  /** 能不能发布看板，默认和 canEdit 一样 */
-  canPublish?: boolean;
-  /** 能不能把看板设成用公共账号查数（能打开的人看到的数都一样），或发布这样的看板。默认和 canEdit 一样 */
-  canSharedAccount?: boolean;
-  /** 能不能改系统设置，默认和 canEdit 一样 */
-  canAdmin?: boolean;
   /** 一直读写草稿（没有界面的 AI 会话）。界面上由编辑模式决定：编辑时看草稿，平时看已发布的内容 */
   draft?: boolean;
 }
@@ -89,11 +83,6 @@ export class Engine {
   readonly user: User;
   readonly types: Record<string, WidgetType>;
   readonly commands: Record<string, CommandDef>;
-  readonly canEdit: boolean;
-  readonly canExport: boolean;
-  readonly canPublish: boolean;
-  readonly canSharedAccount: boolean;
-  readonly canAdmin: boolean;
   readonly draft: boolean;
   readonly log: LogEntry[] = [];
   readonly undoStack: Patch[] = [];
@@ -103,10 +92,10 @@ export class Engine {
   meta: Record<DocKey, DocMeta> = {};
   /** 配置库的全局修订号 */
   revision = 0;
-  /** 配置里只有当前用户能看到的看板 */
-  partial = false;
-  /** 组件跳转到的、当前用户看不到的看板：校验时当它们存在 */
-  private readonly hidden = new Set<string>();
+  /** 现在在哪个空间 */
+  space = 'main';
+  /** 是不是平台管理员 */
+  canAdmin = false;
   state: State;
   saveState: SaveState = 'idle';
   saveError = '';
@@ -117,6 +106,8 @@ export class Engine {
   private maxUndo: number;
   private effective: { from: BIConfig['settings']; now: Settings } | null = null;
   private live: boolean;
+  private readonly asRole: Role | undefined;
+  private readonly asAdmin: boolean | undefined;
   private subs = new Set<Listener>();
   private dates: Record<string, DateInfo & { error?: string }> = {};
   /** 日期范围要重新取的数据集。取到之前先用旧的，界面不会因为一时没有日期而报错 */
@@ -127,14 +118,16 @@ export class Engine {
   /** 配置库里的内容（JSON 字符串），和 conf 比较得出待保存的改动 */
   private saved = new Map<DocKey, string>();
   private pendingMeta: CommitMeta[] = [];
+  /** 最近一次修改被服务端拒绝的原因 */
+  private refused = '';
   private flushing: Promise<void> | null = null;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private current: CommitMeta | null = null;
   private unsub: (() => void) | null = null;
   private syncing: Promise<void> | null = null;
   private syncAgain = false;
-  /** 正在看的“只按菜单”的看板或问数结果页：日期范围和下拉取值要说明是哪个看板，服务端据此改用公共账号、按分享的内容放行。其他看板为空 */
-  private via: string | undefined;
+  /** 打开看板时正在准备的那个：查日期范围、下拉取值要说明是哪个看板 */
+  private opening = '';
   /** 最近一次刷新：at 之前的缓存结果不能再用；floor 是自动刷新时允许的缓存时间，很多人开着同一个看板时不会各查各的 */
   private fresh: { at: number; floor: number } | null = null;
   /** edit() 每产生一条撤销记录加一，用来判断命令是否真的改了配置 */
@@ -147,16 +140,13 @@ export class Engine {
     this.user = o.user ?? { id: 'anonymous', name: '访客' };
     this.commands = { ...builtinCommands, ...o.commands };
     this.maxUndo = o.maxUndo ?? 50;
-    this.canEdit = o.canEdit ?? true;
-    this.canExport = o.canExport ?? true;
-    this.canPublish = this.canEdit && (o.canPublish ?? true);
-    this.canSharedAccount = this.canEdit && (o.canSharedAccount ?? true);
-    this.canAdmin = this.canEdit && (o.canAdmin ?? true);
+    this.asRole = o.role;
+    this.asAdmin = o.admin;
     this.draft = o.draft ?? false;
     this.live = o.live ?? true;
     this.state = {
       dash: '', tab: '', range: { from: '', to: '' }, ranges: {}, filters: [], link: null, widgets: {}, back: null, dialog: null, selected: [],
-      layout: { sidebar: true, assistant: false, fullscreen: false, edit: false, preview: false, ...o.layout }, favorites: [], nonce: 0
+      layout: { sidebar: true, assistant: false, fullscreen: false, edit: false, preview: false, ...o.layout }, favorites: [], mine: false, nonce: 0
     };
   }
 
@@ -164,8 +154,8 @@ export class Engine {
   async start(dashboard?: string) {
     const [snap, prefs] = await Promise.all([this.store.load(), this.store.loadPrefs().catch(() => null)]);
     this.adopt(snap);
-    try { this.checkConfig(); }
-    catch (e) { this.emit('error', `配置里有和当前版本不兼容的内容：${(e as Error).message}`); }
+    // 只看报表的人改不了，不用提示他
+    if (this.canEdit) try { this.checkConfig(); } catch (e) { this.emit('error', `配置里有和当前版本不兼容的内容：${(e as Error).message}`); }
     this.state.favorites = prefs?.favorites ?? [];
     this.state.theme = prefs?.theme;
     const id = dashboard && Object.hasOwn(this.conf.dashboards, dashboard) ? dashboard : this.firstDashboard();
@@ -186,6 +176,28 @@ export class Engine {
   // ———————————————————— 读取 ————————————————————
 
   get datasets(): Record<string, Dataset> { return this.conf.datasets; }
+  /** 在这个空间里的角色 */
+  get role(): Role { return this.asRole ?? roleIn(this.conf.space, this.user.id); }
+  /** 能不能搭报表：空间的成员 */
+  get canEdit() { return this.role !== 'viewer'; }
+  get isOwner() { return this.role === 'owner'; }
+  /** 文档是谁建的。目录、设置没有；刚新建、还没保存的算自己的 */
+  creator(key: DocKey): Creator | undefined { return this.meta[key]?.creator; }
+  /** 能不能发布、下线、删除这个看板：超管都能，搭建人只能动自己建的。不能时返回原因 */
+  notMine(key: DocKey): string { const c = this.creator(key); return this.isOwner || !c || c.id === this.user.id ? '' : `${docTitle(key, docOf(this.conf, key))}是${c.name}建的，请他或${ownersText(this.conf.space)}来做`; }
+  /** 能不能编辑这个看板：用到的数据集都要能用。不能时返回原因 */
+  notEditable(id = this.state.dash): string {
+    if (!this.canEdit) return '你不是这个空间的成员，不能改这里的看板';
+    const s = this.conf.space, d = this.conf.dashboards[id], k = s && d && lackSets(this.conf, this.user.id, d).find(k => Object.hasOwn(this.conf.datasets, k));
+    return k ? `看板用到的数据集「${this.conf.datasets[k].title}」你不能用：${lackText(s!, lackOf(s, this.user.id, this.conf.datasets[k]))}` : '';
+  }
+  /** 能不能看明细行、导出。看报表的人：各看各的都能，大家看一样的要空间超管按看板打开。不能时返回原因 */
+  noRows(dsId?: string, id = this.state.dash): string {
+    const d = this.conf.dashboards[id];
+    if (this.canEdit || !d || d.detail) return '';
+    const k = (dsId ? [dsId] : usedSets(d)).find(k => this.conf.datasets[k]?.view === 'same');
+    return k ? `「${this.conf.datasets[k].title}」是“大家看一样的”，这个看板没有打开明细和导出。需要的话请联系空间超管` : '';
+  }
   /** 现在生效的系统设置。管理员改了，打开着的页面同步到配置后就是新的 */
   get settings(): Settings {
     const from = this.conf.settings;
@@ -207,7 +219,7 @@ export class Engine {
   }
   publishState(id = this.state.dash): PublishState {
     const p = this.conf.published[id], d = this.conf.dashboards[id];
-    return !p ? 'new' : JSON.stringify(p) === JSON.stringify(d) ? 'published' : 'changed';
+    return !p ? 'new' : !this.canEdit || JSON.stringify(boardOf(p)) === JSON.stringify(d) ? 'published' : 'changed';
   }
   dataset(id = this.board().dataset): Dataset { return datasetOf(this.conf, id); }
   /** 组件用的数据集 */
@@ -267,6 +279,11 @@ export class Engine {
     await this.reloadDates();
     this.state.nonce++;
   }
+  /** 查数时说明来自哪里。数据集不在当前看板里时不写看板，由服务端找一个能打开的 */
+  via(dsId: string): Via {
+    const board = this.opening || this.state.dash, d = this.conf.dashboards[board];
+    return { ...(d && usedSets(!this.drafting && this.conf.published[board] || d).includes(dsId) && { board }), ...(this.state.mine && { mine: true }) };
+  }
   private maxAge() { return this.fresh && { maxAge: Math.max(this.fresh.floor, Date.now() - this.fresh.at) }; }
   /** 载入数据集的日期范围（打开看板前需要） */
   prepare(dsId: string): Promise<void> {
@@ -274,7 +291,7 @@ export class Engine {
     if (this.dates[dsId] && !this.dates[dsId].error && !this.stale.has(dsId)) return Promise.resolve();
     let p = this.dateReq.get(dsId);
     if (!p) {
-      p = this.source.dateRange(dsId, this.via).then(
+      p = this.source.dateRange(dsId, this.via(dsId)).then(
         r => { this.dates[dsId] = r; this.stale.delete(dsId); },
         e => { const m = (e as Error).message, t = this.dataset(dsId).title; throw new BIError(m.includes(t) ? m : `数据集「${t}」取不到日期范围：${m}`, (e as BIError).status); }
       ).finally(() => { if (this.dateReq.get(dsId) === p) this.dateReq.delete(dsId); });
@@ -310,17 +327,17 @@ export class Engine {
     const ds = this.dataset(dsId), d = ds.dims[field];
     if (!d) return isTime(field) ? Promise.resolve([]) : Promise.reject(new BIError(`数据集 ${ds.title} 没有维度 ${field}。可用：${list(Object.keys(ds.dims))}`));
     if (d.values && !within) return Promise.resolve(d.values.slice());
-    const board = this.via, key = `${dsId}\u0001${field}${within ? '\u0001' + JSON.stringify(within) : ''}`;
+    const via = this.via(dsId), key = `${dsId}\u0001${field}${within ? '\u0001' + JSON.stringify(within) : ''}`;
     let p = this.valueReq.get(key);
     if (!p) {
-      p = this.source.values(dsId, field, within, board).then(v => { if (d.values) v = d.values.filter(x => v.includes(x)); this.valueMap.set(key, v); return v; }, e => { this.valueReq.delete(key); throw e; });
+      p = this.source.values(dsId, field, within, via).then(v => { if (d.values) v = d.values.filter(x => v.includes(x)); this.valueMap.set(key, v); return v; }, e => { this.valueReq.delete(key); throw e; });
       this.valueReq.set(key, p);
     }
     return p.then(v => v.slice());
   }
   /** 树形筛选的节点：各级取值的组合 */
   tree(levels: string[], dsId = this.board().dataset): Promise<string[][]> {
-    return this.source.tree ? this.source.tree(dsId, levels, this.via) : this.source.query({ dataset: dsId, dims: levels, measures: [Object.keys(this.dataset(dsId).measures).find(k => !derived(this.dataset(dsId).measures[k]))!], range: this.presetRange('last365', dsId), filters: [], limit: 5000 }).then(r => r.rows.map(x => levels.map(l => String(x[l]))));
+    return this.source.tree ? this.source.tree(dsId, levels, this.via(dsId)) : this.source.query({ dataset: dsId, dims: levels, measures: [Object.keys(this.dataset(dsId).measures).find(k => !derived(this.dataset(dsId).measures[k]))!], range: this.presetRange('last365', dsId), filters: [], limit: 5000, ...this.via(dsId) }).then(r => r.rows.map(x => levels.map(l => String(x[l]))));
   }
   /** 已知的取值（不发请求），颜色映射等同步场景使用 */
   knownValues(field: string, dsId = this.board().dataset): string[] | undefined {
@@ -400,7 +417,7 @@ export class Engine {
     let day = this.lastDays.get(key);
     if (!day) {
       if (this.lastDays.size > 200) this.lastDays.clear();
-      this.lastDays.set(key, day = this.source.query({ dataset: dsId, dims: ['day'], measures: [m], range: { from: addDays(s.to, -14), to: s.to }, filters: [], board: this.state.dash, ...this.maxAge() }).then(x => x.rows.map(y => y.day as string).sort().at(-1), () => { this.lastDays.delete(key); return undefined; }));
+      this.lastDays.set(key, day = this.source.query({ dataset: dsId, dims: ['day'], measures: [m], range: { from: addDays(s.to, -14), to: s.to }, filters: [], ...this.via(dsId), ...this.maxAge() }).then(x => x.rows.map(y => y.day as string).sort().at(-1), () => { this.lastDays.delete(key); return undefined; }));
     }
     const d = await day;
     return d ? { from: d, to: d } : s;
@@ -420,7 +437,7 @@ export class Engine {
         const ask = s.measures ?? [...(w.measures ?? []), ...(w.tips ?? [])], h = s.having === undefined ? having : s.having;
         // 公式指标由查回来的基础指标算，不在 SQL 里重复算；只有按它排序取前 N 时才放进 SQL
         const all = expandMeasures(ds, ask), sent = all.filter(k => !derived(ds.measures[k]) || s.sort?.key === k);
-        const r = await this.source.query({ dataset: ds.id, dims: s.dims ?? [], measures: sent, range: s.range ?? range, filters: s.filters ?? filters, ...(h && { having: h }), ...(s.until && { until: s.until }), ...(w.time && { time: w.time }), sort: s.sort, limit: s.limit, board: this.state.dash, widget: w.id, ...this.maxAge() }, signal);
+        const r = await this.source.query({ dataset: ds.id, dims: s.dims ?? [], measures: sent, range: s.range ?? range, filters: s.filters ?? filters, ...(h && { having: h }), ...(s.until && { until: s.until }), ...(w.time && { time: w.time }), sort: s.sort, limit: s.limit, ...this.via(ds.id), widget: w.id, ...this.maxAge() }, signal);
         if (sent.length < all.length) r.rows.forEach(x => fillDerived(ds, x));
         return r;
       },
@@ -449,7 +466,7 @@ export class Engine {
     const base = c?.range ?? (this.hasBoard() && ds.id === this.board().dataset ? this.state.range : this.presetRange(this.settings.defaultRange, ds.id)), r = o.range;
     const range = r ? { from: !c || r.from > base.from ? r.from : base.from, to: !c || r.to < base.to ? r.to : base.to } : base;
     if (range.from > range.to) fail('点中的时间不在当前时间范围里');
-    const res = await this.source.detail({ dataset: ds.id, dims, measures, range, filters: [...(c?.filters ?? []), ...(o.filters ?? [])], ...(c?.having && { having: c.having }), sort: o.sort, offset: o.offset ?? 0, limit: o.limit ?? 20, board: this.state.dash || undefined, widget: o.widget });
+    const res = await this.source.detail({ dataset: ds.id, dims, measures, range, filters: [...(c?.filters ?? []), ...(o.filters ?? [])], ...(c?.having && { having: c.having }), sort: o.sort, offset: o.offset ?? 0, limit: o.limit ?? 20, ...this.via(ds.id), widget: o.widget });
     const key = ds.rowKey && !dims.includes(ds.rowKey.field) ? [{ key: ds.rowKey.field, label: ds.rowKey.label }] : [];
     return { cols: [...key, ...dims.map(k => ({ key: k, label: this.label(k, ds) })), ...measures.map(k => ({ key: k, label: this.label(k, ds), m: k, ref: k }))], rows: res.rows, sql: res.sql ?? '', total: res.total, paged: true };
   }
@@ -510,8 +527,8 @@ export class Engine {
   // ———————————————————— 校验 ————————————————————
 
   /** 校验组件定义并做少量规整（如 w 取整）。错误信息会列出可用值，便于 AI 自我修正 */
-  checkWidget(w: WidgetDef, conf = this.conf, dsId = this.board().dataset): WidgetDef { return checkWidget(w, { types: this.types, conf, hidden: this.hidden }, dsId); }
-  checkConfig(conf = this.conf) { checkConfig(conf, this.types, this.hidden); }
+  checkWidget(w: WidgetDef, conf = this.conf, dsId = this.board().dataset): WidgetDef { return checkWidget(w, { types: this.types, conf }, dsId); }
+  checkConfig(conf = this.conf) { checkConfig(conf, this.types); }
 
   newWidgetId(list: WidgetDef[], type: string) { let i = 1; while (list.some(w => w.id === `${type}${i}`)) i++; return `${type}${i}`; }
   addWidget(list: WidgetDef[], def: WidgetDef, conf: BIConfig, dsId: string, at = list.length) {
@@ -624,11 +641,19 @@ export class Engine {
     }
   }
   async openBoard(id: string, tab?: string) { await this.enter(id); this.open(id, tab); this.track({ type: 'open', board: id }); }
-  /** 打开前的准备：取到用到的数据集的日期范围。换了查数账号时，之前缓存的日期和取值不能再用 */
+  /** 打开前的准备：取到用到的数据集的日期范围 */
   async enter(id: string) {
-    const d = this.board(id), via = !this.drafting && (d.access === 'menu' || id.startsWith(SHARE_PREFIX)) ? id : undefined;
-    if (via !== this.via) { this.via = via; Object.keys(this.dates).forEach(x => this.stale.add(x)); this.dateReq.clear(); this.valueReq.clear(); this.valueMap.clear(); }
-    await this.ready(d);
+    const d = this.board(id);
+    this.opening = id;
+    try { await this.ready(d); } finally { this.opening = ''; }
+  }
+  /** 超管切换预览范围：全部数据，或按自己的权限。之前缓存的日期和取值不能再用 */
+  async setMine(mine: boolean) {
+    if (mine === this.state.mine) return;
+    this.state.mine = mine;
+    this.state.nonce++;
+    this.dateReq.clear();
+    await this.reloadDates();
   }
   /** 当前看板被删掉（撤销、别人删除）时换到第一个看板 */
   async ensureOpen() {
@@ -640,11 +665,9 @@ export class Engine {
 
   /** 修改配置的唯一入口：改副本 → 校验通过后生效、记撤销、后台保存 */
   edit<T>(fn: (c: BIConfig) => T): T {
-    if (!this.canEdit) throw new BIError('当前用户没有修改看板的权限', 403);
     const next = clone(this.conf), out = fn(next), keys = changedKeys(this.conf, next);
     if (!keys.length) return out;
-    if (keys.includes(SETTINGS_KEY)) this.needAdmin();
-    this.checkConfig(next);
+    this.allow(next, keys);
     const meta = this.current ?? { by: 'user', command: 'edit', text: '修改配置' };
     this.pushUndo(this.undoStack, { text: meta.text, docs: Object.fromEntries(keys.map(k => [k, { before: docOf(this.conf, k), after: docOf(next, k) }])) });
     this.redoStack.length = 0;
@@ -656,7 +679,12 @@ export class Engine {
     this.queueSave(meta);
     return out;
   }
-  private needAdmin() { if (!this.canAdmin) throw new BIError('只有管理员能改系统设置', 403); }
+  /** 保存前的检查：能不能这样改（和服务端同一段判断），内容对不对。刚改成“大家看一样的”的，写上是谁改的 */
+  private allow(next: BIConfig, keys: DocKey[]) {
+    for (const k of keys) if (k.startsWith('dataset:')) { const id = k.slice(8), d = next.datasets[id]; if (d?.view === 'same' && this.conf.datasets[id]?.view !== 'same') Object.assign(d, { viewBy: this.user.name, viewAt: iso(new Date()) }); }
+    checkRights({ before: this.conf, after: next, keys, user: this.user, role: this.role, admin: this.canAdmin, creator: k => this.creator(k) });
+    this.checkConfig(next);
+  }
   /** 把 fn 里的几次修改合成一条撤销记录：一次撤销全部退回 */
   async asOne<T>(text: string, fn: () => Promise<T>): Promise<T> {
     const top = this.undoStack.at(-1);
@@ -683,7 +711,7 @@ export class Engine {
     if (!p) return null;
     const next = clone(this.conf);
     for (const [k, d] of Object.entries(p.docs)) putDoc(next, k, back ? d.before : d.after);
-    try { this.checkConfig(next); }
+    try { this.allow(next, Object.keys(p.docs)); }
     catch (e) { fail(`无法${back ? '撤销' : '重做'}「${p.text}」：${(e as Error).message}`); }
     from.pop();
     this.pushUndo(to, p);
@@ -718,10 +746,17 @@ export class Engine {
   dirty() { return this.pendingChanges().length > 0; }
   /** 等后台保存结束（成功、冲突或失败） */
   async whenSaved() { while (this.flushing) await this.flushing; }
+  /** 等修改存进配置库，没存进去时报原因。mine：刚才那次修改被服务端拒绝的话也报 */
+  async stored(mine = false) {
+    await this.whenSaved();
+    if (this.dirty()) fail(`还有修改没有保存成功，请稍后再试${this.saveError ? `：${this.saveError}` : ''}`);
+    if (mine && this.refused) fail(this.refused);
+  }
   /** 立即重试保存（界面上的“重试”按钮） */
   retrySave() { clearTimeout(this.retry); return this.flush(); }
 
   private queueSave(meta: CommitMeta) {
+    this.refused = '';
     this.pendingMeta.push(meta);
     void this.flush();
   }
@@ -769,6 +804,7 @@ export class Engine {
   }
   /** 冲突（别人先改了同一个文档）或服务端不接受：载入最新配置，放弃本地未保存的改动，并说明原因 */
   private async onConflict(err: Error) {
+    this.refused = err.message;
     const lost = this.pendingMeta.map(m => m.text).join('；');
     this.pendingMeta = [];
     try {
@@ -790,8 +826,8 @@ export class Engine {
     this.conf.published ??= {};
     this.meta = { ...snap.meta };
     this.revision = snap.revision;
-    this.partial = !!snap.partial;
-    if (this.partial) for (const d of [...Object.values(this.conf.dashboards), ...Object.values(this.conf.published)]) for (const { jump } of d.widgets) if (jump && !Object.hasOwn(this.conf.dashboards, jump)) this.hidden.add(jump);
+    this.space = snap.space ?? 'main';
+    this.canAdmin = this.asAdmin ?? snap.admin ?? !this.conf.space;
     this.saved = new Map([...docsOf(this.conf)].map(([k, v]) => [k, JSON.stringify(v)]));
   }
   private async onRemote(ev: ConfigEvent) { if (ev.revision > this.revision) await this.sync(); }
@@ -838,8 +874,8 @@ export class Engine {
     if (this.log.length > 200) this.log.shift();
     try {
       check(c.params, args, '参数');
-      if (c.kind === 'edit' && !this.canEdit) throw new BIError('当前用户没有修改看板的权限', 403);
-      if (c.admin) this.needAdmin();
+      const no = this.refuse(c);
+      if (no) throw new BIError(no, 403);
       if (c.board !== false && !this.hasBoard()) fail('还没有看板，请先用 create_folder 建目录、create_dashboard 新建看板');
       this.current = { by, command: name, text: entry.text };
       const edits = this.edits;
@@ -863,6 +899,14 @@ export class Engine {
       throw e;
     }
   }
+  /** 这个命令他不能用的原因。能不能改某个看板、某个数据集在保存时再判断 */
+  private refuse(c: CommandDef): string {
+    const who = c.who ?? (c.kind === 'edit' ? 'member' : 'anyone');
+    if (who === 'admin' && !this.canAdmin) return `平台管理员才能${c.title}`;
+    if (who === 'owner' && !this.isOwner) return `${ownersText(this.conf.space)}才能${c.title}`;
+    if (who === 'member' && !this.canEdit) return `空间的成员才能${c.title}`;
+    return '';
+  }
   describe(name: string, args: Record<string, any> = {}) {
     const c = this.commands[name];
     let d = '';
@@ -871,8 +915,8 @@ export class Engine {
   }
   /** 标准工具定义（name / description / inputSchema），可直接用于函数调用或 MCP Server。headless 为 true 时去掉只在界面上有意义的命令 */
   tools(o: { headless?: boolean } = {}): Tool[] {
-    // 无界面时去掉只对界面有意义的命令；没有编辑、导出、管理权限时不给对应的命令，AI 不会白白尝试
-    return Object.entries(this.commands).filter(([k, c]) => !(o.headless && c.ui) && (this.canEdit || c.kind !== 'edit') && (this.canAdmin || !c.admin) && (this.canExport || !k.startsWith('export_'))).map(([name, c]) => ({ name, title: c.title, description: c.desc, inputSchema: compact(c.params), level: levelOf(c), ...(c.rare && { rare: true }) }));
+    // 无界面时去掉只对界面有意义的命令；不能用的命令不给，AI 不会白白尝试
+    return Object.entries(this.commands).filter(([, c]) => !(o.headless && c.ui) && !this.refuse(c)).map(([name, c]) => ({ name, title: c.title, description: c.desc, inputSchema: compact(c.params), level: levelOf(c), ...(c.rare && { rare: true }) }));
   }
 
   /** 当前看板的完整描述，给 AI 用 */
@@ -881,8 +925,8 @@ export class Engine {
     if (!this.hasBoard()) return { user: this.user.name, dashboard: null, hint: '还没有看板，请先用 create_folder / create_dashboard 新建', datasets: Object.values(this.conf.datasets).map(d => ({ id: d.id, title: d.title })) };
     const d = this.board(), m = this.meta[docKey('dashboard', s.dash)], info = this.dates[d.dataset], { widgets, title, dataset, ...rest } = d;
     return {
-      user: this.user.name, canEdit: this.canEdit,
-      dashboard: { id: s.dash, title, dataset, ...rest, folder: this.folderOf(s.dash)?.id, showing: this.drafting ? '草稿' : '已发布的内容', publish: { new: '还没发布，只有能编辑的人看得到', changed: '草稿有没发布的修改', published: '草稿和线上一致' }[this.publishState()], version: m?.version, updatedBy: m?.by, updatedAt: m?.at },
+      user: this.user.name, role: ROLE_NAMES[this.role], ...(this.conf.space && { space: `${this.space}（${this.conf.space.title}）` }),
+      dashboard: { id: s.dash, title, dataset, ...rest, folder: this.folderOf(s.dash)?.id, showing: this.drafting ? '草稿' : '已发布的内容', publish: { new: '还没发布，只有空间的成员看得到', changed: '草稿有没发布的修改', published: '草稿和线上一致' }[this.publishState()], version: m?.version, updatedBy: m?.by, updatedAt: m?.at },
       ...(this.tab() && { tab: this.tab() }), dataUntil: info?.to,
       range: s.range, ...(Object.keys(s.ranges).length && { ranges: s.ranges }), filters: s.filters, controls: this.allControls().map(({ tab, ...c }) => ({ ...c, label: this.controlLabel({ tab, ...c }), ...(tab && { tab }) })),
       link: s.link && { widget: s.link.widget, field: s.link.field, value: s.link.value },

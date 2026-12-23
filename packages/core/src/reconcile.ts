@@ -113,7 +113,7 @@ export async function reconcile(e: Engine, a: ReconcileArgs) {
 /** 和组件同样的条件查一次；比率、公式指标由查回来的基础指标算 */
 async function query(e: Engine, w: WidgetDef, ds: Dataset, dims: string[], ms: string[], range = e.conditions(w).range): Promise<Row[]> {
   const c = e.conditions(w), all = e.expand(ms, ds);
-  const r = await e.source.query({ dataset: ds.id, dims, measures: all, range, filters: c.filters, ...(c.having && { having: c.having }), ...(w.time && { time: w.time }), board: e.state.dash, widget: w.id });
+  const r = await e.source.query({ dataset: ds.id, dims, measures: all, range, filters: c.filters, ...(c.having && { having: c.having }), ...(w.time && { time: w.time }), ...e.via(ds.id), widget: w.id });
   r.rows.forEach(x => fillDerived(ds, x));
   return r.rows;
 }
@@ -123,9 +123,8 @@ interface SelfItem { widget: string; title: string; ok: boolean; by: '登记的�
 async function selfCheck(e: Engine, w: WidgetDef, tol: number): Promise<SelfItem> {
   const ds = e.dsOf(w), c = e.conditions(w), ms = w.measures ?? [], dims = groupOf(e, w).filter(k => !isTime(k)), base = { widget: w.id, title: w.title }, diffs: NonNullable<SelfItem['diffs']> = [];
   try {
-    // 参考 SQL 用自己的账号算。公共账号的看板，只有自己也能看全部时两边才是同一批数据
-    const mine = e.board().access === 'menu' ? await e.source.scope?.(ds.id).catch(() => null) : null, same = e.board().access !== 'menu' || (!!mine && !mine.error && mine.rules.every(r => r.values === 'all'));
-    const table = same && ds.table && e.source.table && e.source.preview && !c.having ? await e.source.table(tablesOf(ds)[0]).catch(() => null) : null, total = (await query(e, w, ds, [], ms))[0] ?? {};
+    // 登记的口径和图用同一个账号算。超管切到“按我的权限”时，参考 SQL 仍然看全部，两边不是同一批数据
+    const table = e.canEdit && !e.state.mine && ds.table && e.source.table && e.source.preview && !c.having ? await e.source.table(tablesOf(ds)[0]).catch(() => null) : null, total = (await query(e, w, ds, [], ms))[0] ?? {};
     let used = 0;
     for (const m of ms) {
       const def = ds.measures[m], reg = table?.metrics?.find(x => x.sql && (x.name === def.label || x.name === m)), aggs = new Set(expandMeasures(ds, [m]).filter(k => !derived(ds.measures[k])).map(k => timeAggOf(ds.measures[k], w.time?.[k]))), agg = aggs.size === 1 ? [...aggs][0] : null;

@@ -5,6 +5,7 @@ import { expandControl, inScope, type PlacedControl } from './controls';
 import { defaultWidth, MAX_H, MIN_H } from './layout';
 import { additive, additiveOverTime, derived, NATURE_NAME, refsOf, TIME_AGG_NAME } from './measure';
 import { checkSettings } from './settings';
+import { boardOf, checkSpace } from './space';
 import { checkSql } from './sql-check';
 import type { BIConfig, CalcFn, Control, Dashboard, Dataset, Filter, Grain, MeasureDef, MenuGroup, TimeAgg, WidgetDef } from './types';
 import { clone, fail, isDate, list, PRESETS } from './util';
@@ -35,7 +36,7 @@ const COLUMN_RE = /^[A-Za-z_]\w{0,63}$/;
 export const TABLE_RE = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*){0,2}$/;
 
 /** 校验时需要的上下文：组件类型和整份配置（数据集、跳转目标都从这里找） */
-interface Catalog { types: Record<string, WidgetType>; conf: BIConfig; /** 存在、但 conf 里没有的看板（当前用户看不到）：组件可以保留到它们的跳转 */ hidden?: ReadonlySet<string> }
+interface Catalog { types: Record<string, WidgetType>; conf: BIConfig }
 
 export const datasetOf = (conf: BIConfig, id: string): Dataset =>
   Object.hasOwn(conf.datasets, id) ? conf.datasets[id] : fail(`没有数据集 ${id}。可用：${list(Object.keys(conf.datasets))}`);
@@ -61,6 +62,8 @@ export function checkDataset(ds: Dataset, key = ds?.id): Dataset {
   if (!text(ds.title, 30)) fail(`${at}需要 1–30 字的 title`);
   if (!optText(ds.desc, 200)) fail(`${at}的 desc 最多 200 字`);
   if (!optText(ds.owner, 40)) fail(`${at}的 owner 最多 40 字`);
+  if (ds.view != null && ds.view !== 'each' && ds.view !== 'same') fail(`${at}的 view（看数方式）只能是 each（各看各的）或 same（大家看一样的）`);
+  if (ds.view !== 'same') { delete ds.view; delete ds.viewBy; delete ds.viewAt; }
   if (!!ds.table === !!ds.sql) fail(`${at}要么写 table（库名.表名），要么写 sql（一条 SELECT），两者必须且只能有一个`);
   if (ds.table && !TABLE_RE.test(ds.table)) fail(`${at}的 table 应为 库名.表名（湖上的表写 目录.库名.表名），只能用字母、数字、下划线`);
   if (ds.sql) {
@@ -206,7 +209,7 @@ export function checkWidget(w: WidgetDef, cat: Catalog, dsId: string): WidgetDef
   if (w.cols && (w.type !== 'cross' || (!series.includes(w.cols) && !isTime(w.cols)))) fail(`${at}的 cols 只用于交叉表，可用：${series.join('、')}，或时间维度`);
   if (w.drill && (!Array.isArray(w.drill) || w.drill.length < 2 || w.drill.some(f => !ds.dims[f]) || w.drill[0] !== w.dims?.[0] || new Set(w.drill).size < w.drill.length || w.variants?.some(v => v.dims))) fail(`${at}的 drill 要从 dims[0] 开始，逐级列出至少两个非时间维度，且页签不能改 dims`);
   if (w.bar && !w.measures?.includes(w.bar)) fail(`${at}的 bar 必须是 measures 之一`);
-  if (w.jump && !Object.hasOwn(conf.dashboards, w.jump) && !cat.hidden?.has(w.jump)) fail(`${at}的 jump 看板 ${w.jump} 不存在。可用：${list(Object.keys(conf.dashboards))}`);
+  if (w.jump && !Object.hasOwn(conf.dashboards, w.jump)) fail(`${at}的 jump 看板 ${w.jump} 不存在。可用：${list(Object.keys(conf.dashboards))}`);
   if (w.href != null) {
     if (typeof w.href !== 'string' || w.href.length > 500 || !/^https?:\/\/[^\s{}]+/.test(w.href)) fail(`${at}的 href 应为 http(s) 地址，可以带 {字段}，如 https://crm.example.com/c/{cust_id}`);
     const x = [...w.href.matchAll(/\{([^}]*)\}/g)].map(m => m[1]).filter(k => !Object.hasOwn(dims, k) && !Object.hasOwn(ds.measures, k)); if (x.length) fail(`${at}的 href 里的字段 ${x.join('、')} 不存在。可用：${list(Object.keys(dims))}`);
@@ -357,12 +360,12 @@ function checkDashboard(id: string, d: Dashboard, cat: Catalog) {
   if (!optText(d.desc, 200)) fail(`看板 ${id} 的 desc 最多 200 字`);
   datasetOf(cat.conf, d.dataset);
   const at = `看板「${d.title}」`;
-  const bad = Object.keys(d).filter(k => !['title', 'desc', 'dataset', 'controls', 'tabs', 'widgets', 'canvas', 'palette', 'refresh', 'access', 'mobile'].includes(k));
+  const bad = Object.keys(d).filter(k => !['title', 'desc', 'dataset', 'controls', 'tabs', 'widgets', 'canvas', 'palette', 'refresh', 'detail', 'mobile'].includes(k));
   if (bad.length) fail(`${at}有不支持的属性：${bad.join('、')}`);
   if (!Array.isArray(d.widgets) || d.widgets.length > MAX_WIDGETS) fail(`${at}最多 ${MAX_WIDGETS} 个组件`);
   if (d.canvas != null && d.canvas !== 'grid' && d.canvas !== 'free') fail(`${at}的 canvas 只能是 grid（自动对齐）或 free（自由摆放）`);
   if (d.palette != null && !Object.hasOwn(PALETTE_NAMES, d.palette)) fail(`${at}的 palette 只能是 ${Object.keys(PALETTE_NAMES).join('、')}`);
-  if (d.access != null && d.access !== 'user' && d.access !== 'menu') fail(`${at}的 access 只能是 user（按数据权限）或 menu（只按菜单）`);
+  if (d.detail != null && typeof d.detail !== 'boolean') fail(`${at}的 detail（允许看明细和导出）应为 true / false`);
   if (d.refresh != null && !(Number.isInteger(d.refresh) && d.refresh >= 5 && d.refresh <= 86400)) fail(`${at}的 refresh（自动刷新间隔）应为 5–86400 秒`);
   const tabs = d.tabs ?? [];
   if (!Array.isArray(tabs) || tabs.length > MAX_TABS) fail(`${at}最多 ${MAX_TABS} 个页签`);
@@ -412,15 +415,17 @@ function checkMenu(menu: MenuGroup[], conf: BIConfig) {
 }
 
 /** 校验整份配置：数据集 → 看板 → 目录 */
-export function checkConfig(conf: BIConfig, types: Record<string, WidgetType>, hidden?: Catalog['hidden']) {
+export function checkConfig(conf: BIConfig, types: Record<string, WidgetType>) {
   if (!conf || typeof conf !== 'object' || !conf.dashboards || !conf.datasets || !Array.isArray(conf.menu)) fail('配置应包含 menu、dashboards、datasets');
   for (const [k, ds] of Object.entries(conf.datasets)) checkDataset(ds, k);
-  const cat = { types, conf, hidden };
+  const cat = { types, conf };
   for (const [id, d] of Object.entries(conf.dashboards)) checkDashboard(id, d, cat);
   for (const [id, d] of Object.entries(conf.published ?? {})) {
     if (!Object.hasOwn(conf.dashboards, id)) fail(`已发布的看板 ${id} 没有对应的草稿`);
-    try { checkDashboard(id, d, cat); } catch (e) { fail(`已发布的版本不能用了，请先改好并重新发布，或换一种改法：${(e as Error).message}`); }
+    if (d.roles != null && (!Array.isArray(d.roles) || d.roles.some(r => typeof r !== 'string'))) fail(`看板 ${id} 的 roles 应为用户角色编号的数组`);
+    try { checkDashboard(id, boardOf(d), cat); } catch (e) { fail(`已发布的版本不能用了，请先改好并重新发布，或换一种改法：${(e as Error).message}`); }
   }
   checkMenu(conf.menu, conf);
   if (conf.settings != null) checkSettings(conf.settings);
+  if (conf.space != null) checkSpace(conf.space);
 }

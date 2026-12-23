@@ -3,7 +3,8 @@
 import { editCommands } from './edit';
 import { readCommands } from './read';
 import type { CommandDef } from './shared';
+import { spaceCommands } from './space';
 import { viewCommands } from './view';
 
 export { ftxt as filterText, rtxt as rangeText, LEVEL_NAME, levelOf, type CommandDef, type ToolLevel } from './shared';
-export const builtinCommands: Record<string, CommandDef> = { ...readCommands, ...viewCommands, ...editCommands };
+export const builtinCommands: Record<string, CommandDef> = { ...readCommands, ...viewCommands, ...editCommands, ...spaceCommands };

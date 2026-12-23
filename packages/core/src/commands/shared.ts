@@ -4,7 +4,8 @@ import type { Engine } from '../engine';
 import { areaWidgets, layoutRects } from '../layout';
 import { TIME_AGG_NAME } from '../measure';
 import { A, B, I, N, O, S, type Schema } from '../schema';
-import type { BIConfig, CommandKind, Dashboard, Dataset, DocKey, DocKind, Filter, Range, Row, ThemeMode } from '../types';
+import { usedSets } from '../space';
+import type { BIConfig, CommandKind, Dataset, DocKey, DocKind, Filter, Published, Range, Row, ThemeMode } from '../types';
 import { fail, PRESETS } from '../util';
 
 export const THEME_NAMES: Record<ThemeMode, string> = { auto: '跟随系统', light: '浅色', dark: '深色' };
@@ -28,8 +29,8 @@ export interface CommandDef<Args = any> {
   undoable?: boolean;
   /** 给 AI 的标注，不写时按 kind：edit 为 edit，其余为 read。danger 是会删东西、影响看的人的操作，外部 AI 平台据此先问人 */
   level?: ToolLevel;
-  /** 只有管理员能用 */
-  admin?: boolean;
+  /** 谁能用：anyone 所有人、member 空间的成员、owner 空间超管、admin 平台管理员。不写时 edit 是 member，其余是 anyone */
+  who?: 'anyone' | 'member' | 'owner' | 'admin';
   /** 用得少的命令：MCP 不直接列成工具，通过 run_command 按名调用，工具清单短一些 */
   rare?: boolean;
   /** 一句话描述这次调用，用于日志、撤销提示 */
@@ -59,7 +60,7 @@ export const RANGE: Schema = {
   brief: { type: 'object', description: '时间：preset，或 from、to（YYYY-MM-DD）', properties: { preset: { type: 'string', enum: Object.keys(PRESETS) }, from: { type: 'string' }, to: { type: 'string' } } }
 };
 export const RANGE_REF: Schema = { ...RANGE, brief: { type: 'object', description: '写法同 query_data 的 range' } };
-export const KIND = S('dashboard 看板草稿（默认）、published 发布记录、dataset 数据集、menu 目录、settings 系统设置', { enum: ['dashboard', 'published', 'dataset', 'menu', 'settings'] });
+export const KIND = S('dashboard 看板草稿（默认）、published 发布记录、dataset 数据集、menu 目录、space 空间设置、settings 系统设置', { enum: ['dashboard', 'published', 'dataset', 'menu', 'space', 'settings'] });
 export const WIDS = A(S('组件 id'), '组件 id');
 export const GRAIN_ENUM = ['minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'] as const;
 const TIME_AGG = Object.keys(TIME_AGG_NAME);
@@ -154,13 +155,9 @@ export const layoutOf = (e: Engine) => {
   const d = e.conf.dashboards[e.state.dash], area = (tab: string | null) => { const rs = layoutRects(areaWidgets(d, tab), e.types, d.canvas); return areaWidgets(d, tab).map(w => ({ id: w.id, type: w.type, title: w.title, ...rs.get(w.id)! })); };
   return d.tabs?.length ? { common: area(null), tabs: Object.fromEntries(d.tabs.map(t => [t.id, area(t.id)])) } : { widgets: area(null) };
 };
-/** 看板用到的全部数据集 id */
-export const usedSets = (d: Dashboard) => [...new Set([d.dataset, ...d.widgets.map(w => w.dataset ?? d.dataset)])];
 export const boardsUsing = (c: BIConfig, ds: string) => Object.entries(c.dashboards).filter(([id, d]) => usedSets(d).includes(ds) || (c.published[id] && usedSets(c.published[id]).includes(ds)));
 /** 看板和目录的 id 用随机的：两个人同时新建、或者撞上他看不到的看板时都不会重 */
 export const randomId = (prefix: string, taken: object): string => { const id = `${prefix}_${Math.random().toString(36).slice(2, 8)}`; return Object.hasOwn(taken, id) ? randomId(prefix, taken) : id; };
-/** 看板用公共账号查数时，能打开的人看到的都是公共账号能看的数：设置和发布都要有这个权限 */
-export const needSharedAccount = (e: Engine, what: string) => { if (!e.canSharedAccount) fail(`你没有“用公共账号查数”的权限，不能${what}：这样能打开看板的人看到的都是公共账号能看的数。请让有权限的人来做`); };
 export const newId = (prefix: string, taken: (id: string) => boolean) => { let i = 1; while (taken(`${prefix}${i}`)) i++; return `${prefix}${i}`; };
 export const folder = (c: BIConfig, id: string) => c.menu.find(g => g.id === id) ?? fail(`没有目录 ${id}。可用：${c.menu.map(g => `${g.id}（${g.title}）`).join('、') || '（还没有目录，先用 create_folder 新建）'}`);
 export const removeFromMenu = (c: BIConfig, id: string) => c.menu.forEach(g => { g.items = g.items.filter(x => x !== id); });
@@ -179,12 +176,13 @@ export function reconcileMenu(c: BIConfig, fallback?: string) {
 }
 export const keyOf = (kind: DocKind, id: string | undefined, e: Engine): DocKey => isSingle(kind) ? docKey(kind, 'main') : docKey(kind, id ?? (kind === 'dashboard' || kind === 'published' ? e.state.dash : fail('缺少参数 id')));
 /** 两个看板版本的差别，给人和 AI 看 */
-export function boardDiff(a: Dashboard | null, b: Dashboard | null) {
+export function boardDiff(a: Published | null, b: Published | null) {
   if (!a || !b) return a ? '看板已删除' : '新建的看板';
   const out: string[] = [];
   if (a.title !== b.title) out.push(`标题「${a.title}」→「${b.title}」`);
-  for (const [k, n] of [['desc', '说明'], ['dataset', '默认数据集'], ['tabs', '页签'], ['canvas', '画布方式'], ['palette', '配色'], ['refresh', '自动刷新'], ['access', '权限方式'], ['mobile', '手机显示']] as const) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out.push(n);
+  for (const [k, n] of [['desc', '说明'], ['dataset', '默认数据集'], ['tabs', '页签'], ['canvas', '画布方式'], ['palette', '配色'], ['refresh', '自动刷新'], ['detail', '允许看明细和导出'], ['mobile', '手机显示']] as const) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out.push(n);
   if (JSON.stringify(a.controls) !== JSON.stringify(b.controls)) out.push('查询控件');
+  if (a.roles && b.roles && JSON.stringify(a.roles) !== JSON.stringify(b.roles)) out.push('发布给哪些用户角色');
   const ia = new Map(a.widgets.map(w => [w.id, w])), ib = new Map(b.widgets.map(w => [w.id, w]));
   for (const [id, w] of ib) if (!ia.has(id)) out.push(`新增「${w.title}」`);
   for (const [id, w] of ia) if (!ib.has(id)) out.push(`删除「${w.title}」`);

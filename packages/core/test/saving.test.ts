@@ -1,4 +1,4 @@
-// 保存和同步：中间有别人的提交、目录被合并、服务端不接受时怎么办；分享页用哪个看板 id 查数；公共账号看板的权限。
+// 保存和同步：中间有别人的提交、目录被合并、服务端不接受时怎么办；分享页用哪个看板 id 查数。
 import { describe, expect, test } from 'vitest';
 import {
   BIError, builtinWidgets, createEngine, createMemoryStore, SHARE_BOARD, shareConfig,
@@ -12,7 +12,7 @@ const conf = (): BIConfig => ({
 });
 const asked: { board?: string }[] = [];
 const source: DataSource = {
-  async dateRange(_d, board) { asked.push({ board }); return { from: '2025-01-01', to: '2026-03-31' }; },
+  async dateRange(_d, via) { asked.push({ board: via?.board }); return { from: '2025-01-01', to: '2026-03-31' }; },
   async values() { return ['华东']; }, async query() { return { rows: [] }; }, async detail() { return { rows: [], total: 0 }; }
 };
 const memory = () => createMemoryStore(conf(), { types: builtinWidgets, user: { id: 'me', name: '我' } });
@@ -83,44 +83,18 @@ describe('保存', () => {
     expect(ids[0]).toMatch(/^board_\w{4,6}$/);
     expect(ids[0]).not.toBe(ids[1]);
   });
-  test('组件跳到他看不到的看板时照常能改；新写的跳转目标仍然要存在', async () => {
-    const s = memory(), boss = await boot(s);
-    await boss.run('update_widget', { widget: 'w1', patch: { jump: 'two' } });
-    await boss.whenSaved();
-    const load = async () => { const x = await s.load(), { one } = x.config.dashboards; return { ...x, partial: true, config: { ...x.config, dashboards: { one }, published: {}, menu: [{ id: 'f', title: '目录', items: ['one'] }] } }; };
-    const e = await boot({ ...s, load, commit: async () => ({ revision: 9, meta: {} }) }, { live: false });
-    await e.run('update_widget', { widget: 'w1', patch: { title: '改名' } });
-    expect(e.board().widgets[0]).toMatchObject({ title: '改名', jump: 'two' });
-    await expect(e.run('update_widget', { widget: 'w1', patch: { jump: 'three' } })).rejects.toThrow('jump 看板 three 不存在');
-  });
-});
-
-describe('公共账号', () => {
-  test('没有权限的人不能改成公共账号、不能发布这样的看板；复制出来的按打开人的权限查', async () => {
-    const s = memory(), boss = await boot(s);
-    await boss.run('update_dashboard', { access: 'menu' });
-    await boss.whenSaved();
-    const e = await boot(other(s), { canSharedAccount: false });
-    await expect(e.run('update_dashboard', { dashboard: 'two', access: 'menu' })).rejects.toThrow(/公共账号查数.*不能把看板改成/);
-    await expect(e.run('create_dashboard', { title: '新', dataset: 'a', access: 'menu' })).rejects.toThrow(/公共账号查数/);
-    await expect(e.run('publish_dashboard', { dashboard: 'one' })).rejects.toThrow(/不能发布用公共账号查数的看板/);
-    // 已经是公共账号的看板，改别的内容不受影响
-    await e.run('update_dashboard', { dashboard: 'one', access: 'menu', title: '改名' });
-    const { dashboard } = await e.run('copy_dashboard', { dashboard: 'one' });
-    expect(e.conf.dashboards[dashboard].access).toBeUndefined();
-  });
 });
 
 describe('分享页查数用的看板 id', () => {
-  const opened = (o: Partial<OpenedShare['share']>, d: Partial<Dashboard> = {}): OpenedShare => ({ share: { id: 'AbC_123', title: '分享', range: { from: '', to: '', preset: 'year' }, filters: [], by: '我', at: '', expiresAt: null, ...o }, dashboard: board('分享', d), datasets: conf().datasets });
-  test('分享的看板用原来的 id，公共账号的看板打开分享看到的也是公共账号的数', async () => {
+  const opened = (o: Partial<OpenedShare['share']>, d: Partial<Dashboard> = {}): OpenedShare => ({ share: { id: 'AbC_123', title: '分享', range: { from: '', to: '', preset: 'year' }, filters: [], by: '我', at: '', expiresAt: '', ...o }, dashboard: board('分享', d), datasets: conf().datasets });
+  test('分享的看板用原来的 id，服务端按这个看板判断能不能看', async () => {
     asked.length = 0;
-    const e = await createEngine({ config: shareConfig(opened({ board: 'one' }, { access: 'menu' })), source, canEdit: false, live: false }, SHARE_BOARD);
+    const e = await createEngine({ config: shareConfig(opened({ board: 'one' })), source, role: 'viewer', live: false }, SHARE_BOARD);
     expect([e.state.dash, asked[0].board]).toEqual(['one', 'one']);
   });
   test('问数结果页带上分享 id，服务端据此放行', async () => {
     asked.length = 0;
-    const e = await createEngine({ config: shareConfig(opened({ widgets: [] })), source, canEdit: false, live: false }, SHARE_BOARD);
+    const e = await createEngine({ config: shareConfig(opened({ widgets: [] })), source, role: 'viewer', live: false }, SHARE_BOARD);
     expect([e.state.dash, asked[0].board]).toEqual(['share-AbC_123', 'share-AbC_123']);
   });
 });

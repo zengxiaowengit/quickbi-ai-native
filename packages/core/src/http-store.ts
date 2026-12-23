@@ -7,11 +7,14 @@
 //   GET  /config/deleted?kind=           → { items: DeletedDoc[] }
 //   GET  /config/releases                → { items: Release[] }；POST { name, note } → Release
 //   GET  /config/events                  → text/event-stream，每次提交推送一条 ConfigEvent
+//   GET  /spaces                         → { spaces, accounts? }；POST { id, patch } 新建，PUT /spaces/<id> 修改
+//   GET  /space/tables?user=、/space/roles、/space/people?q=、/space/view-impact?dataset=、/space/log?…
+//   POST /space/publish-check、/space/access-check
 //   GET  /prefs、PUT /prefs              → 个人偏好
 //   POST /shares { body, expiresDays }    → ShareLink（分享链接）
 //   POST /track  TrackEvent               → {}（打开看板、导出的记录，写进审计）
 import { httpClient, readEvents, type HttpOptions } from './http';
-import type { CommitResult, ConfigEvent, ConfigSnapshot, ConfigStore, DeletedDoc, Prefs, Release, ShareLink, VersionInfo } from './types';
+import type { AccessCheck, AccessLog, CommitResult, ConfigEvent, ConfigSnapshot, ConfigStore, DeletedDoc, Person, Prefs, PublishCheck, Release, ShareLink, SpaceAccount, SpaceInfo, SpaceTable, UserRole, VersionInfo, ViewImpact } from './types';
 
 type HttpStoreOptions = HttpOptions & { /** 订阅服务端推送，默认开启 */ events?: boolean };
 
@@ -29,6 +32,18 @@ export function createHttpStore(o: HttpStoreOptions): ConfigStore {
     loadPrefs: async () => (await h.call<{ prefs: Prefs | null }>('GET', '/prefs')).prefs,
     savePrefs: async p => { await h.call('PUT', '/prefs', p); },
     createShare: (body, expiresDays) => h.call<ShareLink>('POST', '/shares', { body, expiresDays }),
-    track: e => { h.call('POST', '/track', e).catch(() => {}); }
+    track: e => { h.call('POST', '/track', e).catch(() => {}); },
+    spaces: {
+      list: async () => (await h.call<{ spaces: SpaceInfo[] }>('GET', '/spaces')).spaces,
+      accounts: async () => (await h.call<{ accounts?: SpaceAccount[] }>('GET', '/spaces')).accounts ?? [],
+      save: (id, patch, create) => (create ? h.call<SpaceInfo>('POST', '/spaces', { id, patch }) : h.call<SpaceInfo>('PUT', `/spaces/${q(id)}`, { patch })),
+      tables: user => h.call<{ tables: SpaceTable[]; asOf?: string }>('GET', `/space/tables${user ? `?user=${q(user)}` : ''}`),
+      roles: async () => (await h.call<{ roles: UserRole[] }>('GET', '/space/roles')).roles,
+      people: async x => (await h.call<{ people: Person[] }>('GET', `/space/people?q=${q(x)}`)).people,
+      publishCheck: (board, roles) => h.call<PublishCheck>('POST', '/space/publish-check', { board, roles }),
+      viewImpact: dataset => h.call<ViewImpact>('GET', `/space/view-impact?dataset=${q(dataset)}`),
+      accessCheck: (user, board, dataset) => h.call<AccessCheck>('POST', '/space/access-check', { user, board, dataset }),
+      log: x => h.call<{ items: AccessLog[]; more: boolean }>('GET', `/space/log?${new URLSearchParams(Object.entries(x).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]))}`)
+    }
   };
 }

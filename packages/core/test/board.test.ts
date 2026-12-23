@@ -101,11 +101,6 @@ describe('草稿和发布', () => {
     await e.run('discard_draft', {});
     expect(e.conf.dashboards.d.title).toBe('改过的');
   });
-  test('没有发布权限的人不能发布', async () => {
-    const e = await boot(d, { canPublish: false });
-    await e.run('update_dashboard', { title: '改过的' });
-    await expect(e.run('publish_dashboard', {})).rejects.toThrow(/发布/);
-  });
 });
 
 describe('页签', () => {
