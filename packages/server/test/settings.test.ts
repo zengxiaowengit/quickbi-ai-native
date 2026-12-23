@@ -11,7 +11,7 @@ const change = (body: object, base = 0) => ({ changes: [{ kind: 'settings', id: 
 describe('谁能改', () => {
   test('只有管理员；能编辑看板的人用提交接口、工具接口都改不了', async () => {
     const a = await open();
-    expect(await a.call('li', 'POST', '/config/commit', change({ brand: '甲' }))).toMatchObject({ status: 403, body: { message: '只有管理员能改系统设置' } });
+    expect(await a.call('li', 'POST', '/config/commit', change({ brand: '甲' }))).toMatchObject({ status: 403, body: { message: '平台管理员才能改系统设置' } });
     await expect(a.tool('li', 'update_settings', { brand: '甲' })).rejects.toThrow(/管理/);
     expect((await a.call('li', 'GET', '/tools')).body.tools.map((t: { name: string }) => t.name).filter((n: string) => n.endsWith('_settings'))).toEqual([]);
     expect(await a.tool('admin', 'update_settings', { brand: '甲' })).toMatchObject({ changed: ['产品名：ANBI → 甲'] });

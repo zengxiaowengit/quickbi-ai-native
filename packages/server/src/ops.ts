@@ -1,7 +1,6 @@
 // 给运维看的：运行指标（Prometheus 文本格式）和健康检查。
-import type { QueryRecord } from './data';
-import type { AccessNote } from './guard';
-import { callInfo, within } from './util';
+import type { AccessNote, QueryRecord } from './data';
+import { within } from './util';
 
 // ———————————————— 指标 ————————————————
 // 请求数、耗时、查询排队、缓存命中、错误数。只用很少的几种标签，值的个数有限。
@@ -37,8 +36,6 @@ export function createMetrics() {
     error: () => errors(), limited: () => limited(), gauge,
     /** 接到 createDataService 的 onQuery */
     onQuery(r: QueryRecord) {
-      const c = callInfo();
-      if (c) c.sqls++;
       queries({ purpose: r.purpose, account: r.as, result: r.signal?.aborted ? 'cancelled' : r.error ? 'error' : 'ok' });
       querySeconds({ purpose: r.purpose }, r.ms / 1000);
     },

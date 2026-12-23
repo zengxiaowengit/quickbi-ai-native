@@ -3,7 +3,7 @@
 //   tools      常用命令直接列出；用得少的通过 run_command 按名调用，工具清单短一半，按原名直接调用也行
 //   prompts    现成的流程：做报表、检查、核对数字
 //   resources  数据集说明、看板定义、组件写法，读了就能照着写
-import { AI_GUIDE, AI_PROMPTS, BIError, errorForModel, fail, forModel, layerTools, LEVEL_NAME, unwrapCall, type Engine, type Settings, type Tool, type User } from '@anbi/core';
+import { AI_GUIDE, AI_PROMPTS, BIError, errorForModel, fail, forModel, layerTools, LEVEL_NAME, unwrapCall, type Engine, type Settings, type SpaceDoc, type Tool, type User } from '@anbi/core';
 import type { ServerResponse } from 'node:http';
 import type { AskResult } from './ask';
 import type { Repo } from './repo';
@@ -17,8 +17,8 @@ const PAGE = 100;
 interface RpcReq { jsonrpc: '2.0'; id?: string | number | null; method: string; params?: any }
 type RpcRes = { jsonrpc: '2.0'; id: string | number | null; result?: unknown; error?: { code: number; message: string } };
 
-/** 给外部 AI 的规则说明，后面跟着管理员写的业务说明 */
-export const guideOf = (s: Settings, more = '') => `${AI_GUIDE}${more}${s.aiNotes && `\n\n业务说明\n${s.aiNotes}`}`;
+/** 给外部 AI 的规则说明，后面跟着平台的业务说明和空间的说明 */
+export const guideOf = (s: Settings, space?: SpaceDoc, more = '') => `${AI_GUIDE}${more}${s.aiNotes && `\n\n业务说明\n${s.aiNotes}`}${space?.notes ? `\n\n「${space.title}」的说明\n${space.notes}` : ''}`;
 const CONNECTOR = `
 
 通过连接器使用时
@@ -49,7 +49,7 @@ function page<T>(items: T[], key: string, cursor: unknown) {
 }
 
 interface McpContext {
-  user: User; settings: Settings; session: string; sessions: Sessions; titles: Record<string, { kind: string; title: string }>; version: string; page?: string;
+  user: User; settings: Settings; /** 新会话会进的空间 */ space?: SpaceDoc; session: string; sessions: Sessions; titles: Record<string, { kind: string; title: string }>; version: string; page?: string;
   /** 请求断开时中止 */
   signal?: AbortSignal;
   /** 服务端问数（配置了模型时才有） */
@@ -108,10 +108,10 @@ export async function handleMcp(msg: RpcReq, ctx: McpContext): Promise<RpcRes | 
         protocolVersion: MCP_VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : MCP_VERSIONS[0],
         capabilities: { tools: { listChanged: true }, prompts: { listChanged: false }, resources: { listChanged: true, subscribe: false } },
         serverInfo: { name: 'anbi', title: ctx.settings.brand, version: ctx.version, description: '公司的数据看板和报表（ANBI）：查数、做报表、检查和核对数字，人和 AI 用的是同一张看板' },
-        instructions: guideOf(ctx.settings, CONNECTOR)
+        instructions: guideOf(ctx.settings, ctx.space, CONNECTOR)
       });
       case 'ping': return ok({});
-      case 'tools/list': return ok(page([...(ctx.ask ? [ctx.ask.tool] : []), ...layerTools(await ctx.sessions.tools(ctx.user))].map(mcpTool), 'tools', p.cursor));
+      case 'tools/list': return ok(page([...(ctx.ask ? [ctx.ask.tool] : []), ...layerTools(ctx.sessions.tools(ctx.user))].map(mcpTool), 'tools', p.cursor));
       case 'tools/call': {
         const args = p.arguments ?? {};
         if (typeof p.name !== 'string') return err(-32602, '缺少工具名 name');
@@ -146,27 +146,24 @@ export async function handleMcp(msg: RpcReq, ctx: McpContext): Promise<RpcRes | 
 }
 
 /**
- * GET /mcp 打开的事件流：看板、数据集有增减改名时通知 resources 变了；这个用户能用的命令变了（如改了编辑权限）时通知 tools 变了。
+ * GET /mcp 打开的事件流：看板、数据集有增减改名时通知 resources 变了；这个用户能用的命令变了（如改了角色）时通知 tools 变了。
  * 客户端不开这个流也能正常用，只是要自己重新读清单。
  */
 export function createMcpStreams(o: { repo: Repo; sessions: Sessions; every?: number }) {
-  const live = new Map<ServerResponse, { user: User; tools: string }>(), names = async (u: User) => (await o.sessions.tools(u)).map(t => t.name).join();
+  const live = new Map<ServerResponse, { user: User; tools: string }>(), names = (u: User) => o.sessions.tools(u).map(t => t.name).join();
   const tell = (res: ServerResponse, what: 'tools' | 'resources') => res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', method: `notifications/${what}/list_changed` })}\n\n`);
   // 连着改几次只通知一次
   let soon: NodeJS.Timeout | null = null;
-  const off = o.repo.subscribe(ev => {
+  const off = o.repo.watch(ev => {
     if (soon || !live.size || !ev.keys.some(k => /^(menu|dashboard|published|dataset)/.test(k))) return;
     soon = setTimeout(() => { soon = null; for (const res of live.keys()) tell(res, 'resources'); }, 500);
   });
-  const watch = setInterval(() => void Promise.all([...live].map(async ([res, x]) => {
-    const now = await names(x.user).catch(() => x.tools);
-    if (now !== x.tools) { x.tools = now; tell(res, 'tools'); }
-  })), o.every ?? 25_000);
+  const watch = setInterval(() => { for (const [res, x] of live) { const now = names(x.user); if (now !== x.tools) { x.tools = now; tell(res, 'tools'); } } }, o.every ?? 25_000);
   watch.unref?.();
   return {
     /** 打开一个事件流，返回断开时要做的收尾。心跳和登录过期由 createApi 统一处理 */
     async open(res: ServerResponse, user: User) {
-      const tools = await names(user);
+      const tools = names(user);
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
       res.write(': ok\n\n');
       live.set(res, { user, tools });

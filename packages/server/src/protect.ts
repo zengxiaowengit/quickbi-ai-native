@@ -38,10 +38,13 @@ export function trustedOrigin(req: IncomingMessage, allowed: (string | undefined
 }
 
 // ———————————————— 服务令牌 ————————————————
-// 公司其他系统（中台拉血缘、采集访问记录和指标）用的固定令牌，只能读指定的几个接口，不代表任何人。
+// 公司其他系统（中台拉血缘、推表，采集访问记录和指标）用的固定令牌，只能调指定的几个接口，不代表任何人。
 
-/** 能开放给系统读的接口。别的接口都要登录人的身份 */
-const SERVICE_PATHS = ['/lineage', '/access-log', '/metrics'];
+/** 能开放给系统的接口。别的接口都要登录人的身份。/spaces 只用来推表：POST /spaces/<空间>/tables */
+const SERVICE_PATHS = ['/lineage', '/access-log', '/metrics', '/spaces'];
+/** 这个令牌能不能调这个接口 */
+export const serviceCan = (t: ServiceToken, method: string, path: string) => (PUSH.test(path) ? method === 'POST' && t.paths.includes('/spaces') : method === 'GET' && path !== '/spaces' && t.paths.includes(path));
+export const PUSH = /^\/spaces\/([^/]+)\/tables$/;
 export interface ServiceToken { name: string; /** 令牌的 SHA-256，不留明文 */ hash: string; paths: string[] }
 
 /**

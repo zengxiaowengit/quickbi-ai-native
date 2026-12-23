@@ -1,114 +1,108 @@
-// 一个人能做什么、看到什么，以及他眼里的配置库。能编辑的人拿到草稿和已发布的内容；只能看的人只拿到已发布的内容，没发布的看板不出现在目录里。
+// 一个人在一个空间里是什么角色、看到什么，以及他眼里的配置库。
+// 空间成员拿到草稿和已发布的内容；看报表的人只拿到能打开的已发布看板，数据集也只留这些看板用到的字段；平台管理员不是成员时看不到看板和数据。
+// 能不能改由 @anbi/core 的 checkRights 判断（见 space-repo.ts），能不能查由 decide.ts 判断，这里只管看到什么。
 import {
-  BIError, isSingle, parseKey,
-  type BIConfig, type ConfigEvent, type ConfigSnapshot, type ConfigStore, type DocKey, type DocMeta, type ShareLink, type TrackEvent, type User
+  BIError, boardOf, derived, isSingle, parseKey, roleIn, SETTINGS_KEY, spaceForViewer,
+  type BIConfig, type ConfigEvent, type ConfigSnapshot, type ConfigStore, type Dashboard, type Dataset, type DocKey, type DocMeta, type MeasureDef, type Published, type Role, type Settings, type ShareLink, type User
 } from '@anbi/core';
-import type { IncomingMessage } from 'node:http';
-import type { CommitAccess, Repo } from './repo';
+import type { TrackNote } from './audit';
+import { openFields, rangeKey } from './decide';
+import type { Repo } from './repo';
+import type { Roles } from './roles';
+import type { Spaces } from './spaces';
 
-interface ViewOptions {
-  /** 能不能编辑 */
-  edit: boolean;
-  /** 能打开哪些看板；不传表示全部 */
-  visible?: ReadonlySet<string> | null;
+export interface Who { role: Role; /** 是不是平台管理员 */ admin: boolean; /** 能打开哪些看板；空间成员不限，是 null */ boards: ReadonlySet<string> | null }
+export interface RightsOptions {
+  repo: Repo;
+  roles: Roles;
+  /** 部署时配的平台管理员，和系统设置里的合在一起算 */
+  admin?(user: User): boolean;
+}
+/** 一个人在一个空间里的身份。同一次请求里只算一次 */
+export interface Rights {
+  space: string;
+  admin(): boolean;
+  role(): Role;
+  who(): Promise<Who>;
+  /** 不是空间成员时抛 403 */
+  member(): void;
+  owner(): void;
+  needAdmin(what?: string): void;
 }
 
-const keys = new WeakMap<ReadonlySet<string>, string>();
-/** 能看的范围的标识：内容一样就一样 */
-export function rangeKey(v: ReadonlySet<string> | null | undefined): string {
-  let k = v ? keys.get(v) : '*';
-  if (v && k === undefined) keys.set(v, k = [...v].sort().join());
-  return k!;
+export const isAdmin = (o: Pick<RightsOptions, 'repo' | 'admin'>, user: User) => o.repo.settings().admins.includes(user.id) || !!o.admin?.(user);
+
+export function rightsOf(o: RightsOptions, user: User, space: string): Rights {
+  const s = o.repo.in(space), need = (ok: boolean, msg: string) => { if (!ok) throw new BIError(msg, 403); };
+  let boards: Promise<Who> | undefined;
+  const role = (): Role => { const d = s.doc(); return d ? roleIn(d, user.id) : 'viewer'; }, admin = () => isAdmin(o, user), on = () => need(s.doc()?.on !== false, `${role() === 'viewer' ? '这个空间' : `「${s.doc()?.title}」`}已经停用`);
+  return {
+    space, admin, role,
+    who: () => (boards ??= (async (): Promise<Who> => {
+      const x = role();
+      if (s.doc()?.on === false) { if (!admin()) on(); return { role: 'viewer', admin: true, boards: new Set() }; }
+      return { role: x, admin: admin(), boards: x === 'viewer' ? await o.roles.boards((await s.load()).config, user) : null };
+    })()),
+    member() { on(); need(role() !== 'viewer', '你不是这个空间的成员，不能看草稿和历史'); },
+    owner() { on(); need(role() === 'owner', '空间超管才能做这一步'); },
+    needAdmin(what = '管理平台') { need(admin(), `平台管理员才能${what}`); }
+  };
 }
-/** 同一份配置、同样的范围只算一次：很多人开着页面时，一次提交会让每个人都来取一遍 */
+
+// ———————————————— 看到的配置 ————————————————
+
+/** 同一份配置、同样的身份只算一次：很多人开着页面时，一次提交会让每个人都来取一遍 */
 const cache = new WeakMap<ConfigSnapshot, Map<string, ConfigSnapshot>>();
-
 /** 这个人看到的配置。返回的对象大家共用，不能改 */
-export function viewOf(s: ConfigSnapshot, o: ViewOptions): ConfigSnapshot {
-  if (o.edit && !o.visible) return s;
+export function viewOf(s: ConfigSnapshot, w: Who): ConfigSnapshot {
   let m = cache.get(s);
   if (!m) cache.set(s, m = new Map());
-  const k = `${o.edit}|${rangeKey(o.visible)}`, hit = m.get(k) ?? build(s, o);
+  const k = `${w.boards ? rangeKey(w.boards) : '*'}|${w.admin}`, hit = m.get(k) ?? { ...(w.boards ? forViewer(s, w.boards, w.admin) : s), admin: w.admin };
+  if (!w.admin && hit.config.settings?.admins) { const { admins: _a, ...settings } = hit.config.settings as Partial<Settings>; hit.config = { ...hit.config, settings }; }
   m.set(k, hit);
   return hit;
 }
-function build(s: ConfigSnapshot, o: ViewOptions): ConfigSnapshot {
-  const c = s.config, src = o.edit ? c.dashboards : c.published, ok = (id: string) => Object.hasOwn(src, id) && Object.hasOwn(c.dashboards, id) && (!o.visible || o.visible.has(id));
-  const keep = <T>(x: Record<string, T>, f: (k: string) => boolean) => Object.fromEntries(Object.entries(x).filter(([k]) => f(k)));
-  const dashboards = keep(src, ok), used = new Set(Object.values(dashboards).flatMap(d => [d.dataset, ...d.widgets.flatMap(w => (w.dataset ? [w.dataset] : []))]));
+const only = <T>(x: Record<string, T>, f: (k: string) => boolean) => Object.fromEntries(Object.entries(x).filter(([k]) => f(k)));
+/** 数据集只留看板里用到的字段：别的查不了，列出来只会让人和 AI 选错。确定一行的维度要留着，说明口径时用 */
+function trim(ds: Dataset, used: ReadonlySet<string>): Dataset {
+  const keep = new Set([...used, ...(ds.grain ?? [])]), dims = only(ds.dims, k => keep.has(k)), measures = only(ds.measures, k => keep.has(k)) as Record<string, MeasureDef>;
+  for (const [k, d] of Object.entries(dims)) if (d.parent && !dims[d.parent]) { const { parent: _p, ...x } = d; dims[k] = x; }
+  // 至少留一个能直接查的指标，不然连日期范围都没法配
+  if (!Object.values(measures).some(m => !derived(m))) Object.assign(measures, only(ds.measures, k => !derived(ds.measures[k])));
+  return { ...ds, dims, measures, ...(ds.detail && { detail: ds.detail.filter(k => keep.has(k)) }) };
+}
+function forViewer(s: ConfigSnapshot, can: ReadonlySet<string>, admin: boolean): ConfigSnapshot {
+  const c = s.config, ok = (id: string) => can.has(id) && Object.hasOwn(c.published, id), fields = openFields(c, new Set([...can].filter(ok)));
+  // 跳到看不了的看板的链接去掉
+  const board = (d: Published): Dashboard => ({ ...boardOf(d), widgets: d.widgets.map(w => { if (!w.jump || ok(w.jump)) return w; const { jump: _j, ...x } = w; return x; }) });
   const config: BIConfig = {
-    menu: c.menu.map(g => ({ ...g, items: g.items.filter(ok) })).filter(g => o.edit || g.items.length),
-    dashboards,
-    datasets: o.edit ? c.datasets : keep(c.datasets, k => used.has(k)),
-    published: o.edit ? keep(c.published, ok) : {},
-    ...(c.settings && { settings: c.settings })
+    menu: c.menu.map(g => ({ ...g, items: g.items.filter(ok) })).filter(g => g.items.length),
+    dashboards: Object.fromEntries(Object.entries(c.published).filter(([id]) => ok(id)).map(([id, d]) => [id, board(d)])),
+    datasets: Object.fromEntries([...fields].map(([id, f]) => [id, trim(c.datasets[id], f)])),
+    published: {},
+    ...(c.settings && { settings: c.settings }), // 一个看板都打不开的人可能只是在地址里写了别的空间的 id，名称和说明都不给
+    ...(c.space && { space: admin || can.size ? spaceForViewer(c.space) : spaceForViewer({ ...c.space, title: '没有权限', notes: undefined, defaults: undefined }) })
   };
   const meta: Record<DocKey, DocMeta> = {};
   for (const [k, m] of Object.entries(s.meta)) {
     const { kind, id } = parseKey(k);
     if (isSingle(kind) || (kind === 'dataset' && Object.hasOwn(config.datasets, id))) meta[k] = m;
-    else if (kind === 'dashboard' && ok(id)) meta[k] = o.edit ? m : s.meta[`published:${id}`] ?? m;
-    else if (kind === 'published' && o.edit && ok(id)) meta[k] = m;
+    else if (kind === 'published' && ok(id)) meta[`dashboard:${id}`] = m;
   }
-  return { ...s, config, meta, ...(o.visible && { partial: true }) };
+  return { ...s, config, meta };
 }
 
-/** 变更通知：只能看的人不需要知道别人改了草稿，只通知发布、目录和数据集的变化。返回 null 表示不用通知 */
-export function eventFor(ev: ConfigEvent, o: ViewOptions): ConfigEvent | null {
-  if (!ev.keys.length) return ev;
-  const keys = ev.keys.flatMap(k => {
+/** 变更通知：看报表的人不需要知道别人改了草稿，只通知发布、目录、数据集和设置的变化。返回 null 表示不用通知 */
+export function eventFor(ev: ConfigEvent, w: Who): ConfigEvent | null {
+  if (!ev.keys.length || !w.boards) return ev;
+  const keys = [...new Set(ev.keys.flatMap(k => {
     const { kind, id } = parseKey(k);
-    if ((kind === 'dashboard' || kind === 'published') && o.visible && !o.visible.has(id)) return [];
-    if (o.edit) return [k];
-    return kind === 'published' ? [`dashboard:${id}`] : kind === 'dashboard' ? [] : [k];
-  });
+    // 刚下线、换了角色的看板他可能正开着：通知目录变了，页面会重新取
+    return kind === 'dashboard' ? [] : kind === 'published' ? [w.boards!.has(id) ? `dashboard:${id}` : 'menu:main'] : [k];
+  }))] as DocKey[];
   // 说明里可能写着看不到的看板的名称
-  return keys.length ? { ...ev, keys, text: keys.length < ev.keys.length ? '' : ev.text } : null;
+  return keys.length ? { ...ev, keys, text: '' } : null;
 }
-
-// ———————————————— 权限 ————————————————
-
-/**
- * edit 改看板和数据集；ai 用 AI 接口；publish 发布和下线；export 导出数据；admin 改系统设置、看全部访问记录；
- * shared-account 把看板设成用公共账号查数（能打开的人看到的都是公共账号能看的数），或发布这样的看板
- */
-export type Action = 'edit' | 'ai' | 'publish' | 'export' | 'admin' | 'shared-account';
-export interface RightsOptions {
-  /** 不传表示都可以。返回 undefined 表示没有单独规定：publish、shared-account 沿用 edit，export 允许，其余不允许 */
-  authorize?(user: User, action: Action, req?: IncomingMessage): boolean | undefined | Promise<boolean | undefined>;
-  /** 能打开哪些看板（来自公司菜单）；null 表示全部。不传表示不按看板控制 */
-  visible?(user: User): ReadonlySet<string> | null | Promise<ReadonlySet<string> | null>;
-}
-export interface Rights {
-  can(a: Action): Promise<boolean>;
-  /** 没有权限时抛出 403 */
-  need(a: Action): Promise<void>;
-  view(): Promise<ViewOptions>;
-  /** 提交配置时要检查的范围 */
-  commit(): Promise<CommitAccess>;
-}
-const DENY: Record<Action, string> = {
-  edit: '当前用户没有修改配置的权限', ai: '当前用户不能使用 AI 接口', publish: '你没有发布权限，请让有权限的人发布', export: '你没有导出权限，需要的话请联系看板负责人',
-  admin: '当前用户没有管理权限', 'shared-account': '你没有“用公共账号查数”的权限，请让有权限的人来设置'
-};
-
-export function rightsOf(o: RightsOptions, user: User, req?: IncomingMessage): Rights {
-  const memo = new Map<string, Promise<unknown>>();
-  const once = <T>(k: string, fn: () => Promise<T>): Promise<T> => { let p = memo.get(k) as Promise<T> | undefined; if (!p) memo.set(k, p = fn()); return p; };
-  const can = (a: Action): Promise<boolean> => once(a, async () => {
-    if (!o.authorize) return true;
-    const r = await o.authorize(user, a, req), sub = a === 'publish' || a === 'shared-account';
-    return r === undefined ? (sub ? can('edit') : a === 'export') : r && (!sub || (await can('edit')));
-  });
-  const view = () => once('view', async (): Promise<ViewOptions> => { const [edit, visible] = await Promise.all([can('edit'), o.visible?.(user) ?? null]); return { edit, visible }; });
-  return {
-    can, view,
-    async need(a) { if (!(await can(a))) throw new BIError(DENY[a], 403); },
-    async commit() { const [{ visible }, publish, shared, admin] = await Promise.all([view(), can('publish'), can('shared-account'), can('admin')]); return { visible, publish, shared, admin }; }
-  };
-}
-/** 系统之间的只读调用（服务令牌）：能读的接口由令牌限定，这里不再按人收窄 */
-export const serviceRights: Rights = { can: async a => a === 'edit' || a === 'admin', need: async () => {}, view: async () => ({ edit: true, visible: null }), commit: async () => ({ visible: new Set(), publish: false, shared: false, admin: false }) };
 
 // ———————————————— 某个用户眼里的配置库 ————————————————
 // 页面的 /config 接口和 AI 会话都用它，过滤和权限只写这一处。
@@ -119,33 +113,44 @@ const shareUrl = (id: string, page?: string) => (page ? new URL(`?s=${encodeURIC
 /** 会话里分享时用的上下文：页面地址（生成链接）、强制的有效期（服务端问数时由调用方指定）、记下生成过的链接 */
 export interface ShareContext { page?: string; shareDays?: number | null; shared?: (ShareLink & { title: string })[] }
 
-interface UserStoreOptions { repo: Repo; user: User; rights(): Rights; share?(): ShareContext; track?(e: TrackEvent): void }
+interface UserStoreOptions {
+  repo: Repo; spaces: Spaces; user: User;
+  rights(): Rights;
+  /** 只看已发布的内容，和看报表的人一样（服务端问数） */
+  readonly?: boolean;
+  share?(): ShareContext;
+  track?(e: TrackNote): void;
+}
 
 export function userStore(o: UserStoreOptions): Required<ConfigStore> {
-  const { repo, user } = o, view = () => o.rights().view();
-  /** 历史、草稿、回收站只给能编辑的人看 */
-  const editor = async () => { const r = o.rights(); await r.need('edit'); return (await r.view()).visible; };
+  const { repo, user } = o, first = o.rights(), space = repo.in(first.space);
+  const who = async (): Promise<Who> => { const w = await o.rights().who(); return o.readonly && !w.boards ? { ...w, role: 'viewer', boards: new Set(Object.keys((await space.load()).config.published)) } : w; };
+  /** 历史、草稿、回收站只给空间成员看；系统设置的给平台管理员看 */
+  const history = (k: DocKey) => { const r = o.rights(); k === SETTINGS_KEY ? r.needAdmin('看系统设置的历史') : r.member(); };
   return {
-    load: async () => viewOf(await repo.load(), await view()),
-    async commit(changes, meta) { const r = o.rights(); await r.need('edit'); return repo.commit(user, changes, meta, await r.commit()); },
-    history: async (k, l) => repo.history(k, l, await editor()),
-    version: async (k, v) => repo.version(k, v, await editor()),
-    deleted: async kind => repo.deleted(kind, { user, visible: await editor() }),
-    releases: async () => repo.releases(await editor()),
-    async createRelease(name, note) { await editor(); return repo.createRelease(user, name, note); },
+    load: async () => { const w = await who(); return viewOf(await space.load(), w); },
+    commit: (changes, meta) => o.spaces.commit(user, o.rights(), changes, meta),
+    async history(k, l) { history(k); return space.history(k, l); },
+    async version(k, v) { history(k); return space.version(k, v); },
+    async deleted(kind) { o.rights().member(); return space.deleted(kind); },
+    async releases() { o.rights().member(); return space.releases(); },
+    async createRelease(name, note) { o.rights().owner(); return space.createRelease(user, name, note); },
     subscribe(fn) {
-      // 范围要去问接入方，按收到的顺序一个个来
+      // 范围要去问管理控制台，按收到的顺序一个个来
       let last = Promise.resolve();
-      return repo.subscribe(ev => { last = last.then(async () => { const x = eventFor(ev, await view()); if (x) fn(x); }).catch(() => {}); });
+      return space.subscribe(ev => { last = last.then(async () => { const x = eventFor(ev, await who()); if (x) fn(x); }).catch(() => {}); });
     },
-    loadPrefs: () => repo.getPrefs(user),
-    savePrefs: p => repo.setPrefs(user, p),
+    loadPrefs: () => space.getPrefs(user),
+    savePrefs: p => space.setPrefs(user, p),
     async createShare(body, days): Promise<ShareLink> {
-      const c = o.share?.() ?? {}, conf = viewOf(await repo.load(), await view()).config, s = await repo.createShare(user, body, c.shareDays !== undefined ? c.shareDays : days, conf);
+      // 看报表的人手里的看板就是已发布的
+      const c = o.share?.() ?? {}, w = await who(), seen = viewOf(await space.load(), w).config, conf = w.boards ? { ...seen, published: seen.dashboards } : seen, s = await space.createShare(user, body, c.shareDays !== undefined ? c.shareDays : days, conf);
       const link = { id: s.id, url: shareUrl(s.id, c.page), expiresAt: s.expiresAt };
       c.shared?.push({ ...link, title: s.title });
+      o.track?.({ type: 'share', board: s.board, widget: s.widget, dataset: s.dataset, text: `${s.title}，${s.expiresAt.slice(0, 10)} 到期` });
       return link;
     },
-    track: e => o.track?.(e)
+    track: e => o.track?.(e),
+    spaces: o.spaces.of(user, o.rights)
   };
 }

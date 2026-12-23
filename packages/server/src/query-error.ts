@@ -22,15 +22,15 @@ export const isLinkError = (e: unknown): boolean => {
 };
 const plain = (t: string) => t.replace(/[`'"]/g, '').replace(/^default_catalog\./, '');
 
-/** 把 StarRocks 的报错换成人话。who：你的账号、公共账号 */
-export function explainError(e: unknown, o: { who: string; applyUrl?: string; seconds?: number }): QueryError {
+/** 把 StarRocks 的报错换成人话。who 是用的哪个账号；self 表示是他本人的，权限他自己去申请 */
+export function explainError(e: unknown, o: { who: string; self: boolean; applyUrl?: string; seconds?: number }): QueryError {
   if (e instanceof QueryError) return e;
   const x = e as DbError, m = x.sqlMessage || x.message || String(e), hit = (r: RegExp) => r.exec(m);
-  if (hit(/cannot find user|user .* (?:not exist|doesn't exist)|impersonate|role .* is not granted|access denied for user/i)) return new QueryError('no_account', `${o.who}还没有在 StarRocks 里开通，或者 ANBI 没有切换到它的权限。请联系数据平台开通`);
+  if (hit(/cannot find user|user .* (?:not exist|doesn't exist)|impersonate|role .* is not granted|access denied for user/i)) return new QueryError('no_account', o.self ? `${o.who}还没有开通，或者 ANBI 没有切换到它的权限。请联系数据平台开通` : `${o.who}连不上，请联系平台管理员`);
   let t = hit(/privilege(?:\(s\))? on (?:TABLE|VIEW|MATERIALIZED VIEW)\s+([\w.`]+)/i);
   if (t || x.errno === 5203 || hit(/access denied/i)) {
     const name = t && plain(t[1]);
-    return new QueryError('no_access', `${o.who}没有${name ? `查看表 ${name} ` : '这次查询'}的权限。${o.applyUrl ? `去这里申请：${o.applyUrl}` : '请在“数据权限”里申请，或联系表的负责人'}`, name ? { table: name } : {});
+    return new QueryError('no_access', `${o.who}还没有${name ? ` ${name} ` : '这次查询'}的权限，请${o.self ? `到数据平台申请${o.applyUrl ? `：${o.applyUrl}` : ''}` : '联系平台管理员'}`, name ? { table: name } : {});
   }
   if ((t = hit(/unknown table\s+[`'"]?([\w.`]+)/i) ?? hit(/table\s+[`'"]?([\w.`]+)[`'"]?\s+(?:is not found|does not exist|doesn't exist)/i))) return new QueryError('no_table', `StarRocks 里没有表 ${plain(t[1])}，可能改名或下线了`, { table: plain(t[1]) });
   if ((t = hit(/column\s+[`'"]*([\w.`]+?)[`'"]*\s+cannot be resolved/i) ?? hit(/unknown column\s+[`'"]?([\w.`]+)/i))) { const c = plain(t[1]).split('.').at(-1)!; return new QueryError('no_column', `表里没有列 ${c}，可能改名或删除了`, { column: c }); }

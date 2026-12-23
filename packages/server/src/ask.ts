@@ -1,6 +1,6 @@
 // 服务端问数：手机 App、其他系统把问题交给我们（MCP 的 ask 工具，或 POST /tools/ask），
 // 由服务端用配置的模型、和页面助手同一套命令回答，并把回答用到的图生成分享链接（结果页）。对方用链接或 iframe 显示。
-// 只读：问数会话不给修改类命令。数据按提问人的身份查（StarRocks 权限照常生效）。
+// 只读：问数会话不给修改类命令。数据只来自提问人能打开的已发布看板，按他的权限过滤。
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 // 只引对话循环：总入口还带着助手面板，会把 React 和图表库一起打进服务端
@@ -19,7 +19,7 @@ export const ASK_TOOL: Tool & { outputSchema: object } = {
     properties: {
       question: { type: 'string', description: '问题，如“今年华东各省销售额怎么样”' },
       conversation: { type: 'string', description: '接着上次的对话追问时，传上次返回的 conversation' },
-      expires_days: { type: 'integer', minimum: 1, maximum: 3650, description: '结果页链接的有效天数，不传为永久有效' },
+      expires_days: { type: 'integer', minimum: 1, maximum: 90, description: '结果页链接的有效天数，不传时按系统设置' },
       timeout_seconds: { type: 'integer', minimum: 10, maximum: 600, description: '最多等多久，默认 180 秒' }
     },
     required: ['question']
@@ -40,7 +40,7 @@ export const ASK_TOOL: Tool & { outputSchema: object } = {
           required: ['dataset', 'title', 'from', 'to', 'filters', 'dims', 'measures', 'rows', 'notes']
         }
       },
-      shares: { type: 'array', description: '结果页', items: { type: 'object', properties: { title: str('标题'), url: str('打开的链接'), embed: str('iframe 嵌入代码'), expires_at: { type: ['string', 'null'], description: '到期时间，null 为永久有效' } }, required: ['title', 'url', 'embed', 'expires_at'] } }
+      shares: { type: 'array', description: '结果页', items: { type: 'object', properties: { title: str('标题'), url: str('打开的链接'), embed: str('iframe 嵌入代码'), expires_at: { type: 'string', description: '到期时间' } }, required: ['title', 'url', 'embed', 'expires_at'] } }
     },
     required: ['text', 'conversation', 'turn', 'basis', 'shares']
   }
@@ -54,7 +54,7 @@ export interface AskResult {
   conversation: string;
   turn: number;
   basis: AskBasis[];
-  shares: { title: string; url: string; embed: string; expires_at: string | null }[];
+  shares: { title: string; url: string; embed: string; expires_at: string }[];
 }
 
 /** 从执行过的步骤里取依据：查了哪个数据集、什么时间、什么条件。同样的查询只算一次 */
@@ -94,7 +94,7 @@ export function createAsk(o: { llm: LlmProxy; sessions: Sessions; timeout?: numb
     const q = typeof a.question === 'string' ? a.question.trim() : '';
     if (!q || q.length > 2000) fail('question 需要 1–2000 字');
     const int = (k: 'expires_days' | 'timeout_seconds', min: number, max: number) => { const v = a[k]; return v == null ? undefined : Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : fail(`${k} 应为 ${min}–${max} 的整数`); };
-    const days = int('expires_days', 1, 3650), wait = int('timeout_seconds', 10, 600);
+    const days = int('expires_days', 1, 90), wait = int('timeout_seconds', 10, 600);
     // 对话编号由我们生成；传来的编号不认识（过期了）时用原编号从头开始
     const id = typeof a.conversation === 'string' && a.conversation ? (/^[\w-]{1,64}$/.test(a.conversation) ? a.conversation : fail('conversation 不正确，请原样传回上次返回的值')) : randomUUID();
     const limit = AbortSignal.timeout(wait ? wait * 1000 : o.timeout ?? 180_000), signal = AbortSignal.any([limit, ...(ctx.signal ? [ctx.signal] : [])]);

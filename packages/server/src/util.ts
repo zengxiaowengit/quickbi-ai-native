@@ -1,6 +1,7 @@
 // 服务端各模块共用的小工具。
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac } from 'node:crypto';
+import type { Decision } from './decide';
 
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 export const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -45,7 +46,9 @@ interface CallInfo {
   sqls: number;
   /** 一次取很多行明细，按导出记 */
   exporting?: boolean;
+  /** 这次取数是怎么定的：用哪个账号、什么范围 */
+  decided?: Decision;
 }
 const als = new AsyncLocalStorage<CallInfo>();
 export const callInfo = (): CallInfo | undefined => als.getStore();
-export const withCall = <T>(patch: Partial<CallInfo>, fn: () => T): T => als.run({ id: '', channel: 'web', exporting: false, ...als.getStore(), ...patch, sqls: 0 }, fn);
+export const withCall = <T>(patch: Partial<CallInfo>, fn: () => T): T => als.run({ id: '', channel: 'web', exporting: false, ...als.getStore(), decided: undefined, ...patch, sqls: 0 }, fn);

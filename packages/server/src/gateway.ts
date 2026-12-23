@@ -127,7 +127,7 @@ export function createGatewayMeta(o: GatewayOptions): GatewayMeta {
     return { v: r.v, ...(r.stale && { asOf: new Date(r.at).toISOString() }) };
   };
   const info = (x: any, asOf?: string): TableInfo => tidy({
-    name: short(x.table), title: x.title !== x.table ? x.title : undefined, desc: x.description, status: statusOf(x.governance_status), access: mine ? x.access !== 'requestable' : undefined, owner: x.owner, grain: x.grain, asOf
+    name: short(x.table), title: x.title !== x.table ? x.title : undefined, desc: x.description, status: statusOf(x.governance_status), access: mine ? x.access !== 'requestable' : undefined, owner: x.owner, dept: x.dept, level: x.level, grain: x.grain, asOf
   });
   const byRank = (a: TableInfo, b: TableInfo) => RANK[a.status ?? 'normal'] - RANK[b.status ?? 'normal'];
 

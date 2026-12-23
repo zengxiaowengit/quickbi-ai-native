@@ -1,35 +1,31 @@
-// 访问记录：谁、什么时候、打开 / 导出 / 查询了什么、用谁的账号查的、多少行、成不成功。写进 anbi_access_log。
+// 访问记录：谁、什么时候、在哪个空间打开 / 查询 / 导出 / 分享了什么、用哪个账号查的、当时能看多大范围、成不成功。写进 anbi_access_log。
+// 范围只记一句话和编号，编号对应的完整条件存在 anbi_scope，一样的只存一份。
 // 先放在内存里，每秒或攒够 200 条批量写一次，不拖慢查询；数据库连不上时留着下次再写，留不下的丢弃并报告条数。
 import { randomBytes } from 'node:crypto';
-import { DEFAULT_SETTINGS, type ScopeInfo, type Settings, type TrackEvent, type User } from '@anbi/core';
-import type { QueryRecord } from './data';
-import type { SqlDb, SqlValue } from './db';
-import type { AccessNote } from './guard';
-import { callInfo, clip, every, within, type Channel } from './util';
+import { DEFAULT_SETTINGS, type ScopeInfo, type Settings, type User } from '@anbi/core';
+import type { AccessNote, QueryRecord } from './data';
+import { isDup, type SqlDb, type SqlValue } from './db';
+import type { Decision } from './decide';
+import { callInfo, clip, every, type Channel } from './util';
 
-type AccessKind = 'open' | 'export' | 'query' | 'login' | 'logout';
+type AccessKind = 'open' | 'export' | 'query' | 'share' | 'check' | 'login' | 'logout';
 interface AccessEntry {
-  id: string; at: string; kind: AccessKind;
-  /** 打开的人 */
+  id: string; at: string; kind: AccessKind; space: string | null;
   user: string; name: string;
   channel: Channel | null; board: string | null; widget: string | null; dataset: string | null;
   /** 查询的用途：query 图表、detail 明细、export 取很多行明细、values 下拉取值…… */
   purpose: string | null;
-  /** self 按打开人的账号查；platform 按公共账号查。runAs 是实际执行的 StarRocks 账号 */
-  account: 'self' | 'platform' | null; runAs: string | null;
+  /** 怎么查的，同 ScopeInfo.by。runAs 是实际执行的 StarRocks 账号 */
+  account: ScopeInfo['by'] | null; runAs: string | null;
   format: string | null; rows: number | null; ms: number | null; ok: boolean; cached: boolean; error: string | null;
-  /** 当时能看的数据范围 */
-  scope: string | null;
+  /** 当时能看的范围，一句话；scopeKey 是编号 */
+  scope: string | null; scopeKey: string | null;
   qid: string | null; sql: string | null;
 }
 interface AuditOptions {
   db: SqlDb;
-  /** 公共账号的名称，记在“实际执行的账号”里 */
-  sharedAccount?: string;
   /** 登录人对应的 StarRocks 账号，默认同用户 id */
   account?(user: User): string | null | undefined;
-  /** 数据范围：写记录前异步取，取不到不影响记录 */
-  scope?(user: User, dataset: string, board?: string): Promise<ScopeInfo>;
   /** 现在生效的系统设置（repo.settings）。每次用时取，管理员改了马上生效 */
   settings?(): Settings;
   /** 记下执行的 SQL，默认记 */
@@ -38,50 +34,52 @@ interface AuditOptions {
   flushMs?: number;
   onError?(e: unknown): void;
 }
-interface AccessQuery { user?: string; board?: string; kind?: string; ok?: boolean; from?: string; to?: string; /** 只要比这一条更早的，翻页用 */ before?: string; limit?: number }
+/** 页面和命令里要记的事；text 是补充说明 */
+export interface TrackNote { type: 'open' | 'export' | 'share' | 'check'; board?: string; widget?: string; dataset?: string; format?: string; rows?: number; text?: string }
+export interface AccessQuery {
+  space?: string; user?: string; board?: string; /** export 包括取了很多行明细的查询 */ kind?: string; ok?: boolean; from?: string; to?: string; /** 只要比这一条更早的，翻页用 */ before?: string; limit?: number;
+  /** 只看这个人自己的，和这些看板的 */
+  only?: { user: string; boards: string[] };
+}
 
 const BATCH = 200, MAX_QUEUE = 10_000, DAY = 86_400_000;
-const COLS = ['id', 'at', 'kind', 'user_id', 'user_name', 'channel', 'board', 'widget', 'dataset', 'purpose', 'account', 'run_as', 'format', 'n_rows', 'ms', 'ok', 'cached', 'error', 'scope', 'qid', 'sql_text'];
+const COLS = ['id', 'at', 'kind', 'space', 'user_id', 'user_name', 'channel', 'board', 'widget', 'dataset', 'purpose', 'account', 'run_as', 'format', 'n_rows', 'ms', 'ok', 'cached', 'error', 'scope', 'scope_key', 'qid', 'sql_text'];
 /** 编号按时间递增：按编号排序就是按时间排序，清理时也按编号删 */
 const idAt = (t: number, tail = '') => t.toString(36).padStart(9, '0') + tail;
-/** 取数层给了一句话说明就用它，没有时按规则拼 */
-const scopeText = (s: ScopeInfo & { summary?: string }) => s.summary ?? (s.rules.map(r => `${r.label}：${r.values === 'all' ? '全部' : r.values.length ? r.values.slice(0, 20).join('、') + (r.values.length > 20 ? ` 等 ${r.values.length} 个` : '') : '无'}`).join('；') || s.error || '没有行范围限制');
 
 export function createAudit(o: AuditOptions) {
-  const { db } = o, scopes = new Map<string, { at: number; v: Promise<string | null> }>();
-  type Item = { e: AccessEntry; who?: User };
-  let queue: Item[] = [], n = 0, dropped = 0, writing: Promise<void> | null = null;
+  const { db } = o;
+  /** 等着写的，和没写过的范围 */
+  let queue: AccessEntry[] = [], n = 0, dropped = 0, writing: Promise<void> | null = null;
+  const scopes = new Map<string, string>(), known = new Set<string>();
   const stop = every(o.flushMs ?? 1000, flush, o.onError), stopPurge = every(3_600_000, purge, o.onError);
 
   function push(p: Partial<AccessEntry> & Pick<AccessEntry, 'kind'>, user: User, ok = true) {
     if (queue.length >= MAX_QUEUE) { dropped++; return; }
-    const t = Date.now(), runAs = p.account === 'platform' ? o.sharedAccount ?? '公共账号' : p.account === 'self' ? o.account?.(user) ?? user.id : null;
+    const t = Date.now();
     queue.push({
-      e: {
-        id: idAt(t, (n = (n + 1) % 1_679_616).toString(36).padStart(4, '0') + randomBytes(4).toString('hex')), at: new Date(t).toISOString(), user: user.id, name: user.name, channel: callInfo()?.channel ?? null,
-        board: null, widget: null, dataset: null, purpose: null, account: null, runAs, format: null, rows: null, ms: null, ok, cached: false, error: null, scope: null, qid: null, sql: null, ...p
-      }, who: user
+      id: idAt(t, (n = (n + 1) % 1_679_616).toString(36).padStart(4, '0') + randomBytes(4).toString('hex')), at: new Date(t).toISOString(), space: null, user: user.id, name: user.name, channel: callInfo()?.channel ?? null,
+      board: null, widget: null, dataset: null, purpose: null, account: null, runAs: null, format: null, rows: null, ms: null, ok, cached: false, error: null, scope: null, scopeKey: null, qid: null, sql: null, ...p
     });
     if (queue.length >= BATCH) void flush().catch(e => o.onError?.(e));
   }
-  /** 数据范围五分钟内只取一次。取不到就留空 */
-  function scopeOf(user: User, e: AccessEntry): Promise<string | null> | null {
-    if (!o.scope || !e.dataset || (e.kind !== 'query')) return null;
-    const k = `${e.account === 'platform' ? '*' : user.id}|${e.dataset}`;
-    let hit = scopes.get(k);
-    if (!hit || Date.now() - hit.at > 300_000) {
-      scopes.delete(k);
-      scopes.set(k, hit = { at: Date.now(), v: within(o.scope(user, e.dataset, e.account === 'platform' ? e.board ?? undefined : undefined), 3000, '取数据范围超时').then(scopeText, () => null) });
-      if (scopes.size > 5000) scopes.delete(scopes.keys().next().value!);
-    }
-    return hit.v;
+  /** 用哪个账号、什么范围。没通过的没有查，不写账号 */
+  function how(d: Decision | undefined, user: User): Partial<AccessEntry> {
+    if (!d?.ok) return {};
+    if (d.scope && !known.has(d.scope)) scopes.set(d.scope, JSON.stringify(d.guards));
+    return { account: d.as, runAs: d.account ?? o.account?.(user) ?? user.id, scope: d.said, scopeKey: d.scope ?? null };
   }
   function flush(): Promise<void> {
     return (writing ??= (async () => {
       while (queue.length) {
+        for (const [id, body] of scopes) {
+          // 别的副本写过了就行；死锁、等锁超时的这一次没写进去，留着下次再写
+          await db.run('INSERT INTO anbi_scope (id, body, at) VALUES (?, ?, ?)', [id, body, new Date().toISOString()]).catch(e => { if (!isDup(e)) throw e; });
+          scopes.delete(id); known.add(id);
+          if (known.size > 10_000) known.clear();
+        }
         const part = queue.slice(0, BATCH);
-        await Promise.all(part.map(async x => { if (x.who && x.e.scope == null) x.e.scope = (await scopeOf(x.who, x.e)) ?? null; }));
-        const row = ({ e }: Item): SqlValue[] => [e.id, e.at, e.kind, clip(e.user, 64) ?? '', clip(e.name, 64) ?? '', e.channel, clip(e.board, 64), clip(e.widget, 64), clip(e.dataset, 64), clip(e.purpose, 16), e.account, clip(e.runAs, 64), clip(e.format, 16), e.rows, e.ms, e.ok ? 1 : 0, e.cached ? 1 : 0, clip(e.error, 500), clip(e.scope, 1000), clip(e.qid, 32), o.keepSql === false ? null : clip(e.sql, 100_000)];
+        const row = (e: AccessEntry): SqlValue[] => [e.id, e.at, e.kind, clip(e.space, 32), clip(e.user, 64) ?? '', clip(e.name, 64) ?? '', e.channel, clip(e.board, 64), clip(e.widget, 64), clip(e.dataset, 64), clip(e.purpose, 16), e.account, clip(e.runAs, 64), clip(e.format, 16), e.rows, e.ms, e.ok ? 1 : 0, e.cached ? 1 : 0, clip(e.error, 500), clip(e.scope, 1000), e.scopeKey, clip(e.qid, 32), o.keepSql === false ? null : clip(e.sql, 100_000)];
         await db.run(`INSERT INTO anbi_access_log (${COLS.join(', ')}) VALUES ${part.map(() => `(${COLS.map(() => '?').join(', ')})`).join(', ')}`, part.flatMap(row));
         queue = queue.slice(part.length);
       }
@@ -102,38 +100,36 @@ export function createAudit(o: AuditOptions) {
   return {
     /** 接到 createDataService 的 onQuery */
     onQuery(r: QueryRecord) {
-      const c = callInfo();
-      if (c) c.sqls++;
-      // 取日期、读表结构是查询的准备工作，成功的不记
-      if ((r.purpose === 'dates' || r.purpose === 'meta') && !r.error) return;
-      push({ kind: 'query', board: r.board ?? null, widget: r.widget ?? null, dataset: r.dataset ?? null, purpose: c?.exporting && r.purpose === 'detail' ? 'export' : r.purpose, account: r.as, rows: r.rows, ms: r.ms, error: r.error ?? null, qid: r.qid, sql: r.sql }, r.user, !r.error);
+      // 取日期、数行数、读表结构是查询的准备工作，成功的不记
+      if ((r.purpose === 'dates' || r.purpose === 'count' || r.purpose === 'meta') && !r.error) return;
+      push({ kind: 'query', space: r.space, board: r.board ?? null, widget: r.widget ?? null, dataset: r.dataset ?? null, purpose: callInfo()?.exporting && r.purpose === 'detail' ? 'export' : r.purpose, ...how(r.decided, r.user), rows: r.rows, ms: r.ms, error: r.error ?? null, qid: r.qid, sql: r.sql }, r.user, !r.error);
     },
     /** 用了缓存、或者没查就被拦下来的 */
     onAccess(a: AccessNote) {
-      push({ kind: 'query', board: a.board ?? null, widget: a.widget ?? null, dataset: a.dataset ?? null, purpose: a.purpose === 'detail' && callInfo()?.exporting ? 'export' : a.purpose, account: a.account, rows: a.rows, ms: a.ms, error: a.error ?? null, cached: !a.error }, a.user, !a.error);
+      push({ kind: 'query', space: a.space, board: a.board ?? null, widget: a.widget ?? null, dataset: a.dataset ?? null, purpose: a.purpose === 'detail' && callInfo()?.exporting ? 'export' : a.purpose, ...how(a.decided, a.user), rows: a.rows, ms: a.ms, error: a.error ?? null, cached: !a.error }, a.user, !a.error);
     },
-    /** 页面上打开看板、导出文件 */
-    track(user: User, e: TrackEvent & { rows?: number }, account: 'self' | 'platform') {
-      push({ kind: e.type, board: e.board, widget: e.widget ?? null, format: e.format ?? null, rows: e.rows ?? null, account }, user);
+    /** 打开看板、导出文件、分享、权限检查 */
+    track(user: User, space: string, e: TrackNote) {
+      push({ kind: e.type, space, board: e.board ?? null, widget: e.widget ?? null, dataset: e.dataset ?? null, format: e.format ?? null, rows: e.rows ?? null, scope: e.text ?? null }, user);
     },
     /** 登录、退出。没登录成功时 user 是能认出来的那部分 */
     login(user: User, kind: 'login' | 'logout', error?: string) { push({ kind, error: error ?? null }, user, !error); },
-    /** visible 限定能看的看板时，只返回这些看板的记录和他自己的 */
-    async list(q: AccessQuery, who?: { user: User; visible?: ReadonlySet<string> | null }): Promise<AccessEntry[]> {
+    async list(q: AccessQuery): Promise<AccessEntry[]> {
       await flush().catch(e => o.onError?.(e));
       const where: string[] = [], ps: SqlValue[] = [], add = (sql: string, ...v: SqlValue[]) => { where.push(sql); ps.push(...v); };
+      if (q.space) add('space = ?', q.space);
       if (q.user) add('user_id = ?', q.user);
       if (q.board) add('board = ?', q.board);
-      if (q.kind) add('kind = ?', q.kind);
+      if (q.kind === 'export') add("(kind = 'export' OR purpose = 'export')"); else if (q.kind) add('kind = ?', q.kind);
       if (q.ok !== undefined) add('ok = ?', q.ok ? 1 : 0);
       if (q.from) add('at >= ?', q.from);
       if (q.to) add('at < ?', q.to);
       if (q.before) add('id < ?', q.before);
-      if (who?.visible) { const ids = [...who.visible]; add(`(user_id = ?${ids.length ? ` OR board IN (${ids.map(() => '?').join(', ')})` : ''})`, who.user.id, ...ids); }
+      if (q.only) { const { user, boards } = q.only; add(`(user_id = ?${boards.length ? ` OR board IN (${boards.map(() => '?').join(', ')})` : ''})`, user, ...boards); }
       const rows = await db.all<Record<string, string & number>>(`SELECT ${COLS.join(', ')} FROM anbi_access_log${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`, [...ps, Math.min(Math.max(1, Math.floor(q.limit ?? 100) || 100), 500)]);
       return rows.map(r => ({
-        id: r.id, at: r.at, kind: r.kind as string as AccessKind, user: r.user_id, name: r.user_name, channel: r.channel as string as Channel, board: r.board, widget: r.widget, dataset: r.dataset, purpose: r.purpose, account: r.account as string as 'self', runAs: r.run_as,
-        format: r.format, rows: r.n_rows == null ? null : Number(r.n_rows), ms: r.ms == null ? null : Number(r.ms), ok: !!Number(r.ok), cached: !!Number(r.cached), error: r.error, scope: r.scope, qid: r.qid, sql: r.sql_text
+        id: r.id, at: r.at, kind: r.kind as string as AccessKind, space: r.space, user: r.user_id, name: r.user_name, channel: r.channel as string as Channel, board: r.board, widget: r.widget, dataset: r.dataset, purpose: r.purpose, account: r.account as string as ScopeInfo['by'], runAs: r.run_as,
+        format: r.format, rows: r.n_rows == null ? null : Number(r.n_rows), ms: r.ms == null ? null : Number(r.ms), ok: !!Number(r.ok), cached: !!Number(r.cached), error: r.error, scope: r.scope, scopeKey: r.scope_key, qid: r.qid, sql: r.sql_text
       }));
     },
     flush, purge, status: () => ({ queued: queue.length, dropped }),

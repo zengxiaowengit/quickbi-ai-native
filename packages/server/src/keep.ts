@@ -63,3 +63,27 @@ export function createKeeper(o: KeepOptions) {
     }
   };
 }
+
+/**
+ * 权限用的短缓存：一份结果直接用 ttl 毫秒；上游断了时用 stale 毫秒以内的上一份，再旧就按出错处理。
+ * 和上面的不同：过了时间宁可不给，也不用旧的。同时来的请求只问一次上游。
+ */
+export function createRecent(o: { ttl?: number; stale?: number; onError?(e: unknown): void } = {}) {
+  const ttl = o.ttl ?? 60_000, stale = o.stale ?? 300_000, mem = new Map<string, { at: number; tried: number; error?: unknown; v?: unknown; busy?: Promise<void> }>();
+  return {
+    async get<T>(key: string, load: () => Promise<T>): Promise<T> {
+      let hit = mem.get(key);
+      if (!hit) { mem.set(key, hit = { at: 0, tried: 0 }); if (mem.size > 10_000) mem.delete(mem.keys().next().value!); }
+      const c = hit, now = Date.now();
+      if (c.at && now - c.at < ttl) return c.v as T;
+      // 刚失败过的几秒内不再去问
+      if (c.busy || now - c.tried > 3000 || !c.error) {
+        c.tried = now;
+        await (c.busy ??= load().then(v => { c.v = v; c.at = Date.now(); c.error = undefined; }, e => { c.error = e ?? new Error('没有说明原因'); o.onError?.(e); }).finally(() => { c.busy = undefined; }));
+      }
+      if (c.at && Date.now() - c.at < stale) return c.v as T;
+      throw c.error;
+    },
+    clear: () => mem.clear()
+  };
+}

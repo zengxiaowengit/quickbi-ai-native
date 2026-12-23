@@ -1,5 +1,7 @@
 // StarRocks 取数：给 createDataService 的 execute 用。
-// 一次查询一条新连接：服务账号登录 → 切换到打开人的账号（不能切回） → 只启用允许的角色 → 设超时和行数上限 → 执行 → 断开。
+// 一次查询一条新连接，用完断开。用哪个账号由查询服务定：
+//   本人的账号：服务账号登录 → 切换到这个人（不能切回） → 只启用允许的角色 → 设超时和行数上限 → 执行
+//   空间账号、读权限表的账号：直接用它登录
 // 把会让行列权限失效的几种用法挡在这里：
 //   - 只用文本协议（query），不用 execute / PREPARE：预编译语句不会应用行过滤和脱敏（StarRocks #78176）
 //   - 用完就断开，绝不放回连接池：切换过身份的连接不能给下一个人用（#81876）
@@ -32,8 +34,10 @@ export interface StarRocksOptions {
   connect(o: StarRocksConnectOptions): Promise<StarRocksConnection>;
   /** 服务账号：只用来登录和切换身份（要有 IMPERSONATE 权限），不用它查数 */
   service: { user: string; password: string };
-  /** 公共账号：“只按菜单”的看板用它查。不写 password 时由服务账号切换过去。没有配置时这类看板直接报错 */
-  platform?: { user: string; password?: string; host?: string };
+  /** 空间账号：名字 → 密码。一个数据来源一个，空间设置里只写名字 */
+  accounts?: Record<string, string>;
+  /** 读权限表的账号，只给 rules() 用 */
+  rules?: { user: string; password: string };
   /** 登录人对应的 StarRocks 账号，默认和用户 id 同名；没有账号返回空 */
   account?(user: User): StarRocksAccount | string | null | undefined;
   /** 允许启用的角色。不填时启用本人的全部业务角色，系统管理角色一律不启用。数据范围角色（scope_all、scope_all_*）总是启用 */
@@ -56,7 +60,7 @@ const FE_REST = 30_000;
 /** SQL 开头的注释：StarRocks 审计日志里据此认出是哪个看板、哪个图、哪个数据集查的 */
 export const sqlTag = (c: Pick<QueryCtx, 'qid' | 'user' | 'purpose'> & Partial<QueryCtx>) => {
   const v = (x?: string) => (x ?? '').replace(/[^\w.:@-]/g, '_').slice(0, 64) || '-';
-  return `/* anbi qid=${v(c.qid)} board=${v(c.board)} widget=${v(c.widget)} dataset=${v(c.dataset)} user=${v(c.user.id)} use=${c.purpose} */`;
+  return `/* anbi qid=${v(c.qid)} space=${v(c.space)} board=${v(c.board)} widget=${v(c.widget)} dataset=${v(c.dataset)} user=${v(c.user.id)} scope=${v(c.scope)} use=${c.purpose} */`;
 };
 /** SHOW GRANTS 里直接授予的角色：GRANT 'a', 'b' TO USER 'u'@'%'。带 ON 的是表权限，不是角色 */
 const rolesIn = (rows: Row[]): string[] => rows.flatMap(r => {
@@ -65,6 +69,9 @@ const rolesIn = (rows: Row[]): string[] => rows.flatMap(r => {
 });
 
 interface Waiter { who: string; go(): void }
+interface Login { user: string; password: string }
+/** 这次用谁的身份：login 登录用的账号，as 登录后切换到谁。who 写在报错里 */
+interface Identity { who: string; self: boolean; login: Login; as?: Required<StarRocksAccount> }
 
 export function createStarRocks(o: StarRocksOptions) {
   const fes = o.fe.map(x => { const [host, port = '9030'] = x.trim().split(':'); return { host, port: Number(port), badAt: 0, error: '' }; }).filter(x => x.host);
@@ -98,7 +105,7 @@ export function createStarRocks(o: StarRocksOptions) {
   /** FE 随机排，最近连不上的放最后 */
   const order = () => { const now = Date.now(); return fes.map(f => ({ f, k: (now - f.badAt < FE_REST ? 1 : 0) + Math.random() })).sort((a, b) => a.k - b.k).map(x => x.f); };
   const mark = (f: (typeof fes)[number], e?: unknown) => { f.badAt = e ? Date.now() : 0; f.error = e ? (e as Error).message : ''; };
-  async function open(f: (typeof fes)[number], login: { user: string; password: string }): Promise<StarRocksConnection> {
+  async function open(f: (typeof fes)[number], login: Login): Promise<StarRocksConnection> {
     const p = o.connect({ host: f.host, port: f.port, ...login, connectTimeout: connectMs, dateStrings: true, supportBigNumbers: true, charset: 'utf8mb4' });
     let t: ReturnType<typeof setTimeout>;
     const late = new Promise<never>((_, no) => { t = setTimeout(() => no(Object.assign(new Error(`连接 ${f.host} 超时`), { code: 'ETIMEDOUT' })), connectMs); });
@@ -108,15 +115,16 @@ export function createStarRocks(o: StarRocksOptions) {
     finally { clearTimeout(t!); }
   }
 
-  /** 这次用谁的身份：login 登录用的账号，as 登录后切换到谁 */
-  function identity(c: Pick<QueryCtx, 'user' | 'as'>): { who: string; login: { user: string; password: string }; as?: Required<StarRocksAccount> } {
-    const pub = c.as === 'platform', who = pub ? '公共账号' : '你的账号';
-    if (pub && !o.platform) throw new QueryError('no_account', '这个看板用公共账号查数，但还没有配置公共账号，请联系管理员');
-    if (pub && o.platform!.password != null) return { who, login: { user: o.platform!.user, password: o.platform!.password } };
-    const a = pub ? o.platform! : o.account ? o.account(c.user) : c.user.id, user = typeof a === 'string' ? a : a?.user ?? '', host = (typeof a === 'string' ? undefined : a?.host) ?? '%';
-    // 名字要拼进语句，只接受常见字符；和服务账号同名也不行，那等于没有切换
-    if (!USER_RE.test(user) || !HOST_RE.test(host) || user === o.service.user) throw new QueryError('no_account', pub ? '公共账号的名字不对，请联系管理员检查配置' : '你还没有 StarRocks 账号，不能查数。请联系数据平台开通');
-    return { who, login: o.service, as: { user, host } };
+  function identity(c: Pick<QueryCtx, 'user' | 'as' | 'account'>): Identity {
+    if (c.as !== 'self') {
+      const name = c.account ?? '';
+      if (!o.accounts || !Object.hasOwn(o.accounts, name)) throw new QueryError('no_account', LOST);
+      return { who: '空间账号', self: false, login: { user: name, password: o.accounts[name] } };
+    }
+    const a = o.account ? o.account(c.user) : c.user.id, user = typeof a === 'string' ? a : a?.user ?? '', host = (typeof a === 'string' ? undefined : a?.host) ?? '%';
+    // 名字要拼进语句，只接受常见字符；和服务账号、空间账号同名也不行，那等于没有切换
+    if (!USER_RE.test(user) || !HOST_RE.test(host) || user === o.service.user || user === o.rules?.user || (o.accounts && Object.hasOwn(o.accounts, user))) throw new QueryError('no_account', '你还没有 StarRocks 账号，不能查数。请联系数据平台开通');
+    return { who: '你的 SR 账号', self: true, login: o.service, as: { user, host } };
   }
   async function session(c: StarRocksConnection, seconds: number, as?: Required<StarRocksAccount>) {
     if (as) {
@@ -135,58 +143,65 @@ export function createStarRocks(o: StarRocksOptions) {
   }
   const rowsOf = async (c: StarRocksConnection, sql: string) => ((await c.query(sql)) as [Row[]])[0];
   /** 取消：光断开连接，StarRocks 不一定马上停，所以另开一条连接去停掉它。失败也没关系，还有 query_timeout */
-  async function kill(f: (typeof fes)[number], login: { user: string; password: string }, id: number) {
+  async function kill(f: (typeof fes)[number], login: Login, id: number) {
     const c = await open(f, login).catch(() => null);
     if (c) try { await c.query(`KILL QUERY ${id}`); } catch { /* 已经结束了 */ } finally { c.destroy(); }
   }
 
-  async function execute(sql: string, ctx: Pick<QueryCtx, 'user' | 'as'> & Partial<QueryCtx>): Promise<Row[]> {
-    const me = identity(ctx), who = ctx.user.id, signal = ctx.signal, { queryTimeout: seconds, applyUrl } = conf(), text = `${sqlTag({ qid: '', purpose: 'query', ...ctx })}\n${sql}`;
-    await enter(who, signal);
-    const cleanup: Promise<unknown>[] = [];
-    try {
-      let last: unknown;
-      for (const f of order()) {
-        if (signal?.aborted) throw cancelled();
-        let c: StarRocksConnection | undefined, off = () => {}, t: ReturnType<typeof setTimeout> | undefined, sent = false, dead = false;
-        const live = async () => {
-          c = await open(f, me.login).catch(e => { throw isLinkError(e) ? e : new QueryError('down', 'ANBI 登录 StarRocks 失败，请联系管理员检查服务账号'); });
-          await session(c, seconds, me.as);
-          if (dead) throw cancelled();
-          sent = true;
-          return rowsOf(c, text);
-        };
-        // 页面关了、条件变了，或者 StarRocks 过了超时还不回应：不再等
-        const giveUp = new Promise<never>((_, no) => {
-          const stop = () => no(cancelled());
-          signal?.addEventListener('abort', stop, { once: true });
-          off = () => signal?.removeEventListener('abort', stop);
-          t = setTimeout(() => no(explainError(new Error('timeout'), { who: me.who, seconds })), (seconds + 10) * 1000 + connectMs);
-        });
-        const work = live();
-        try {
-          const rows = await Promise.race([work, giveUp]);
-          mark(f);
-          return rows;
-        } catch (e) {
-          last = e;
-          if (sent && c?.threadId && e instanceof QueryError) cleanup.push(kill(f, me.login, c.threadId));
-          if (!isLinkError(e)) throw e;
-          mark(f, e);
-        } finally {
-          off(); clearTimeout(t); dead = true;
-          // 取消时连接可能还没建好，建好后也要断开
-          if (c) c.destroy(); else work.catch(() => {}).finally(() => c?.destroy());
-        }
+  /** 逐台 FE 试，能用的那台执行。cleanup 里是还在停的查询 */
+  async function attempt(text: string, me: Identity, seconds: number, signal: AbortSignal | undefined, cleanup: Promise<unknown>[]): Promise<Row[]> {
+    let last: unknown;
+    for (const f of order()) {
+      if (signal?.aborted) throw cancelled();
+      let c: StarRocksConnection | undefined, off = () => {}, t: ReturnType<typeof setTimeout> | undefined, sent = false, dead = false;
+      const live = async () => {
+        c = await open(f, me.login).catch(e => { throw isLinkError(e) ? e : new QueryError('down', me.as ? 'ANBI 登录 StarRocks 失败，请联系平台管理员检查服务账号' : `${me.who}连不上，请联系平台管理员`); });
+        await session(c, seconds, me.as);
+        if (dead) throw cancelled();
+        sent = true;
+        return rowsOf(c, text);
+      };
+      // 页面关了、条件变了，或者 StarRocks 过了超时还不回应：不再等
+      const giveUp = new Promise<never>((_, no) => {
+        const stop = () => no(cancelled());
+        signal?.addEventListener('abort', stop, { once: true });
+        off = () => signal?.removeEventListener('abort', stop);
+        t = setTimeout(() => no(explainError(new Error('timeout'), { ...me, seconds })), (seconds + 10) * 1000 + connectMs);
+      });
+      const work = live();
+      try {
+        const rows = await Promise.race([work, giveUp]);
+        mark(f);
+        return rows;
+      } catch (e) {
+        last = e;
+        if (sent && c?.threadId && e instanceof QueryError) cleanup.push(kill(f, me.login, c.threadId));
+        if (!isLinkError(e)) throw e;
+        mark(f, e);
+      } finally {
+        off(); clearTimeout(t); dead = true;
+        // 取消时连接可能还没建好，建好后也要断开
+        if (c) c.destroy(); else work.catch(() => {}).finally(() => c?.destroy());
       }
-      throw last;
-    } catch (e) { throw explainError(e, { who: me.who, applyUrl, seconds }); }
+    }
+    throw last;
+  }
+  async function execute(sql: string, ctx: Pick<QueryCtx, 'user' | 'as'> & Partial<QueryCtx>): Promise<Row[]> {
+    const me = identity(ctx), who = ctx.user.id, { queryTimeout: seconds, applyUrl } = conf(), cleanup: Promise<unknown>[] = [];
+    await enter(who, ctx.signal);
+    try { return await attempt(`${sqlTag({ qid: '', purpose: 'query', ...ctx })}\n${sql}`, me, seconds, ctx.signal, cleanup); }
+    catch (e) { throw explainError(e, { ...me, applyUrl, seconds }); }
     // 名额等到 StarRocks 上真的停下来再让出去，否则反复切换条件会把集群压垮
     finally { cleanup.length ? void Promise.allSettled(cleanup).then(() => release(who)) : release(who); }
   }
 
   return {
     execute,
+    /** 读权限表。不排队：查数的人再多，也要先知道他能看什么 */
+    async rules(sql: string): Promise<Row[]> {
+      if (!o.rules) throw new QueryError('no_account', '还没有配置读权限表的账号');
+      return attempt(`/* anbi use=rules */\n${sql}`, { who: '读权限表的账号', self: false, login: o.rules }, 10, undefined, []);
+    },
     /** 健康检查：随便一台 FE 能登录就算通 */
     async ping(): Promise<{ ok: boolean; ms: number; error?: string }> {
       const t = Date.now();
@@ -203,5 +218,5 @@ export function createStarRocks(o: StarRocksOptions) {
     stats: () => ({ running, waiting: waiting.length, fe: fes.map(f => ({ host: f.host, ok: !f.badAt, ...(f.badAt && { error: f.error, at: new Date(f.badAt).toISOString() }) })) })
   };
 }
-const cancelled = () => new QueryError('cancelled', '查询已取消');
+const cancelled = () => new QueryError('cancelled', '查询已取消'), LOST = '空间账号连不上，请联系平台管理员';
 export type StarRocks = ReturnType<typeof createStarRocks>;

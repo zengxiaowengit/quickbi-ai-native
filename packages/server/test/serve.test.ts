@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { request } from 'node:http';
 import { resolveSettings } from '@anbi/core';
 import { createApi, createDataService, createHealth, createRepo, openSqlite, serve } from '../src';
-import { cleanTemp, conf, execute, query, roles, tempDb } from './fixtures';
+import { cleanTemp, conf, execute, query, tempDb } from './fixtures';
 
 let root = '';
 const closers: (() => Promise<unknown>)[] = [];
@@ -25,7 +25,7 @@ async function start(o: Partial<Parameters<typeof serve>[0]> & { run?: typeof ex
   const repo = await createRepo(openSqlite(':memory:')), logs: string[] = [];
   await repo.seed(conf());
   const data = createDataService(repo, { execute: o.run ?? execute });
-  const api = createApi({ repo, data, authorize: roles, health: createHealth({ checks: [{ id: 'db', title: '配置库', run: repo.ping }] }), auth: () => ({ id: 'li', name: 'li' }) });
+  const api = createApi({ repo, data, health: createHealth({ checks: [{ id: 'db', title: '配置库', run: repo.ping }] }), auth: () => ({ id: 'li', name: 'li' }) });
   const s = await serve({ api, root, port: 0, drain: 0, log: m => logs.push(m), ...o }), at = `http://127.0.0.1:${s.port}`;
   closers.push(async () => { await s.stop(); await api.close(); await repo.close(); });
   return { ...s, at, logs, get: (path: string, init?: RequestInit) => fetch(at + path, { redirect: 'manual', ...init }) };

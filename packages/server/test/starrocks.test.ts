@@ -39,10 +39,10 @@ const err = (message: string, x: object = {}) => Object.assign(new Error(message
 describe('身份', () => {
   test('登录 → 切换到本人 → 只启用允许的角色 → 设超时和行数 → 带注释执行 → 断开', async () => {
     const c = cluster(), sr = c.make();
-    expect(await sr.execute('SELECT 1', { user: U, as: 'self', qid: 'q1', board: 'sales', widget: 'w1', dataset: 'fund', purpose: 'query' })).toEqual([{ v: 1 }]);
+    expect(await sr.execute('SELECT 1', { user: U, as: 'self', qid: 'q1', space: 'main', board: 'sales', widget: 'w1', dataset: 'fund', purpose: 'query' })).toEqual([{ v: 1 }]);
     expect(c.log.map(x => x.sql)).toEqual([
       "EXECUTE AS 'zhangsan01'@'%' WITH NO REVERT", 'SHOW GRANTS', "SET ROLE 'reader', 'scope_all_branch'", 'SET query_timeout = 60', 'SET sql_select_limit = 100000',
-      '/* anbi qid=q1 board=sales widget=w1 dataset=fund user=zhangsan01 use=query */\nSELECT 1'
+      '/* anbi qid=q1 space=main board=sales widget=w1 dataset=fund user=zhangsan01 scope=- use=query */\nSELECT 1'
     ]);
     expect(c.log.every(x => x.login === 'svc_anbi')).toBe(true);
     expect(c.ran[0].as).toBe('zhangsan01');
@@ -71,17 +71,31 @@ describe('身份', () => {
     expect(await kind(sr.execute('SELECT 1', { user: U, as: 'self' }))).toBe('no_account');
     expect(sent.some(q => q.includes('SELECT 1'))).toBe(false);
   });
-  test('公共账号单独登录；也可以由服务账号切换过去；没配置就报错，不会改用服务账号或本人账号', async () => {
-    const c = cluster();
-    await c.make({ platform: { user: 'anbi_public', password: 'p' } }).execute('SELECT 1', { user: U, as: 'platform' });
-    expect(c.log.every(x => x.login === 'anbi_public')).toBe(true);
-    expect(c.log.some(x => x.sql.startsWith('EXECUTE AS'))).toBe(false);
-    const d = cluster();
-    await d.make({ platform: { user: 'anbi_public' } }).execute('SELECT 1', { user: U, as: 'platform' });
-    expect(d.ran[0].as).toBe('anbi_public');
-    const e = cluster();
-    await expect(e.make().execute('SELECT 1', { user: U, as: 'platform' })).rejects.toThrow('还没有配置公共账号');
-    expect(e.log).toEqual([]);
+  test('空间账号直接登录，不切换身份、不改角色；没配置这个账号就报错，不会改用别的账号', async () => {
+    const accounts = { sr_main: 'p1', sr_hr: 'p2' }, c = cluster(), sr = c.make({ accounts });
+    await sr.execute('SELECT 1', { user: U, as: 'rules', account: 'sr_main', scope: 'ab12', space: 'main', qid: 'q', purpose: 'query' });
+    expect(c.log.map(x => [x.login, x.sql])).toEqual([['sr_main', 'SET query_timeout = 60'], ['sr_main', 'SET sql_select_limit = 100000'], ['sr_main', '/* anbi qid=q space=main board=- widget=- dataset=- user=zhangsan01 scope=ab12 use=query */\nSELECT 1']]);
+    await sr.execute('SELECT 2', { user: U, as: 'space', account: 'sr_hr' });
+    expect(c.ran.at(-1)!.as).toBe('sr_hr');
+    for (const account of [undefined, '', 'nope', 'svc_anbi', 'constructor']) for (const as of ['space', 'rules'] as const) {
+      const e = cluster();
+      await expect(e.make({ accounts }).execute('SELECT 1', { user: U, as, account })).rejects.toMatchObject({ kind: 'no_account', message: '空间账号连不上，请联系平台管理员' });
+      expect(e.log).toEqual([]);
+    }
+    const f = cluster();
+    expect(await kind(f.make().execute('SELECT 1', { user: U, as: 'space', account: 'sr_main' }))).toBe('no_account');
+  });
+  test('本人的账号和空间账号、读权限表的账号同名：不查', async () => {
+    for (const id of ['sr_main', 'reader']) { const c = cluster(); expect(await kind(c.make({ accounts: { sr_main: 'p' }, rules: { user: 'reader', password: 'p' } }).execute('SELECT 1', { user: { id, name: id }, as: 'self' }))).toBe('no_account'); expect(c.log).toEqual([]); }
+  });
+  test('读权限表：用单独的账号，不排队；没有配置就报错；连不上时换 FE', async () => {
+    const c = cluster({ ms: 40, down: ['fe1'] }), sr = c.make({ rules: { user: 'reader', password: 'p' }, settings: () => resolveSettings({ queryConcurrency: 1 }) }), busy = sr.execute('SELECT 1', { user: U, as: 'self' }), t = Date.now();
+    expect(await sr.rules('SELECT * FROM authz_rule.v_row_rule')).toEqual([{ v: 1 }]);
+    expect(Date.now() - t).toBeLessThan(75);
+    expect(c.log.filter(x => x.login === 'reader').map(x => x.sql).at(-1)).toBe('/* anbi use=rules */\nSELECT * FROM authz_rule.v_row_rule');
+    await busy;
+    expect(c.open()).toBe(0);
+    await expect(cluster().make().rules('SELECT 1')).rejects.toThrow('还没有配置读权限表的账号');
   });
 });
 
@@ -152,7 +166,10 @@ test('报错换成人话：说清哪张表、去哪申请，不透出内部角�
   const say = async (e: Error) => { const c = cluster({ on: s => (s.endsWith('SELECT 1') ? e : undefined) }); return c.make({ settings: () => resolveSettings({ applyUrl: 'http://apply' }) }).execute('SELECT 1', { user: U, as: 'self' }).then(() => null, (x: QueryError) => x); };
   const a = (await say(err("Access denied; you need (at least one of) the SELECT privilege(s) on TABLE ads_fund_d for this operation. Please ask the admin to grant permission(s) or try activating existing roles using <set [default] role>. Current role(s): secret_role.", { errno: 5203 })))!;
   expect(a).toMatchObject({ kind: 'no_access', status: 403, at: { table: 'ads_fund_d' } });
-  expect(a.message).toContain('你的账号没有查看表 ads_fund_d 的权限'); expect(a.message).toContain('http://apply'); expect(a.message).not.toContain('secret_role');
+  expect(a.message).toBe('你的 SR 账号还没有 ads_fund_d 的权限，请到数据平台申请：http://apply');
+  // 空间账号没权限不是他自己能申请的
+  const sp = cluster({ on: s => (s.endsWith('SELECT 1') ? err('Access denied; you need (at least one of) the SELECT privilege(s) on TABLE ads_fund_d for this operation', { errno: 5203 }) : undefined) });
+  await expect(sp.make({ accounts: { sr_main: 'p' }, settings: () => resolveSettings({ applyUrl: 'http://apply' }) }).execute('SELECT 1', { user: U, as: 'rules', account: 'sr_main' })).rejects.toThrow(/^空间账号还没有 ads_fund_d 的权限，请联系平台管理员$/);
   expect(await say(err('Getting analyzing error. Detail message: Unknown table \'ads.x_d\'.'))).toMatchObject({ kind: 'no_table', at: { table: 'ads.x_d' } });
   expect(await say(err("Getting analyzing error at line 2, column 5. Detail message: Column '`t`.`turnover`' cannot be resolved."))).toMatchObject({ kind: 'no_column', at: { column: 'turnover' } });
   expect((await say(err('Query exceeded time limit of 60 seconds')))!.kind).toBe('timeout');
@@ -160,8 +177,8 @@ test('报错换成人话：说清哪张表、去哪申请，不透出内部角�
   expect((await say(err('exceed big query scan_rows limit')))!.kind).toBe('too_big');
   expect((await say(err('some odd error. Current role(s): secret_role')))!.message).toBe('查询失败：some odd error.');
   const sr = createStarRocks({ fe: ['fe1'], service: { user: 's', password: 'x' }, connect: async () => { throw err("Access denied for user 's' (using password: YES)", { errno: 1045 }); } });
-  await expect(sr.execute('SELECT 1', { user: U, as: 'self' })).rejects.toThrow('请联系管理员检查服务账号');
+  await expect(sr.execute('SELECT 1', { user: U, as: 'self' })).rejects.toThrow('ANBI 登录 StarRocks 失败，请联系平台管理员检查服务账号');
 });
 test('注释里的取值不能提前结束注释', () => {
-  expect(sqlTag({ qid: 'q', user: { id: 'a*/ DROP', name: '' }, purpose: 'query', board: '中文 id' })).toBe('/* anbi qid=q board=___id widget=- dataset=- user=a___DROP use=query */');
+  expect(sqlTag({ qid: 'q', user: { id: 'a*/ DROP', name: '' }, purpose: 'query', board: '中文 id' })).toBe('/* anbi qid=q space=- board=___id widget=- dataset=- user=a___DROP scope=- use=query */');
 });

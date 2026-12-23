@@ -1,7 +1,5 @@
-// 目录是一个文档，却是大家共用的：建看板、移动、改名都会改到它。这里处理两种“提交的目录不能直接写进去”的情况：
-// 1. 只能看一部分看板的人，提交的目录里没有他看不到的看板 —— 放回原来的位置，不能丢。
-// 2. 两个人同时改了目录 —— 改的不是同一处就合起来（各建各的看板最常见），改到同一处才算冲突。
-import { BIError, clone, type MenuGroup } from '@anbi/core';
+// 目录是一个文档，却是大家共用的：建看板、移动、改名都会改到它。两个人同时改了目录时，改的不是同一处就合起来（各建各的看板最常见），改到同一处才算冲突。
+import { clone, type MenuGroup } from '@anbi/core';
 
 const groupOf = (m: MenuGroup[]) => new Map(m.flatMap(g => g.items.map(id => [id, g.id] as const)));
 const byId = (m: MenuGroup[]) => new Map(m.map(g => [g.id, g] as const));
@@ -9,21 +7,6 @@ const byId = (m: MenuGroup[]) => new Map(m.map(g => [g.id, g] as const));
 function insert(items: string[], id: string, order: string[]) {
   for (let i = order.indexOf(id) - 1; i >= 0; i--) { const at = items.indexOf(order[i]); if (at >= 0) return void items.splice(at + 1, 0, id); }
   items.unshift(id);
-}
-
-/**
- * 看板还在、提交的目录里却没有：说明提交的人看不到它，放回原来的目录和位置。
- * alive 是这次提交之后还存在的看板。看板所在的目录被删掉时拒绝，否则它没有地方可去。
- */
-export function keepHidden(base: MenuGroup[], mine: MenuGroup[], alive: (id: string) => boolean): MenuGroup[] {
-  const has = groupOf(mine), out = clone(mine), gs = byId(out);
-  for (const g of base) for (const id of g.items) {
-    if (has.has(id) || !alive(id)) continue;
-    const t = gs.get(g.id);
-    if (!t) throw new BIError(`目录「${g.title}」里还有你看不到的看板，不能删除`, 403);
-    insert(t.items, id, g.items);
-  }
-  return out;
 }
 
 /** 三方合并：base 是我改之前的，theirs 是别人改过的最新内容，mine 是我提交的。两边动了同一处时返回 null */

@@ -2,39 +2,42 @@
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 import { resolveSettings } from '@anbi/core';
 import { createAudit, createHealth, openSqlite, createRepo, parseServiceTokens } from '../src';
-import { admin, board, cleanTemp, execute, query, replica } from './fixtures';
+import type { Decision } from '../src/decide';
+import { admin, board, cleanTemp, conf, execute, live, query, replica } from './fixtures';
 
 const closers: (() => Promise<unknown>)[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const f of closers.splice(0).reverse()) await f(); });
 afterAll(cleanTemp);
 const open = async (o: Parameters<typeof replica>[0] = {}) => { const a = await replica(o); closers.push(a.close); return a; };
-/** 把看板 one 改成用公共账号并发布 */
-const shareOne = async (a: Awaited<ReturnType<typeof replica>>) => { const b = board('一', { access: 'menu' }); await a.repo.commit(admin, [{ kind: 'dashboard', id: 'one', body: b, base: 1 }, { kind: 'published', id: 'one', body: b, base: 1 }]); };
-
 describe('访问记录', () => {
-  test('打开、查询、用缓存、被拦下、导出都有记录，分得清打开的人和执行的账号', async () => {
+  test('打开、查询、用缓存、被拦下、导出都有记录，分得清打开的人、执行的账号和当时的范围', async () => {
     const a = await open();
-    await shareOne(a);
     await a.call('wang', 'POST', '/track', { type: 'open', board: 'one' });
     await a.call('wang', 'POST', '/data/query', query('a', { board: 'one', widget: 'w1' }));
+    await a.call('wang', 'POST', '/data/query', query('a', { board: 'one', widget: 'w1' }));
     await a.call('li', 'POST', '/data/query', query('a', { board: 'one', widget: 'w1' }));
-    await a.call('wang', 'POST', '/data/query', query('b', { board: 'two' }));
+    await a.call('admin', 'POST', '/data/query', query('b', { board: 'two' }));
     await a.call('wang', 'POST', '/data/query', query('c'));
     await a.call('wang', 'POST', '/track', { type: 'export', board: 'one', widget: 'w1', format: 'xlsx', rows: 12 });
-    const { body } = await a.call('admin', 'GET', '/access-log'), items = (body.items as Record<string, unknown>[]).reverse();
-    expect(items.map(x => [x.kind, x.user, x.board, x.account, x.runAs, x.ok, x.cached, x.rows])).toEqual([
-      ['open', 'wang', 'one', 'platform', 'anbi_public', true, false, null],
-      ['query', 'wang', 'one', 'platform', 'anbi_public', true, false, 2],
-      // 公共账号查过的，另一个人直接用缓存：没有执行 SQL，也要记下来
-      ['query', 'li', 'one', 'platform', 'anbi_public', true, true, 2],
-      ['query', 'wang', 'two', 'self', 'wang', true, false, 2],
-      ['query', 'wang', null, 'self', 'wang', false, false, 0],
-      ['export', 'wang', 'one', 'platform', 'anbi_public', true, false, 12]
+    const { body } = await a.call('admin', 'GET', '/access-log'), items = (body.items as Record<string, unknown>[]).reverse(), key = items[1].scopeKey, mine = '按区域过滤，你能看：华东大区';
+    expect(items.map(x => [x.kind, x.user, x.board, x.account, x.runAs, x.ok, x.cached, x.rows, x.scope, x.scopeKey])).toEqual([
+      ['open', 'wang', 'one', null, null, true, false, null, null, null],
+      ['query', 'wang', 'one', 'rules', 'sr_main', true, false, 2, mine, key],
+      // 用了缓存、没有执行 SQL，也要记下来
+      ['query', 'wang', 'one', 'rules', 'sr_main', true, true, 2, mine, key],
+      ['query', 'li', 'one', 'self', 'li', true, false, 2, '预览用你自己的 SR 账号，能看多少由 SR 决定', null],
+      ['query', 'admin', 'two', 'space', 'sr_main', true, false, 2, '正在用空间账号看全部数据', null],
+      // 没通过的没有查数，不写账号
+      ['query', 'wang', null, null, null, false, false, 0, null, null],
+      ['export', 'wang', 'one', null, null, true, false, 12, null, null]
     ]);
-    expect(items[1]).toMatchObject({ channel: 'web', widget: 'w1', dataset: 'a', purpose: 'query', qid: expect.any(String), sql: expect.stringContaining('dw.a') });
+    expect(items[1]).toMatchObject({ space: 'main', channel: 'web', widget: 'w1', dataset: 'a', purpose: 'query', qid: expect.any(String), sql: expect.stringContaining("WHERE area = '华东'") });
+    // 编号对应的完整条件存一份
+    expect(await a.repo.db.all('SELECT id, body FROM anbi_scope')).toEqual([{ id: key, body: '{"dw.a":[{"col":"area","values":["华东"]}]}' }]);
     const get = async (q: string) => (await a.call('admin', 'GET', `/access-log?${q}`)).body.items.length;
-    expect([await get('user=li'), await get('kind=export'), await get('ok=0'), await get('to=2020-01-01'), await get('limit=2'), await get(`before=${items[2].id}`)]).toEqual([1, 1, 1, 0, 2, 2]);
+    expect([await get('user=li'), await get('kind=export'), await get('ok=0'), await get('to=2020-01-01'), await get('limit=2'), await get(`before=${items[2].id}`), await get('space=main'), await get('space=hr')]).toEqual([1, 1, 1, 0, 2, 2, 7, 0]);
     expect((await a.call('admin', 'GET', '/access-log?from=abc')).status).toBe(400);
+    expect((await a.call('li', 'GET', '/access-log')).body.message).toBe('平台管理员才能看全部访问记录');
   });
   test('AI 和分享链接的打开也记，渠道分得开', async () => {
     const a = await open(), id = (await a.call('li', 'POST', '/shares', { body: { title: 'x', board: 'one', range: { from: '', to: '', preset: 'year' }, filters: [] } })).body.id;
@@ -42,28 +45,35 @@ describe('访问记录', () => {
     await a.tool('li', 'open_dashboard', { dashboard: 'two' }, 's');
     await a.tool('li', 'get_state', {}, 's');
     const items = (await a.audit.list({ kind: 'open' })).reverse();
-    expect(items.map(x => [x.user, x.board, x.channel])).toEqual([['wang', 'one', 'web'], ['li', 'two', 'api']]);
+    expect(items.map(x => [x.user, x.board, x.channel, x.space])).toEqual([['wang', 'one', 'web', 'main'], ['li', 'two', 'api', 'main']]);
+    expect((await a.audit.list({ kind: 'share' })).map(x => [x.user, x.board, x.scope])).toEqual([['li', 'one', expect.stringMatching(/^x，\d{4}-\d\d-\d\d 到期$/)]]);
   });
-  test('数据范围写进记录；取不到或太慢都不影响查询', async () => {
-    const repo = await createRepo(openSqlite(':memory:'), { poll: 0 }), li = { id: 'li', name: '小李' };
-    const audit = createAudit({ db: repo.db, flushMs: 10_000, scope: async (_u, ds) => { if (ds === 'b') throw new Error('读不到'); return { by: 'self', account: 'li', rules: [{ table: 'dw.a', dim: 'area', label: '区域', values: ['华东'] }] }; } });
+  test('范围的完整条件只存一份；遇到死锁这一次没写进去，下次补上，不漏', async () => {
+    const repo = await createRepo(openSqlite(':memory:'), { poll: 0 }), run = repo.db.run, errors: unknown[] = [], li = { id: 'li', name: '小李' };
+    const d = (scope: string, col: string) => ({ ok: true, as: 'rules', account: 'sr', scope, said: '范围', guards: { 'dw.a': [{ col, values: ['x'] }] } }) as unknown as Decision;
+    const audit = createAudit({ db: repo.db, flushMs: 100_000, onError: e => errors.push(e) }), rec = (x: Decision, purpose: 'query' | 'dates' = 'query') => audit.onQuery({ qid: 'q', user: li, space: 'main', as: 'rules', purpose, dataset: 'a', sql: 'SELECT 1', ms: 5, rows: 1, decided: x });
     closers.push(async () => { await audit.close(); await repo.close(); });
-    for (const dataset of ['a', 'b']) audit.onQuery({ qid: 'q', user: li, as: 'self', purpose: 'query', dataset, sql: 'SELECT 1', ms: 5, rows: 1 });
-    audit.onQuery({ qid: 'q', user: li, as: 'self', purpose: 'dates', dataset: 'a', sql: 'SELECT MAX(dt)', ms: 5, rows: 1 });
-    expect((await audit.list({})).map(x => [x.dataset, x.scope])).toEqual([['b', null], ['a', '区域：华东']]);
+    let locked = 1;
+    repo.db.run = (sql, ps) => (sql.includes('anbi_scope') && locked-- > 0 ? Promise.reject(Object.assign(new Error('Deadlock found'), { code: 'ER_LOCK_DEADLOCK' })) : run(sql, ps));
+    rec(d('k1', 'a')); rec(d('k1', 'a')); rec(d('k2', 'b')); rec(d('k3', 'c'), 'dates');
+    await expect(audit.flush()).rejects.toThrow('Deadlock');
+    // 别的副本已经写过同一个编号
+    await run('INSERT INTO anbi_scope (id, body, at) VALUES (?, ?, ?)', ['k2', '{}', '']);
+    await audit.flush();
+    expect([await repo.db.all('SELECT id FROM anbi_scope ORDER BY id'), (await audit.list({})).length]).toEqual([[{ id: 'k1' }, { id: 'k2' }], 3]);
   });
   test('库断开时留着，恢复后补写；过期的按天清理', async () => {
     const repo = await createRepo(openSqlite(':memory:'), { poll: 0 }), run = repo.db.run, errors: unknown[] = [];
     const audit = createAudit({ db: repo.db, flushMs: 10, settings: () => resolveSettings({ logDays: 30 }), onError: e => errors.push(e) });
     closers.push(async () => { await audit.close(); await repo.close(); });
     repo.db.run = () => Promise.reject(new Error('断了'));
-    for (let i = 0; i < 250; i++) audit.track(admin, { type: 'open', board: `b${i}` }, 'self');
+    for (let i = 0; i < 250; i++) audit.track(admin, 'main', { type: 'open', board: `b${i}` });
     await vi.waitFor(() => expect(errors.length).toBeGreaterThan(0));
     repo.db.run = run;
     await vi.waitFor(() => expect(audit.status().queued).toBe(0));
     expect((await audit.list({ limit: 500 })).map(x => x.board)).toEqual(Array.from({ length: 250 }, (_, i) => `b${249 - i}`));
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 31 * 86_400_000 });
-    audit.track(admin, { type: 'open', board: '新的' }, 'self');
+    audit.track(admin, 'main', { type: 'open', board: '新的' });
     await audit.flush();
     await audit.purge();
     expect((await audit.list({})).map(x => x.board)).toEqual(['新的']);
@@ -72,45 +82,54 @@ describe('访问记录', () => {
 
 describe('导出', () => {
   const rows = (offset: number, limit: number) => ({ ...query('a', { board: 'one' }), offset, limit });
-  test('没有导出权限的人只能小批量看；行数上限服务端也拦，写进 SQL', async () => {
-    const sqls: string[] = [], a = await open({ settings: { exportLimit: 1000 }, execute: s => { sqls.push(s); return execute(s); }, authorize: (u, x) => (x === 'export' ? u.id !== 'wang' : x !== 'admin') });
-    expect((await a.call('wang', 'GET', '/me')).body).toMatchObject({ canExport: false });
+  test('行数上限服务端也拦，写进 SQL；取很多行明细按导出记', async () => {
+    const a = await open({ settings: { exportLimit: 1000 } });
     expect((await a.call('wang', 'POST', '/data/detail', rows(0, 200))).status).toBe(200);
-    expect((await a.call('wang', 'POST', '/data/detail', rows(0, 201))).body.message).toBe('你没有导出权限，一次最多看 200 行明细');
-    sqls.length = 0;
+    a.ran.length = 0;
     expect((await a.call('li', 'POST', '/data/detail', rows(800, 5000))).status).toBe(200);
-    expect(sqls.find(s => /LIMIT/.test(s) && !/COUNT/.test(s))).toMatch(/LIMIT 200 OFFSET 800|LIMIT 800, ?200/);
+    expect(a.ran.map(r => r.sql).find(s => /LIMIT/.test(s) && !/COUNT/.test(s))).toMatch(/LIMIT 200 OFFSET 800|LIMIT 800, ?200/);
     expect((await a.call('li', 'POST', '/data/detail', rows(1000, 20))).body.message).toMatch(/最多导出前 1000 行/);
     expect((await a.audit.list({ user: 'li' })).filter(x => x.ok).every(x => x.purpose === 'export')).toBe(true);
+    expect((await a.audit.list({ user: 'wang' })).map(x => x.purpose)).toEqual(['detail']);
+    expect((await a.audit.list({ kind: 'export' })).map(x => x.user)).toEqual(['li']);
   });
-});
-
-test('公共账号：权限没有单独规定时沿用编辑权限；规定了就在提交和发布时拦住', async () => {
-  const change = { changes: [{ kind: 'dashboard', id: 'one', body: board('一', { access: 'menu' }), base: 1 }] };
-  const a = await open();
-  expect((await a.call('li', 'GET', '/me')).body).toMatchObject({ canEdit: true, canPublish: true, canSharedAccount: true, canAdmin: false });
-  expect((await a.call('li', 'POST', '/config/commit', change)).status).toBe(200);
-  const b = await open({ authorize: (u, x) => (x === 'shared-account' ? u.id === 'admin' : x !== 'admin') });
-  expect((await b.call('li', 'GET', '/me')).body).toMatchObject({ canEdit: true, canSharedAccount: false });
-  const no = await b.call('li', 'POST', '/config/commit', change);
-  expect([no.status, no.body.message]).toEqual([403, expect.stringMatching(/能打开的人看到的都是公共账号能看的数.*没有设置它的权限/)]);
-  await expect(b.tool('li', 'update_dashboard', { dashboard: 'one', access: 'menu' })).rejects.toThrow(/公共账号/);
-  expect((await b.call('admin', 'POST', '/config/commit', change)).status).toBe(200);
-  // 只能看的人不会因为单独给了这个权限就能编辑
-  const c = await open({ authorize: (_u, x) => x === 'shared-account' || x === 'publish' });
-  expect((await c.call('wang', 'GET', '/me')).body).toMatchObject({ canEdit: false, canPublish: false, canSharedAccount: false });
+  test('“大家看一样的”：看板没有打开明细时，只能看看板上放着的明细表；超管打开后都行', async () => {
+    const c = conf(), table = { id: 'w2', type: 'detail', title: '明细', w: 12, dims: ['area'], measures: ['fee'] }, sheet = (detail?: boolean) => board('一', { widgets: [...board('一').widgets, table], ...(detail && { detail }) });
+    Object.assign(c.datasets.a, { view: 'same', viewBy: '管理员', viewAt: '2026-01-01' });
+    Object.assign(c.datasets.a.dims, { name: { label: '姓名' } }); c.datasets.a.detail = ['name'];
+    c.dashboards.one = sheet(); c.published.one = live(sheet());
+    c.dashboards.two = sheet(true); c.published.two = live(sheet(true));
+    const a = await open({ config: c }), get = async (o: object, user = 'wang') => { const r = await a.call(user, 'POST', '/data/detail', { ...rows(0, 50), ...o }); return [r.status, r.body.message ?? 'ok']; };
+    const no = [403, '「数据集a」是“大家看一样的”，这个看板没有打开明细和导出。需要的话请联系空间超管'];
+    expect([await get({ widget: 'w2' }), await get({ widget: 'w1' }), await get({}), await get({ widget: 'w2', limit: 201 }), await get({ widget: 'w2', dims: ['area', 'name'] })]).toEqual([[200, 'ok'], no, no, no, no]);
+    expect([await get({ board: 'two', limit: 5000 }), await get({ widget: 'w1' }, 'admin'), await get({ widget: 'w1' }, 'li')]).toEqual([[200, 'ok'], [200, 'ok'], [200, 'ok']]);
+    // 各看各的不受这个限制
+    const b = await open();
+    expect((await b.call('wang', 'POST', '/data/detail', rows(0, 5000))).status).toBe(200);
+  });
 });
 
 describe('服务令牌', () => {
   const T = 'x'.repeat(40), auth = { authorization: `Bearer ${T}` };
-  test('只能读指定的接口，不能写、不能查数', async () => {
+  test('只能调指定的接口，不能写别的、不能查数；拿到的是全部空间的', async () => {
     const a = await open({ services: parseServiceTokens(`zt=${T}@/access-log,/lineage`) });
+    await a.tool('ops', 'create_space', { title: '人事部', id: 'hr', account: 'sr_hr', owners: ['zhou'] });
     await a.call('wang', 'POST', '/track', { type: 'open', board: 'one' });
-    expect((await a.call(null, 'GET', '/access-log', undefined, auth)).body.items).toHaveLength(1);
-    const all = await a.call(null, 'GET', '/lineage', undefined, auth);
-    expect([all.status, all.body.version, ['one', 'two', 'draft'].map(id => JSON.stringify(all.body).includes(`"${id}"`))]).toEqual([200, 1, [true, true, true]]);
-    for (const [m, p] of [['GET', '/config'], ['GET', '/me'], ['POST', '/data/query'], ['POST', '/config/commit'], ['POST', '/access-log'], ['POST', '/mcp']]) expect([p, (await a.call(null, m, p, m === 'POST' ? {} : undefined, auth)).status]).toEqual([p, 403]);
+    expect((await a.call(null, 'GET', '/access-log?kind=open', undefined, auth)).body.items).toHaveLength(1);
+    const all = await a.call(null, 'GET', '/lineage', undefined, auth), t = all.body.tables.find((t: { table: string }) => t.table === 'dw.a');
+    expect([all.status, all.body.version, all.body.tables.map((t: { table: string }) => t.table), t.datasets.map((d: { space: string; id: string }) => [d.space, d.id])]).toEqual([200, 1, ['dw.a', 'dw.b', 'dw.c'], [['main', 'a']]]);
+    for (const [m, p] of [['GET', '/config'], ['GET', '/me'], ['GET', '/spaces'], ['POST', '/spaces'], ['POST', '/spaces/main/tables'], ['POST', '/data/query'], ['POST', '/config/commit'], ['POST', '/access-log'], ['POST', '/mcp']]) expect([p, (await a.call(null, m, p, m === 'POST' ? {} : undefined, auth)).status]).toEqual([p, 403]);
     expect((await a.call(null, 'GET', '/access-log', undefined, { authorization: `Bearer ${T}y` })).status).toBe(401);
+  });
+  test('推表：只有带 /spaces 的令牌能推，登录的人不能；只能推表，不能建空间、列空间', async () => {
+    const a = await open({ services: parseServiceTokens(`dp=${T}@/spaces`) }), push = (body: object, id = 'main') => a.call(null, 'POST', `/spaces/${id}/tables`, body, auth);
+    expect(await push({ add: ['dw.a', 'dw.new'], remove: ['dw.b'] })).toMatchObject({ status: 200, body: { added: ['dw.new'], existing: ['dw.a'], removed: ['dw.b'], unknown: [], boards: [{ id: 'two', title: '二' }] } });
+    expect([(await push({ add: ['dw.new'] }, 'no')).status, (await push({ add: ['x'] })).status, (await push({})).status]).toEqual([404, 400, 400]);
+    for (const [m, p] of [['GET', '/spaces/main/tables'], ['PUT', '/spaces/main'], ['POST', '/spaces'], ['GET', '/spaces'], ['GET', '/lineage']]) expect([m, p, (await a.call(null, m, p, m === 'GET' ? undefined : {}, auth)).status]).toEqual([m, p, 403]);
+    for (const u of ['admin', 'ops', 'li']) expect((await a.call(u, 'POST', '/spaces/main/tables', { add: ['dw.z'] })).status).toBe(404);
+    // 移出之后马上查不出数
+    expect((await a.call('wang', 'POST', '/data/query', query('b', { board: 'two' }))).body.message).toMatch(/dw.b 已经不在「统一空间」里了/);
+    expect((await a.repo.audit(1))[0]).toMatchObject({ user: '数据平台', command: 'push_tables' });
   });
   test('写法不对时启动就报错，报错里没有令牌', () => {
     expect(parseServiceTokens('')).toEqual([]);

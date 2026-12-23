@@ -5,11 +5,9 @@ export { createDataService, type DataService, type DataServiceOptions, type Quer
 export { createGatewayMeta, type GatewayOptions } from './gateway';
 export { fileCopy } from './keep';
 export { codecOf, createHttpDict, type DictSource } from './dict';
-export { createScopeSource } from './scope';
-export { accountOf } from './access';
+export { createRules, type RuleSource } from './rules';
 export { createStarRocks, type StarRocks, type StarRocksConnection, type StarRocksConnectOptions, type StarRocksOptions } from './starrocks';
 export { QueryError } from './query-error';
-export { eventFor, viewOf, type Action } from './view';
 export { createSessions } from './sessions';
 export { createAudit } from './audit';
 export { createHealth, createMetrics } from './ops';
@@ -18,5 +16,5 @@ export { bearerAuth, combineAuth, jwksKeys, pemKey, tokenOf } from './auth-token
 export { createLoginSessions, createOidc } from './auth-login';
 export { createAsk } from './ask';
 export { createApi, type ApiOptions, type LlmProxy } from './api';
-export { createMenuAccess, httpMenu, memoryMenu, type MenuSource } from './menu';
+export { createRoles, httpRoles, memoryRoles, type RoleSource } from './roles';
 export { serve } from './serve';

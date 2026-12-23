@@ -18,8 +18,10 @@ export interface SqlDb extends SqlExec {
 }
 
 const code = (e: unknown) => (e as { code?: string })?.code ?? '', sqlite = (e: unknown) => (e as { errcode?: number })?.errcode ?? 0;
+/** 主键重复：这一行别人已经写过了 */
+export const isDup = (e: unknown) => code(e) === 'ER_DUP_ENTRY' || [1555, 2067].includes(sqlite(e));
 /** 几个副本同时写时数据库报的错：主键重复、死锁、等锁超时、库正忙。整个事务重做一遍就能分出先后 */
-export const isRace = (e: unknown) => ['ER_DUP_ENTRY', 'ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(code(e)) || [1555, 2067].includes(sqlite(e)) || isBusy(e);
+export const isRace = (e: unknown) => isDup(e) || ['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(code(e)) || isBusy(e);
 /** SQLite 正被另一个连接写。扩展错误码的低 8 位是基本错误码：5 忙、6 表被锁 */
 const isBusy = (e: unknown) => [5, 6].includes(sqlite(e) & 0xff);
 /** 数据库连不上：用内存里的配置继续展示，写操作提示稍后再试 */
