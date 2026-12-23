@@ -43,7 +43,7 @@ test('自己拼一份数据集定义发过来：谁都不收，查不到没有�
     const got = await Promise.all([['date-range', {}], ['values', { field: 'area' }], ['tree', { levels: ['area'] }], ['query', query('a')], ['detail', { ...query('a'), offset: 0, limit: 5 }]].map(([p, b]) => a.call(u, 'POST', `/data/${p}`, { ...(b as object), dataset: forged })));
     expect([u, got.map(r => r.status), got[0].body.message]).toEqual([u, [400, 400, 400, 400, 400], 'dataset 应为数据集 id']);
   }
-  expect((await a.call('wang', 'POST', '/data/scope', { dataset: forged })).status).toBe(404);
+  expect((await a.call('wang', 'POST', '/data/scope', { dataset: forged })).status).toBe(403);
   // 看板 id 不是文字：当作没写，还是按他能打开的看板算
   expect((await a.call('sun', 'POST', '/data/values', { dataset: 'a', field: 'area', board: ['one'] })).status).toBe(403);
   expect(a.ran).toEqual([]);

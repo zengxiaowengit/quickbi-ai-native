@@ -81,6 +81,8 @@ export function openFields(conf: BIConfig, boards: ReadonlySet<string>): Map<str
 
 /** 范围编号：条件一样就一样，和是谁无关 */
 const scopeKey = (g: Record<string, TableGuard>) => sha256(JSON.stringify(Object.entries(g).sort(([a], [b]) => (a < b ? -1 : 1)).map(([t, x]) => [t, x === 'open' ? x : x.map(c => [c.col, [...c.values].sort(), c.via ?? null])]))).slice(0, 12);
+/** 数据集不存在、没有用到，说法一样：不让人猜出有哪些数据集 */
+const NO_DATA = '你能打开的看板都没有用到这个数据集，不能查询它';
 const BAD_SQL = '这个数据集的写法不能用，请联系建它的人';
 /** 数据集从哪里取数，写成一条 SQL，用来提前看能不能加条件 */
 const source = (ds: Dataset) => ds.sql ?? `SELECT * FROM ${ds.table}`;
@@ -112,11 +114,11 @@ export function createDecide(o: { repo: Repo; roles: Roles; rules?: RuleSource }
     // —— 3 数据集和表 ——
     // 没保存的数据集只有空间的人能用。看报表的人传来的定义不认，不然看数方式、字段都由他说了算
     const ds = typeof dataset === 'string' ? (Object.hasOwn(conf.datasets, dataset) ? conf.datasets[dataset] : null) : role === 'viewer' ? null : dataset, name = typeof dataset === 'string' ? dataset : '', T3 = '数据集和表';
-    if (!ds) return stop('data', T3, `没有数据集 ${name}。`, `没有数据集 ${name}`, 404);
+    if (!ds) return role === 'viewer' ? stop('data', T3, `没有数据集 ${name}。`, NO_DATA, 403) : stop('data', T3, `没有数据集 ${name}。`, `没有数据集 ${name}`, 404);
     out.dataset = ds; out.view = ds.view ?? 'each';
     if (role === 'viewer') {
       const can = openFields(conf, open).get(ds.id), at = named && usedSets(conf.published[named]).includes(ds.id) ? named : [...open].find(id => usedSets(conf.published[id]).includes(ds.id));
-      if (!can || !at || (explain && at !== named)) return stop('data', T3, `数据集“${ds.title}”不在这个看板里。`, '你能打开的看板都没有用到这个数据集，不能查询它', 403);
+      if (!can || !at || (explain && at !== named)) return stop('data', T3, `数据集“${ds.title}”不在这个看板里。`, NO_DATA, 403);
       out.board = at;
       const bad = fields.filter(k => !isTime(k) && !can.has(k));
       if (bad.length) return stop('data', T3, `字段 ${bad.join('、')} 不在看板里。`, `你能打开的看板里没有用到字段 ${bad.join('、')}，不能查询。能用的：${list([...can])}`, 403);

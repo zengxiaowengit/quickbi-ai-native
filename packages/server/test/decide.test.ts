@@ -64,13 +64,13 @@ describe('停在哪一步', () => {
     const x = await open({ config: c => { c.datasets.a.measures.cost = { label: '成本' }; c.datasets.a.dims.city = { label: '城市' }; c.dashboards.draft = board('没发布的', { dataset: 'c' }); } });
     expect(stop(await x.ask(wang, 'c'))).toEqual(['data', 403, '你能打开的看板都没有用到这个数据集，不能查询它']);
     expect(stop(await x.ask(wang, 'a', { fields: ['area', 'cost', 'city', 'fee'] }))).toEqual(['data', 403, '你能打开的看板里没有用到字段 cost、city，不能查询。能用的：area、fee']);
-    expect(stop(await x.ask(wang, 'nope'))).toEqual(['data', 404, '没有数据集 nope']);
-    expect(stop(await x.ask(wang, 'constructor'))).toEqual(['data', 404, '没有数据集 constructor']);
+    expect(stop(await x.ask(wang, 'nope'))).toEqual(['data', 403, '你能打开的看板都没有用到这个数据集，不能查询它']);
+    expect(stop(await x.ask(wang, 'constructor'))).toEqual(['data', 403, '你能打开的看板都没有用到这个数据集，不能查询它']);
     expect((await x.ask(li, 'a', { fields: ['cost', 'city'] })).ok).toBe(true);
     // 没保存的数据集：表要在空间里、也要分给他。看报表的人用不了
     expect(stop(await x.ask(zhou, dataset('new', { table: 'dw.a' })))).toEqual(['data', 403, '表 dw.a 没有分给你，请联系空间超管（管理员）分配']);
     expect(stop(await x.ask(li, dataset('new', { table: 'dw.z' })))).toEqual(['data', 422, '表 dw.z 不在「统一空间」里，表由数据平台推过来']);
-    for (const o of [{}, { view: 'same' as const }]) expect(stop(await x.ask(wang, dataset('a', o))).slice(0, 2)).toEqual(['data', 404]);
+    for (const o of [{}, { view: 'same' as const }]) expect(stop(await x.ask(wang, dataset('a', o))).slice(0, 2)).toEqual(['data', 403]);
     // 已有的数据集：没分给他的表也能查（用他自己的账号，由 SR 决定），不能改
     expect(await x.ask(zhou, 'a')).toMatchObject({ ok: true, as: 'self', key: '@zhou' });
     await x.repo.pushTables(admin, 'main', { remove: ['dw.a'] });

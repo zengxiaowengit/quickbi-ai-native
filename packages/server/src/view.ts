@@ -25,7 +25,7 @@ export interface Rights {
   role(): Role;
   who(): Promise<Who>;
   /** 不是空间成员时抛 403 */
-  member(): void;
+  member(what?: string): void;
   owner(): void;
   needAdmin(what?: string): void;
 }
@@ -43,7 +43,7 @@ export function rightsOf(o: RightsOptions, user: User, space: string): Rights {
       if (s.doc()?.on === false) { if (!admin()) on(); return { role: 'viewer', admin: true, boards: new Set() }; }
       return { role: x, admin: admin(), boards: x === 'viewer' ? await o.roles.boards((await s.load()).config, user) : null };
     })()),
-    member() { on(); need(role() !== 'viewer', '你不是这个空间的成员，不能看草稿和历史'); },
+    member(what = '做这一步') { on(); need(role() !== 'viewer', `你不是这个空间的成员，不能${what}`); },
     owner() { on(); need(role() === 'owner', '空间超管才能做这一步'); },
     needAdmin(what = '管理平台') { need(admin(), `平台管理员才能${what}`); }
   };
@@ -126,14 +126,14 @@ export function userStore(o: UserStoreOptions): Required<ConfigStore> {
   const { repo, user } = o, first = o.rights(), space = repo.in(first.space);
   const who = async (): Promise<Who> => { const w = await o.rights().who(); return o.readonly && !w.boards ? { ...w, role: 'viewer', boards: new Set(Object.keys((await space.load()).config.published)) } : w; };
   /** 历史、草稿、回收站只给空间成员看；系统设置的给平台管理员看 */
-  const history = (k: DocKey) => { const r = o.rights(); k === SETTINGS_KEY ? r.needAdmin('看系统设置的历史') : r.member(); };
+  const history = (k: DocKey) => { const r = o.rights(); k === SETTINGS_KEY ? r.needAdmin('看系统设置的历史') : r.member('看草稿和历史'); };
   return {
     load: async () => { const w = await who(); return viewOf(await space.load(), w); },
     commit: (changes, meta) => o.spaces.commit(user, o.rights(), changes, meta),
     async history(k, l) { history(k); return space.history(k, l); },
     async version(k, v) { history(k); return space.version(k, v); },
-    async deleted(kind) { o.rights().member(); return space.deleted(kind); },
-    async releases() { o.rights().member(); return space.releases(); },
+    async deleted(kind) { o.rights().member('看回收站'); return space.deleted(kind); },
+    async releases() { o.rights().member('看草稿和历史'); return space.releases(); },
     async createRelease(name, note) { o.rights().owner(); return space.createRelease(user, name, note); },
     subscribe(fn) {
       // 范围要去问管理控制台，按收到的顺序一个个来

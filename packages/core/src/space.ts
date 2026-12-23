@@ -108,7 +108,7 @@ export function checkRights(o: RightsInput) {
       const lost = lackSets(conf, user.id, board).find(k => Object.hasOwn(conf.datasets, k));
       if (lost) no(`${name}用到的数据集「${conf.datasets[lost].title}」你不能用：${lackText(s!, lackOf(s, user.id, conf.datasets[lost]))}`);
     }
-    if (!!d.detail !== !!was?.detail) no(`“允许看明细和导出”${who}才能改`);
+    if (!!d.detail !== !!was?.detail) no(`“允许看明细和导出”只有${who}才能改`);
   }
 
   function datasetRights(x: Dataset | null, y: Dataset | null, key: DocKey) {
@@ -117,11 +117,11 @@ export function checkRights(o: RightsInput) {
       const had = new Set(x ? tablesOf(x) : []), lack = lackOf(s, user.id, y).filter(t => !owner || !had.has(t));
       if (lack.length) no(`${name}不能这样保存：${lackText(s, lack)}`);
     }
+    if (y && was !== now && !owner) no(`看数方式只有${who}才能改`);
     if (now && !was && y!.viewBy !== user.name) no('看数方式要写明是谁改的');
     if (owner) return;
     if (y == null && !mine(key)) no(`${name}是${by(key)}建的，请他或${who}删除`);
-    if (y && was !== now) no(`看数方式${who}才能改`);
-    if (was) no(`${name}是“${VIEW_NAMES.same}”，它的 SQL 和字段${who}才能改`);
+    if (was) no(`${name}是“${VIEW_NAMES.same}”，它的 SQL 和字段只有${who}才能改`);
     const lack = x ? lackOf(s, user.id, x) : [];
     if (lack.length) no(`${name}你不能改：${lackText(s!, lack)}`);
   }
@@ -132,16 +132,16 @@ function spaceRights(x: SpaceDoc | null, y: SpaceDoc | null, owner: boolean, adm
   if (!x || !y) { if (!admin || !y) no(y ? '平台管理员才能新建空间' : '空间不能删除，可以停用'); return; }
   const list = (s: SpaceDoc, role: SpaceMember['role']) => s.members.filter(m => m.role === role);
   if ((['title', 'kind', 'desc', 'account', 'on'] as const).some(k => !same(x[k], y[k])) && !admin) no('平台管理员才能改空间的名称、数据来源和状态');
-  if (!same(list(x, 'owner'), list(y, 'owner')) && !owner && !admin) no(`成员${ownersText(x)}才能改`);
+  if (!same(list(x, 'owner'), list(y, 'owner')) && !owner && !admin) no(`成员只有${ownersText(x)}才能改`);
   if (!same(list(x, 'builder'), list(y, 'builder')) && !owner) {
     // 平台管理员换超管时，原来是搭建人的会从搭建人里挪走，这不算改搭建人
     const up = new Set(list(y, 'owner').map(m => m.user)), down = new Set(list(x, 'owner').map(m => m.user));
-    if (!admin || !same(list(x, 'builder').filter(m => !up.has(m.user)), list(y, 'builder').filter(m => !down.has(m.user)))) no(`成员${ownersText(x)}才能改`);
+    if (!admin || !same(list(x, 'builder').filter(m => !up.has(m.user)), list(y, 'builder').filter(m => !down.has(m.user)))) no(`成员只有${ownersText(x)}才能改`);
   }
   const had = new Set(x.tables.map(t => t.name)), extra = y.tables.filter(t => !had.has(t.name));
   if (extra.length) no(`空间里的表由数据平台推过来，不能在这里加：${extra.map(t => t.name).join('、')}`);
-  if (y.tables.length < x.tables.length && !owner) no(`空间里的表${ownersText(x)}才能移出`);
-  if ((!same(x.notes, y.notes) || !same(x.defaults, y.defaults)) && !owner) no(`给 AI 的说明和默认条件${ownersText(x)}才能改`);
+  if (y.tables.length < x.tables.length && !owner) no(`空间里的表只有${ownersText(x)}才能移出`);
+  if ((!same(x.notes, y.notes) || !same(x.defaults, y.defaults)) && !owner) no(`给 AI 的说明和默认条件只有${ownersText(x)}才能改`);
 }
 
 /** 移出一张表会影响哪些数据集和已发布的看板 */

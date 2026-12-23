@@ -182,7 +182,7 @@ export function createSpaces(o: SpacesOptions) {
         async log(q) {
           if (!o.audit) return fail('没有开启访问记录');
           const r = rights(), all = !!q.all, limit = Math.min(Math.max(1, Math.floor(Number(q.limit ?? 50)) || 50), 200);
-          if (all) r.needAdmin('看全部空间的访问记录'); else if (!r.admin()) r.member();
+          if (all) r.needAdmin('看全部空间的访问记录'); else if (!r.admin()) r.member('看访问记录');
           const { config: c, meta } = await at().load(), mine = !r.admin() && r.role() === 'builder' ? { user: user.id, boards: Object.keys(c.dashboards).filter(id => meta[`dashboard:${id}`]?.creator?.id === user.id) } : undefined;
           const rows = await o.audit.list({ ...(!all && { space: r.space }), user: q.user, board: q.board, kind: q.action, before: q.before, limit: limit + 1, ...(mine && { only: mine }) });
           // 平台管理员看不到各空间的看板，标题只给空间里的人

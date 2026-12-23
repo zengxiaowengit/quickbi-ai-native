@@ -63,9 +63,9 @@ describe('搭建人', () => {
     store = createMemoryStore(conf({ members: [space().members[0], { user: 'lin', name: '林晓', role: 'builder', tables: ['dw.fund', 'dw.total'] }] }), { types: builtinWidgets, creator: { id: 'chen', name: '陈默' } });
     const e = await open('lin');
     await expect(e.run('set_dataset_view', { dataset: 'fund', view: 'same' })).rejects.toThrow('空间超管（陈默）才能改看数方式');
-    await expect(e.run('save_dataset', { dataset: ds('total', '公司合计2', 'dw.total') })).rejects.toThrow('是“大家看一样的”，它的 SQL 和字段空间超管（陈默）才能改');
+    await expect(e.run('save_dataset', { dataset: ds('total', '公司合计2', 'dw.total') })).rejects.toThrow('是“大家看一样的”，它的 SQL 和字段只有空间超管（陈默）才能改');
     // 绕过命令直接改也不行
-    expect(() => e.edit(c => { c.datasets.fund.view = 'same'; })).toThrow('看数方式空间超管（陈默）才能改');
+    expect(() => e.edit(c => { c.datasets.fund.view = 'same'; })).toThrow('看数方式只有空间超管（陈默）才能改');
   });
   test('自己建的能发布、下线、删除；别人建的写明找谁', async () => {
     const e = await open('lin');
@@ -80,14 +80,14 @@ describe('搭建人', () => {
   test('不能绕过草稿直接发布别的内容，不能打开明细开关、存快照、换回以前发布的内容', async () => {
     const e = await open('lin'), { dashboard } = await e.run('create_dashboard', { title: '周报', dataset: 'fund', widgets: board('', 'fund').widgets });
     expect(() => e.edit(c => { c.published[dashboard] = board('别的', 'cust'); })).toThrow('只能把现在的草稿发布出去');
-    await expect(e.run('update_dashboard', { detail: true })).rejects.toThrow('“允许看明细和导出”空间超管（陈默）才能改');
+    await expect(e.run('update_dashboard', { detail: true })).rejects.toThrow('“允许看明细和导出”只有空间超管（陈默）才能改');
     await expect(e.run('create_release', { name: '改版前' })).rejects.toThrow('空间超管（陈默）才能存快照');
     await expect(e.run('restore_version', { kind: 'published', version: 1 })).rejects.toThrow('只有空间超管能直接换回以前发布的内容');
   });
   test('改不了成员和空间说明；命令清单里没有不能用的', async () => {
     const e = await open('lin'), names = e.tools().map(t => t.name);
     await expect(e.run('set_members', { members: [{ user: 'lin', role: 'owner' }] })).rejects.toThrow('空间超管（陈默）才能设置成员');
-    expect(() => e.edit(c => { c.space!.members[1].tables = ['dw.cust']; })).toThrow('成员空间超管（陈默）才能改');
+    expect(() => e.edit(c => { c.space!.members[1].tables = ['dw.cust']; })).toThrow('成员只有空间超管（陈默）才能改');
     expect(() => e.edit(c => { c.space!.notes = 'x'; })).toThrow('给 AI 的说明');
     for (const n of ['set_members', 'set_dataset_view', 'check_access', 'create_space', 'update_settings']) expect(names).not.toContain(n);
     expect(names).toContain('publish_dashboard');
