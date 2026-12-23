@@ -183,7 +183,7 @@ export function boardDiff(a: Dashboard | null, b: Dashboard | null) {
   if (!a || !b) return a ? '看板已删除' : '新建的看板';
   const out: string[] = [];
   if (a.title !== b.title) out.push(`标题「${a.title}」→「${b.title}」`);
-  for (const [k, n] of [['desc', '说明'], ['dataset', '默认数据集'], ['tabs', '页签'], ['canvas', '画布方式'], ['refresh', '自动刷新'], ['access', '权限方式'], ['mobile', '手机显示']] as const) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out.push(n);
+  for (const [k, n] of [['desc', '说明'], ['dataset', '默认数据集'], ['tabs', '页签'], ['canvas', '画布方式'], ['palette', '配色'], ['refresh', '自动刷新'], ['access', '权限方式'], ['mobile', '手机显示']] as const) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out.push(n);
   if (JSON.stringify(a.controls) !== JSON.stringify(b.controls)) out.push('查询控件');
   const ia = new Map(a.widgets.map(w => [w.id, w])), ib = new Map(b.widgets.map(w => [w.id, w]));
   for (const [id, w] of ib) if (!ia.has(id)) out.push(`新增「${w.title}」`);

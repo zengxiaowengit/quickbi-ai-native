@@ -95,10 +95,10 @@ test('换看板的数据集：图和查询条件用到的字段都要对应，�
 });
 
 describe('系统设置', () => {
-  test('改一个颜色，其余 7 个不动；改回去等于没改', () => {
+  test('公司配色：改一个颜色，其余 7 个不动；选它做默认要先填', () => {
     const a = putColor([], 1, '#C8102E');
     expect(a).toEqual(['#2563eb', '#c8102e', ...CHART_COLORS.slice(2)]);
-    expect(putColor(a, 1, '#eea536')).toEqual([]);
+    expect([settingProblem('palette', 'custom'), settingProblem('palette', 'custom', a)]).toEqual([expect.stringContaining('还没有填公司配色'), '']);
   });
   test('不对的值当场说原因，不重复这一项的名称', () => {
     expect([settingProblem('brand', ''), settingProblem('embedHosts', ['oa example']), settingProblem('exportLimit', 1), settingProblem('accent', '#c8102e')]).toEqual(['需要 1–20 字', expect.stringMatching(/^“oa example”不是域名/), '应在 100–50000', '']);

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { CHART_COLORS, colorVars, contrast as ratio, type Engine } from '@anbi/core';
+import { CHART_COLORS, colorVars, contrast as ratio, PALETTES, type Engine, type PaletteKey } from '@anbi/core';
 import { Anbi } from '../src/Anbi';
 import { charts, contrast, readable } from '../src/widgets/charts';
 import { colorsFrom, type Colors } from '../src/theme';
@@ -21,6 +21,8 @@ const vars = (selector: string) => {
 const light = vars('.anbi'), dark = vars('.anbi[data-theme=dark]'), auto = vars('@media(prefers-color-scheme:dark){.anbi:not([data-theme=light])');
 const colorsOf = (v: Record<string, string>) => colorsFrom(k => v[k], 'sans-serif');
 const DARK = colorsOf(dark);
+/** 每套内置配色，在一种主题下的整套颜色 */
+const OTHERS = (Object.keys(PALETTES) as PaletteKey[]).flatMap(palette => (['light', 'dark'] as const).map(m => [`${palette} ${m}`, colorsOf({ ...(m === 'light' ? light : dark), ...colorVars({ accent: '', palette, colors: [] }, m) })] as const));
 
 describe('主题变量', () => {
   test('跟随系统的深色和手动选的深色是同一套变量', () => {
@@ -33,9 +35,9 @@ describe('主题变量', () => {
   });
 
   test('配色换算用的内置颜色和样式表一致：原样填内置的颜色，主题几乎不变', () => {
-    expect(CHART_COLORS).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map(i => light[`s${i}`]));
+    expect([PALETTES.classic.light, PALETTES.classic.dark]).toEqual([light, dark].map(v => [1, 2, 3, 4, 5, 6, 7, 8].map(i => v[`s${i}`])));
     expect(CHART_COLORS[0]).toBe(light.pri);
-    const v = colorVars({ accent: light.pri, colors: CHART_COLORS }, 'light');
+    const v = colorVars({ accent: light.pri, palette: 'custom', colors: CHART_COLORS }, 'light');
     expect([v.s1, v.s8, v.h3]).toEqual([light.s1, light.s8, light.h3]);
     expect(ratio(v.pri, light.pri)).toBeLessThan(1.05);
   });
@@ -71,8 +73,8 @@ describe('图表跟着主题取色', () => {
     expect(readable('var(--x)', '#000', '#fff')).toBe('#000');
   });
 
-  test('整条色阶上格子里的文字对比度都不低于 4.5:1（深浅主题、单向和双向色阶）', async () => {
-    for (const C of [LIGHT, DARK]) {
+  test('整条色阶上格子里的文字对比度都不低于 4.5:1（每套配色、深浅主题、单向和双向色阶）', async () => {
+    for (const [name, C] of OTHERS) {
       for (const id of ['normal', 'negative']) {
         const x = await bootScenario(id), xw = x.eff(x.widget('heat')), xd = await x.widgetData(xw);
         const o = charts.heat({ e: x, w: xw, d: xd, sel: null, C, f: x.formatter(xw) }).option as Record<string, any>;
@@ -81,7 +83,7 @@ describe('图表跟着主题取色', () => {
           const t = (c.value[2] - min) / (max - min), seg = Math.min(stops.length - 2, Math.floor(t * (stops.length - 1)));
           const [a, b] = [stops[seg], stops[seg + 1]].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
           const k = t * (stops.length - 1) - seg, bg = a.map((v, j) => Math.round(v + (b[j] - v) * k)), ink = c.label.color.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
-          expect(contrast(bg, [1, 3, 5].map(i => parseInt(ink.slice(i, i + 2), 16))), `${id} rgb(${bg}) 上的 ${ink}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(bg, [1, 3, 5].map(i => parseInt(ink.slice(i, i + 2), 16))), `${name} ${id} rgb(${bg}) 上的 ${ink}`).toBeGreaterThanOrEqual(4.5);
         }
       }
     }
@@ -101,8 +103,20 @@ describe('图表跟着主题取色', () => {
   });
 });
 
-describe('切换主题', () => {
+describe('切换主题和配色', () => {
   const page = (e: Engine, theme?: 'light' | 'dark') => renderToStaticMarkup(createElement(Anbi, { engine: e, theme }));
+
+  test('看板选了配色，页面就换成那套；换到别的看板跟着变；编辑时工具条上能选', async () => {
+    const e = await bootScenario('normal'), home = e.state.dash;
+    expect(page(e)).not.toContain(`--s1:${PALETTES.warm.light[0]}`);
+    await e.run('update_dashboard', { palette: 'warm' });
+    expect(page(e)).toContain(`--s1:${PALETTES.warm.light[0]}`);
+    const { dashboard } = await e.run('create_dashboard', { title: '另一个', dataset: e.board().dataset });
+    expect(page(e)).not.toContain(`--s1:${PALETTES.warm.light[0]}`);
+    await e.run('open_dashboard', { dashboard: home });
+    await e.run('set_layout', { edit: true });
+    expect([dashboard === home, page(e).includes('<span>配色</span>')]).toEqual([false, true]);
+  });
 
   test('按用户的选择设置主题；顶栏有切换入口', async () => {
     const e = await bootScenario('normal');

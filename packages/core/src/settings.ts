@@ -3,7 +3,7 @@
 // 每一项的名称、说明、默认值、取值范围只写在这里：保存时的校验、命令的参数、设置界面都从这里来。
 // 连接地址、账号、密钥不放这里，它们在部署配置（环境变量）里：这份内容登录的人都读得到。
 import { LEVELS, RULES } from './check-rules';
-import { closeColors, HEX } from './color';
+import { closeColors, HEX, PALETTE_NAMES } from './color';
 import { A, check, I, S, type Schema } from './schema';
 import { THEME_MODES, type Settings } from './types';
 import { BIError, clone, fail, PRESETS } from './util';
@@ -19,7 +19,7 @@ export interface SettingDef {
   /** 0、空着是什么意思，如“不限”“不加” */
   none?: string;
   /** 界面上用什么控件，不写按类型来 */
-  as?: 'area' | 'lines' | 'color' | 'colors' | 'fields' | 'rules';
+  as?: 'area' | 'lines' | 'color' | 'palette' | 'colors' | 'fields' | 'rules';
   /** 保存前整理一下写法 */
   tidy?(v: any): unknown;
   /** 有问题时返回一句话 */
@@ -33,12 +33,15 @@ const hostList = (desc: string) => ({ as: 'lines' as const, init: [], none: '没
 const text = (min: number, max: number) => (v: string) => (v.length < min || v.length > max) && (min ? `需要 ${min}–${max} 字` : `最多 ${max} 字`);
 const isUrl = (v: string) => { try { return /^https?:$/.test(new URL(v).protocol); } catch { return false; } };
 
+const paletteList = Object.entries(PALETTE_NAMES).map(([k, t]) => `${k} ${t}`).join('、');
+
 export const SETTINGS: Record<SettingKey, SettingDef> = {
   brand: { group: 'look', title: '产品名', desc: '显示在顶栏、网页标题和 AI 客户端里', init: 'ANBI', schema: S('产品名，1–20 字'), tidy: (v: string) => v.trim(), check: text(1, 20) },
   theme: { group: 'look', title: '默认主题', desc: '自己没选过主题的人看到的', init: 'auto', schema: S('auto 跟随系统、light、dark', { enum: THEME_MODES }), names: { auto: '跟随系统', light: '浅色', dark: '深色' } },
   trendColor: { group: 'look', title: '涨跌颜色', desc: '同比、环比、涨跌幅、达成标记都用它', init: 'cn', schema: S('cn 红涨绿跌、intl 绿涨红跌', { enum: ['cn', 'intl'] }), names: { cn: '红涨绿跌', intl: '绿涨红跌' } },
   accent: { group: 'look', title: '主题色', desc: '按钮、链接、选中状态的颜色。深色主题会自动调亮', init: '', none: '内置蓝色', as: 'color', schema: S('主题色，如 #c8102e；空字符串用内置蓝色'), check: v => v !== '' && !HEX.test(v) && '应写成 #c8102e 这样的颜色' },
-  colors: { group: 'look', title: '图表配色', desc: '按顺序用在图表的系列上，不够 8 个的用内置颜色补。热力图、数据条用第一个颜色的深浅', init: [], none: '内置配色', as: 'colors', schema: A(S('颜色，如 #c8102e'), '图表颜色，最多 8 个；空数组用内置配色'), tidy: (v: string[]) => v.map(x => x.toLowerCase()), check: (v: string[]) => (v.length > 8 ? '最多 8 个颜色' : v.some(x => !HEX.test(x)) ? '应写成 #c8102e 这样的颜色' : new Set(v).size < v.length && '有重复的颜色') },
+  palette: { group: 'look', title: '图表配色', desc: '看板没有自己选配色时用这一套', init: 'classic', as: 'palette', schema: S(`看板默认的图表配色：${paletteList}。custom 要先填 colors`, { enum: Object.keys(PALETTE_NAMES) }), names: PALETTE_NAMES },
+  colors: { group: 'look', title: '公司配色', desc: '填了以后，图表配色里多一套“公司配色”，看板也能选。按顺序用在图表的系列上，不够 8 个的用内置颜色补；热力图、数据条用第一个颜色的深浅', init: [], none: '没有', as: 'colors', schema: A(S('颜色，如 #c8102e'), '公司配色，按顺序最多 8 个颜色；填了以后 palette 才能选 custom。空数组表示没有'), tidy: (v: string[]) => v.map(x => x.toLowerCase()), check: (v: string[]) => (v.length > 8 ? '最多 8 个颜色' : v.some(x => !HEX.test(x)) ? '应写成 #c8102e 这样的颜色' : new Set(v).size < v.length && '有重复的颜色') },
   watermark: { group: 'look', title: '水印', desc: '印在导出的图片和打印件上。{user}、{time} 换成导出人和时间，留空不加', init: '{user} {time}', none: '不加', schema: S('导出图片和打印件的水印，{user}、{time} 换成导出人和时间；空字符串不加'), tidy: (v: string) => v.trim(), check: text(0, 60) },
 
   defaultRange: { group: 'board', title: '默认时间', desc: '打开看板时看哪段时间。看板自己设了的按看板的，实时数据默认看今天', init: 'year', schema: S('快捷区间', { enum: Object.keys(PRESETS) }), names: PRESETS },
@@ -101,6 +104,8 @@ export function changeSettings(saved: Partial<Settings> | undefined, set: Record
     checkOne(k as SettingKey, v);
     if (JSON.stringify(v) === JSON.stringify(d.init)) delete out[k]; else out[k] = v;
   }
+  // 清空公司配色时，正用着它的默认配色跟着回到内置的
+  if (out.palette === 'custom' && !(out.colors as string[] | undefined)?.length) { if (set.palette === 'custom') fail('还没有填公司配色，不能选它。先填「公司配色」'); delete out.palette; }
   return out as Partial<Settings>;
 }
 
@@ -120,7 +125,7 @@ export function settingsDiff(a?: Partial<Settings> | null, b?: Partial<Settings>
 /** 能存，但最好知道的事 */
 export function settingNotes(s: Settings): string[] {
   const near = closeColors(s.colors);
-  return near.length ? [`图表配色里${near.slice(0, 3).map(([a, b]) => `第 ${a} 个和第 ${b} 个`).join('、')}颜色太接近，放在一张图里不好分辨`] : [];
+  return near.length ? [`公司配色里${near.slice(0, 3).map(([a, b]) => `第 ${a} 个和第 ${b} 个`).join('、')}颜色太接近，放在一张图里不好分辨`] : [];
 }
 
 /** 分享链接实际的有效天数，null 为永久。系统设了上限时：没写天数的按上限，超过的拒绝 */

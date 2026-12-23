@@ -278,6 +278,9 @@ export interface Control {
 /** 看板页签。controls 是这个页签自己的查询条件，只作用于页签里的组件 */
 export interface BoardTab { id: string; title: string; controls?: (string | Control)[] }
 
+/** 图表配色，见 color.ts 的 PALETTES。custom 是系统设置里填的公司配色 */
+export type PaletteKey = 'classic' | 'business' | 'fresh' | 'warm' | 'elegant' | 'wine' | 'soft' | 'custom';
+
 export interface Dashboard {
   title: string;
   /** 看板说明 */
@@ -291,6 +294,8 @@ export interface Dashboard {
   widgets: WidgetDef[];
   /** 画布：grid 自动对齐、不重叠（默认）；free 自由摆放，可以叠放，后面的组件在上层 */
   canvas?: 'grid' | 'free';
+  /** 图表配色，不填用系统设置里的 */
+  palette?: PaletteKey;
   /** 自动刷新间隔（秒），不填不自动刷新 */
   refresh?: number;
   /**
@@ -566,7 +571,7 @@ export interface User { id: string; name: string }
 
 /** 系统设置：管理员改了马上对所有人生效。每一项的说明、默认值、取值范围见 settings.ts */
 export interface Settings {
-  brand: string; theme: ThemeMode; trendColor: 'cn' | 'intl'; accent: string; colors: string[]; watermark: string;
+  brand: string; theme: ThemeMode; trendColor: 'cn' | 'intl'; accent: string; palette: PaletteKey; colors: string[]; watermark: string;
   defaultRange: PresetKey; controls: string[];
   embedHosts: string[]; frameHosts: string[]; applyUrl: string;
   exportLimit: number; shareDays: number;

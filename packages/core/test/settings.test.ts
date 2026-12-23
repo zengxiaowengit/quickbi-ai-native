@@ -1,7 +1,7 @@
-// 系统设置：默认值、校验、改和恢复、谁能改；配色换算出来的颜色看得清。
+// 系统设置：默认值、校验、改和恢复、谁能改。
 import { describe, expect, test } from 'vitest';
 import {
-  builtinWidgets, changeSettings, CHART_COLORS, checkSettings, closeColors, colorCss, colorVars, contrast, createEngine, createMemoryStore, DEFAULT_SETTINGS, eightColors, resolveSettings, SETTING_KEYS, SETTINGS, settingsDiff, settingText,
+  builtinWidgets, changeSettings, checkSettings, createEngine, createMemoryStore, DEFAULT_SETTINGS, resolveSettings, SETTING_KEYS, SETTINGS, settingsDiff, settingText,
   type BIConfig, type DataSource, type Settings
 } from '../src';
 
@@ -97,29 +97,5 @@ describe('命令', () => {
     const all = await rules({}), [rule, level] = all[0], other = level === 'error' ? 'tip' : 'error';
     expect((await rules({ [rule]: 'off' })).some(p => p[0] === rule)).toBe(false);
     expect((await rules({ [rule]: other })).filter(p => p[0] === rule).every(p => p[1] === other)).toBe(true);
-  });
-});
-
-describe('配色', () => {
-  const CARD = { light: '#ffffff', dark: '#181d26' };
-  test('没有设颜色时不出样式；设了的部分才覆盖', () => {
-    expect(colorCss({ accent: '', colors: [] })).toBe('');
-    expect(Object.keys(colorVars({ accent: '#c8102e', colors: [] }, 'light')).sort()).toEqual(['hover', 'on', 'pri', 'pri-bg']);
-    expect(colorCss({ accent: '#c8102e', colors: ['#c8102e'] })).toMatch(/^\.anbi\{[^{}]+\}@media\(prefers-color-scheme:dark\)\{\.anbi:not\(\[data-theme=light\]\)\{[^{}]+\}\}\.anbi\[data-theme=dark\]\{[^{}]+\}$/);
-  });
-  test('什么主题色都看得清：字在底色上 4.5 以上，线条在卡片上 3 以上', () => {
-    for (const c of ['#c8102e', '#ffe600', '#000000', '#ffffff', '#00ff66', '#7a7a7a', '#1a0a6b']) for (const m of ['light', 'dark'] as const) {
-      const v = colorVars({ accent: c, colors: [c] }, m);
-      expect(contrast(v.pri, v['pri-bg']), `${c} ${m} 选中的字`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(v.on, v.pri), `${c} ${m} 按钮上的字`).toBeGreaterThanOrEqual(4.5);
-      for (let i = 1; i <= 8; i++) expect(contrast(v[`t${i}`], CARD[m]), `${c} ${m} 第 ${i} 条线`).toBeGreaterThanOrEqual(3);
-    }
-  });
-  test('不够 8 个时用内置的补，跳过和已有的太接近的', () => {
-    expect(eightColors([])).toEqual(CHART_COLORS);
-    const out = eightColors(['#2060e8', '#c8102e']);
-    expect([out.length, new Set(out).size, out.slice(0, 2), out.includes('#2563eb')]).toEqual([8, 8, ['#2060e8', '#c8102e'], false]);
-    expect(closeColors(['#c8102e', '#2563eb', '#c8142f'])).toEqual([[1, 3]]);
-    expect(closeColors(CHART_COLORS)).toEqual([]);
   });
 });

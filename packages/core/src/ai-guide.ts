@@ -25,6 +25,7 @@ export const AI_GUIDE = `你在操作「ANBI」。目录、看板、组件、数
 - 时间变化用 trend、area；类别比较用 bar、rank；构成用 pie（最多 6 项）、stack、treemap；量和率一起看用 combo；转化用 funnel；增减构成用 waterfall；目标用 goal、gauge；两个指标的关系用 scatter；明细用 cross、detail；标题和说明用 text。
 - 同一个坐标轴上的指标单位要一致。折线超过 5 条就换图。
 - 布局是 12 栅格，w 是宽度，同一行合计 12；h 是高度（像素），一般不写。从上到下：通栏标题（text，style.look 为 banner）、指标卡一行、走势 w=8 配构成或排行 w=4、拆解两张一行、表格占满一行、口径说明。一个页签 4–8 个组件为宜。摆乱了用 auto_layout。
+- 配色整套换：create_dashboard、update_dashboard 的 palette。不用逐个系列定颜色，某个系列要固定一种颜色时才写 style.colors。
 - 标题写这张图看什么（对象和指标），不写结论和数字：每个人能看的数据不同。文字里要放数字时用 {{指标}}，会按打开人的条件填。
 - 查询控件（controls）放大家都会用的条件；只管一个页签的放在页签里。看板用了多个数据集时，字段名不同的用 map 写明对应关系。
 

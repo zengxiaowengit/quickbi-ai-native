@@ -1,27 +1,27 @@
 // 系统设置：全公司生效的设置，只有管理员看得到。名称、说明、默认值、取值范围都来自 core 的 SETTINGS，加一项设置不用改这里。
 // 改完一起保存，是一条 update_settings 命令：和 AI 改走的是同一条路，有历史、能撤销。
 import { useEffect, useState, type CSSProperties } from 'react';
-import { changeSettings, CHART_COLORS, colorVars, eightColors, HEX, initLevel, LEVELS, RULES, SETTING_GROUPS, SETTING_KEYS, SETTINGS, settingNotes, settingText, type SettingGroup, type SettingKey, type Settings } from '@anbi/core';
+import { changeSettings, CHART_COLORS, colorVars, eightColors, HEX, initLevel, lookOf, LEVELS, RULES, SETTING_GROUPS, SETTING_KEYS, SETTINGS, settingNotes, settingText, type SettingGroup, type SettingKey, type Settings } from '@anbi/core';
 import { useEngine, useUI } from '../context';
+import { Palettes } from '../Palettes';
 import { Modal, Notice, NumBox, Picker, Seg, Select, Tabs, TextBox, useRun, type Opt } from './kit';
 
 type Set = (v: unknown) => void;
 /** 内置的主题色，和 base.css 浅色主题的 --pri 一致 */
 const ACCENT = CHART_COLORS[0];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-/** 这个值不能存的原因 */
-export function settingProblem(k: SettingKey, v: unknown): string {
-  try { changeSettings({}, { [k]: v }); return ''; } catch (e) { return (e as Error).message.replace(/^「[^」]*」：?\s*/, ''); }
+/** 这个值不能存的原因。colors 是现在填的公司配色，选它做默认时要用 */
+export function settingProblem(k: SettingKey, v: unknown, colors: string[] = []): string {
+  try { changeSettings(k === 'palette' ? { colors } : {}, { [k]: v }); return ''; } catch (e) { return (e as Error).message.replace(/^「[^」]*」：?\s*/, ''); }
 }
-/** 改第 i 个颜色，其余的不动。8 个都和内置的一样时等于没改 */
-export function putColor(colors: string[], i: number, v: string): string[] {
-  const all = eightColors(colors).map((c, j) => (j === i ? v.toLowerCase() : c));
-  return same(all, CHART_COLORS) ? [] : all;
-}
+/** 改第 i 个颜色，其余的不动 */
+export const putColor = (colors: string[], i: number, v: string): string[] => eightColors(colors).map((c, j) => (j === i ? v.toLowerCase() : c));
 
 export function SettingsPanel({ group = 'look', onClose }: { group?: SettingGroup; onClose(): void }) {
   const e = useEngine(), ui = useUI(), { run, busy, err } = useRun(), [tab, setTab] = useState(group), [edit, setEdit] = useState<Partial<Settings>>({});
-  const now: Settings = { ...e.settings, ...edit }, keys = SETTING_KEYS.filter(k => k in edit), bad = Object.fromEntries(keys.map(k => [k, settingProblem(k, edit[k])])), stuck = keys.find(k => bad[k]);
+  const now: Settings = { ...e.settings, ...edit }, keys = SETTING_KEYS.filter(k => k in edit), bad = Object.fromEntries(keys.map(k => [k, settingProblem(k, edit[k], now.colors)])), stuck = keys.find(k => bad[k]);
+  // 清空公司配色时，正用着它的默认配色跟着回到内置的，和保存时一样
+  if (now.palette === 'custom' && !now.colors.length) now.palette = SETTINGS.palette.init as Settings['palette'];
   const set = (k: SettingKey) => (v: unknown) => setEdit(({ [k]: _, ...rest }) => (same(v, e.settings[k]) ? rest : { ...rest, [k]: v }));
   const leave = async (then: () => void) => { if (!keys.length || await ui.confirm({ title: '还有没保存的修改', text: '关闭后这些修改就没有了。', ok: '不保存，关闭', danger: true })) then(); };
   const save = async () => {
@@ -49,7 +49,7 @@ export function SettingsPanel({ group = 'look', onClose }: { group?: SettingGrou
             <section key={k} className={`st-r${wide ? ' wide' : ''}`} aria-label={d.title}>
               <div className="st-t"><b>{d.title}</b><p>{d.desc}</p></div>
               <div className="st-c">
-                <Control k={k} v={v} set={set(k)} />
+                <Control k={k} v={v} set={set(k)} colors={now.colors} />
                 {bad[k] && <p className="st-bad" role="alert">{bad[k]}</p>}
                 {typeof v === 'number' && d.none && <p className="st-n">0 表示{d.none}</p>}
                 {!same(v, d.init) && <p className="st-n">默认：{settingText(k, d.init)}<button type="button" className="link" aria-label={`${d.title}恢复默认`} onClick={() => set(k)(d.init)}>恢复默认</button></p>}
@@ -64,10 +64,11 @@ export function SettingsPanel({ group = 'look', onClose }: { group?: SettingGrou
 }
 
 /** 按这一项的类型给出合适的控件 */
-function Control({ k, v, set }: { k: SettingKey; v: any; set: Set }) {
+function Control({ k, v, set, colors }: { k: SettingKey; v: any; set: Set; colors: string[] }) {
   const d = SETTINGS[k], label = d.title;
   if (d.as === 'color') return <Color label={label} value={v} set={set} />;
-  if (d.as === 'colors') return <Palette label={label} value={v} set={set} />;
+  if (d.as === 'palette') return <Palettes label={label} value={v} colors={colors.every(c => HEX.test(c)) ? colors : []} onPick={set} />;
+  if (d.as === 'colors') return <Colors label={label} value={v} set={set} />;
   if (d.as === 'lines') return <Lines k={k} value={v} set={set} />;
   if (d.as === 'fields') return <Fields label={label} value={v} set={set} />;
   if (d.as === 'rules') return <Rules value={v} set={set} />;
@@ -80,11 +81,12 @@ function Control({ k, v, set }: { k: SettingKey; v: any; set: Set }) {
 function Color({ label, value, set }: { label: string; value: string; set: Set }) {
   return <span className="st-color"><input type="color" aria-label={`选${label}`} value={HEX.test(value) ? value : ACCENT} onChange={ev => set(ev.target.value)} /><TextBox mono label={label} value={value} placeholder={ACCENT} max={7} onChange={v => set(v.trim())} /></span>;
 }
-/** 8 个颜色，点哪个改哪个；也可以把公司色板整串粘贴进来 */
-function Palette({ label, value, set }: { label: string; value: string[]; set: Set }) {
+/** 把公司色板整串粘贴进来，或者从内置颜色开始改；填好以后点哪个改哪个 */
+function Colors({ label, value, set }: { label: string; value: string[]; set: Set }) {
   const [text, setText] = useState(''), paste = (t: string) => { const xs = [...new Set((t.match(/#[0-9a-f]{6}\b/gi) ?? []).map(x => x.toLowerCase()))].slice(0, 8); if (xs.length) set(xs); setText(xs.length ? '' : t); };
   return <>
-    <div className="st-pal">{eightColors(value).map((c, i) => <input key={i} type="color" aria-label={`${label}第 ${i + 1} 个`} title={`第 ${i + 1} 个：${c}`} value={c} onChange={ev => set(putColor(value, i, ev.target.value))} />)}</div>
+    {value.length ? <div className="st-pal">{eightColors(value).map((c, i) => <input key={i} type="color" aria-label={`${label}第 ${i + 1} 个`} title={`第 ${i + 1} 个：${c}`} value={c} onChange={ev => set(putColor(value, i, ev.target.value))} />)}</div>
+      : <button type="button" className="link" onClick={() => set([...CHART_COLORS])}>从内置颜色开始改</button>}
     <TextBox mono label="粘贴色板" value={text} placeholder="粘贴公司色板，如 #c8102e #f0a500" onChange={paste} />
   </>;
 }
@@ -109,7 +111,7 @@ function Rules({ value, set }: { value: Settings['checks']; set: Set }) {
 
 /** 浅色、深色主题下的样子。深色的颜色是自动换算的，存之前先看一眼 */
 function Preview({ s }: { s: Settings }) {
-  const x = { accent: HEX.test(s.accent) ? s.accent : ACCENT, colors: s.colors.length && s.colors.every(c => HEX.test(c)) ? s.colors : CHART_COLORS };
+  const x = lookOf({ accent: HEX.test(s.accent) ? s.accent : ACCENT, palette: s.palette, colors: s.colors.every(c => HEX.test(c)) ? s.colors : [] });
   return (
     <div className="st-pv" role="img" aria-label="配色预览">
       {([['light', '浅色'], ['dark', '深色']] as const).map(([mode, name]) => (

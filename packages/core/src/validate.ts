@@ -1,5 +1,6 @@
 // 配置校验：浏览器里的引擎和配置服务用同一份规则。服务端在每次提交前校验完整配置，不信任客户端。
 // 错误信息会列出可用的取值，人能看懂，AI 也能据此自我修正。
+import { PALETTE_NAMES } from './color';
 import { expandControl, inScope, type PlacedControl } from './controls';
 import { defaultWidth, MAX_H, MIN_H } from './layout';
 import { additive, additiveOverTime, derived, NATURE_NAME, refsOf, TIME_AGG_NAME } from './measure';
@@ -356,10 +357,11 @@ function checkDashboard(id: string, d: Dashboard, cat: Catalog) {
   if (!optText(d.desc, 200)) fail(`看板 ${id} 的 desc 最多 200 字`);
   datasetOf(cat.conf, d.dataset);
   const at = `看板「${d.title}」`;
-  const bad = Object.keys(d).filter(k => !['title', 'desc', 'dataset', 'controls', 'tabs', 'widgets', 'canvas', 'refresh', 'access', 'mobile'].includes(k));
+  const bad = Object.keys(d).filter(k => !['title', 'desc', 'dataset', 'controls', 'tabs', 'widgets', 'canvas', 'palette', 'refresh', 'access', 'mobile'].includes(k));
   if (bad.length) fail(`${at}有不支持的属性：${bad.join('、')}`);
   if (!Array.isArray(d.widgets) || d.widgets.length > MAX_WIDGETS) fail(`${at}最多 ${MAX_WIDGETS} 个组件`);
   if (d.canvas != null && d.canvas !== 'grid' && d.canvas !== 'free') fail(`${at}的 canvas 只能是 grid（自动对齐）或 free（自由摆放）`);
+  if (d.palette != null && !Object.hasOwn(PALETTE_NAMES, d.palette)) fail(`${at}的 palette 只能是 ${Object.keys(PALETTE_NAMES).join('、')}`);
   if (d.access != null && d.access !== 'user' && d.access !== 'menu') fail(`${at}的 access 只能是 user（按数据权限）或 menu（只按菜单）`);
   if (d.refresh != null && !(Number.isInteger(d.refresh) && d.refresh >= 5 && d.refresh <= 86400)) fail(`${at}的 refresh（自动刷新间隔）应为 5–86400 秒`);
   const tabs = d.tabs ?? [];

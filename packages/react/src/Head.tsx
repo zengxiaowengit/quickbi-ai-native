@@ -1,12 +1,13 @@
 // 标题区：标题、草稿状态、数据截至、自动刷新、数据范围、收藏、分享、导出、全屏；编辑时上方多一条编辑工具栏。
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import type { DateInfo, Engine } from '@anbi/core';
+import { lookOf, type DateInfo, type Engine } from '@anbi/core';
 import { addTab } from './canvas/Tabs';
 import { useStage } from './canvas/stage';
 import { useEditing, useEngine, useSide, useUI, type MenuEntry } from './context';
 import { setsOf } from './data';
 import { when } from './edit/kit';
 import { Icon } from './icons';
+import { Palettes } from './Palettes';
 import { Popover } from './Popover';
 import { NoAccess, ScopeChip } from './scope';
 import { ShareNote } from './Share';
@@ -121,6 +122,7 @@ export function EditBar() {
       <Tool icon={<Icon.plus />} label="加组件" on={lib} onClick={() => (lib ? setSide('boards') : setSide('library'))} />
       <Tool icon={<Icon.tab />} label="加页签" onClick={() => void addTab(ui, d.tabs ?? [])} />
       <Tool icon={<Icon.tidy />} label="自动排版" title="重新排整齐，可以撤销" onClick={() => void ui.act('auto_layout')} />
+      <PaletteTool />
       <Tool icon={<Icon.gear />} label="看板设置" onClick={() => ui.panel({ kind: 'board', id: e.state.dash })} />
       <Tool icon={<Icon.more />} label="更多" menu onClick={ev => ui.menu(ev.currentTarget, more)} />
       <span className="gap" />
@@ -131,6 +133,16 @@ export function EditBar() {
     </div>
   );
 }
-function Tool({ icon, label, title, on, menu, onClick }: { icon: ReactNode; label: string; title?: string; on?: boolean; menu?: boolean; onClick(ev: MouseEvent<HTMLElement>): void }) {
-  return <button className="eb-t" title={title ?? label} aria-pressed={on} aria-haspopup={menu || undefined} onClick={onClick}>{icon}<span>{label}</span></button>;
+/** 选配色：点一套马上换上，看着看板挑；和别的修改一样能撤销 */
+function PaletteTool() {
+  const e = useEngine(), ui = useUI(), [el, setEl] = useState<HTMLElement | null>(null);
+  return <>
+    <Tool icon={<Icon.palette />} label="配色" menu open={!!el} onClick={ev => { const t = ev.currentTarget; setEl(x => (x ? null : t)); }} />
+    {el && <Popover anchor={el} label="配色" onClose={r => { if (r) el.focus(); setEl(null); }}>
+      <Palettes label="图表配色" value={e.board().palette} colors={e.settings.colors} follow={lookOf(e.settings).palette} onPick={v => void ui.act('update_dashboard', { palette: v ?? 'default' })} />
+    </Popover>}
+  </>;
+}
+function Tool({ icon, label, title, on, menu, open, onClick }: { icon: ReactNode; label: string; title?: string; on?: boolean; menu?: boolean; open?: boolean; onClick(ev: MouseEvent<HTMLElement>): void }) {
+  return <button className="eb-t" title={title ?? label} aria-pressed={on} aria-haspopup={menu || undefined} aria-expanded={open} onClick={onClick}>{icon}<span>{label}</span></button>;
 }

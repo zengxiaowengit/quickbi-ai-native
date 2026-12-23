@@ -1,6 +1,7 @@
 // 修改类命令：改目录、看板、组件、数据集。改的都是草稿，发布后看的人才能看到；都能撤销，每一步都有历史版本。
 import { checkBoard, type Problem } from '../check';
 import { RULES } from '../check-rules';
+import { PALETTE_NAMES } from '../color';
 import { expandControl } from '../controls';
 import { docKey, DOC_NAMES, isSingle, MENU_KEY, parseKey, putDoc } from '../docs';
 import type { Engine } from '../engine';
@@ -10,7 +11,7 @@ import { changeDefault, swapDataset } from '../remap';
 import { A, I, N, O, S, type Schema } from '../schema';
 import { changeSettings, SETTING_KEYS, settingNotes, SETTINGS, settingsDiff } from '../settings';
 import { fromTemplate, TEMPLATES, type TemplateId } from '../templates';
-import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, Settings, WidgetDef } from '../types';
+import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, PaletteKey, Settings, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, ID_RE, MAX_WIDGETS } from '../validate';
 import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, fieldNames, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newId, putInMenu, randomId, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
@@ -24,6 +25,9 @@ const tabOf = (d: Dashboard, id: string): BoardTab => d.tabs?.find(t => t.id ===
 /** 命令里的页签参数：空字符串是页签上方的公共区 */
 const place = (d: Dashboard, w: WidgetDef, tab: string | undefined) => { if (tab) { tabOf(d, tab); w.tab = tab; } else delete w.tab; };
 const TAB_ARG = S('页签 id，空字符串是页签上方的公共区');
+const PALETTE = S(`图表配色：default 跟随系统设置，${Object.entries(PALETTE_NAMES).map(([k, t]) => `${k} ${t}`).join('，')}`, { enum: ['default', ...Object.keys(PALETTE_NAMES)] });
+/** 看板存的配色；跟随系统设置时不存 */
+const paletteOf = (e: Engine, v: PaletteKey | 'default' | undefined): PaletteKey | undefined => (v === 'custom' && !e.settings.colors.length ? fail('公司配色还没有填，请管理员在系统设置里填，或者换一套') : v === 'default' ? undefined : v);
 const ACCESS_DESC = 'user 用打开人自己的账号查，按他的数据权限（默认）；menu 用公共账号查，能打开的人看到的数都一样（要有用公共账号查数的权限）';
 /** 控件所在的列表：看板自己的，或者某个页签的。看板没有写 controls 时先按默认值补上 */
 function controlList(e: Engine, d: Dashboard, tab: string | null): (string | Control)[] {
@@ -103,20 +107,20 @@ export const editCommands: Record<string, CommandDef> = {
   create_dashboard: {
     kind: 'edit', board: false, title: '新建看板',
     desc: '新建看板草稿并打开。template 按数据集自动生成一个能用的再改：overview 总览、topic 专题（分析、明细两个页签）、detail 明细查询；或用 widgets 一次给全；或先建空的再 add_widget。',
-    params: O({ id: S('英文短 id，可省略'), title: S('标题，1–30 字'), desc: S('说明'), dataset: S('默认数据集 id'), folder: FID, template: S('模板', { enum: Object.keys(TEMPLATES) }), controls: CONTROLS, tabs: A(TAB, '页签'), widgets: WIDGETS, refresh: I('自动刷新间隔（秒）', 5, 86400), canvas: S('grid 自动对齐（默认）、free 自由摆放', { enum: ['grid', 'free'] }), access: S(ACCESS_DESC, { enum: ['user', 'menu'] }) }, ['title']),
+    params: O({ id: S('英文短 id，可省略'), title: S('标题，1–30 字'), desc: S('说明'), dataset: S('默认数据集 id'), folder: FID, template: S('模板', { enum: Object.keys(TEMPLATES) }), controls: CONTROLS, tabs: A(TAB, '页签'), widgets: WIDGETS, refresh: I('自动刷新间隔（秒）', 5, 86400), canvas: S('grid 自动对齐（默认）、free 自由摆放', { enum: ['grid', 'free'] }), palette: PALETTE, access: S(ACCESS_DESC, { enum: ['user', 'menu'] }) }, ['title']),
     say: a => a.title,
-    async run(a: { id?: string; title: string; dataset?: string; folder?: string; template?: TemplateId; widgets?: WidgetDef[]; tabs?: BoardTab[] } & Partial<Pick<Dashboard, 'desc' | 'controls' | 'refresh' | 'canvas' | 'access'>>, e) {
+    async run(a: { id?: string; title: string; dataset?: string; folder?: string; template?: TemplateId; widgets?: WidgetDef[]; tabs?: BoardTab[]; palette?: PaletteKey | 'default' } & Partial<Pick<Dashboard, 'desc' | 'controls' | 'refresh' | 'canvas' | 'access'>>, e) {
       const ds = e.dataset(a.dataset ?? (e.hasBoard() ? e.board().dataset : fail(`请指定 dataset。可用：${list(Object.keys(e.conf.datasets))}`)));
       if (a.template && a.widgets?.length) fail('template 和 widgets 只能用一个');
       if (a.access === 'menu') needSharedAccount(e, '新建用公共账号查数的看板');
-      const t = a.template ? fromTemplate(a.template, ds) : null;
+      const t = a.template ? fromTemplate(a.template, ds) : null, palette = paletteOf(e, a.palette);
       const id = e.edit(c => {
         const id = a.id ?? randomId('board', c.dashboards);
         if (!ID_RE.test(id)) fail('id 只能用字母开头的英文、数字、下划线、短横线');
         if (Object.hasOwn(c.dashboards, id)) fail(`看板 id ${id} 已存在`);
         if (!c.menu.length) c.menu.push({ id: 'f1', title: '我的看板', items: [] });
         const fid = a.folder ?? e.folderOf(e.state.dash)?.id ?? c.menu[0].id, tabs = (a.tabs ?? t?.tabs)?.map((x, i) => ({ ...x, id: x.id || `t${i + 1}` })), controls = a.controls ?? t?.controls;
-        const d: Dashboard = c.dashboards[id] = { title: a.title.trim(), ...(a.desc && { desc: a.desc }), dataset: ds.id, ...(controls && { controls }), ...(tabs?.length && { tabs }), ...(a.canvas && { canvas: a.canvas }), ...((a.refresh ?? t?.refresh) && { refresh: a.refresh ?? t?.refresh }), ...(a.access && { access: a.access }), widgets: [] };
+        const d: Dashboard = c.dashboards[id] = { title: a.title.trim(), ...(a.desc && { desc: a.desc }), dataset: ds.id, ...(controls && { controls }), ...(tabs?.length && { tabs }), ...(a.canvas && { canvas: a.canvas }), ...(palette && { palette }), ...((a.refresh ?? t?.refresh) && { refresh: a.refresh ?? t?.refresh }), ...(a.access && { access: a.access }), widgets: [] };
         putInMenu(c, id, fid);
         (a.widgets ?? t?.widgets ?? []).forEach(w => e.addWidget(d.widgets, w, c, ds.id));
         return id;
@@ -127,15 +131,15 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   update_dashboard: {
-    kind: 'edit', title: '修改看板', desc: '改看板的标题、说明、目录位置、自动刷新、权限方式、画布、手机显示。dataset 只换默认数据集，现有组件不变；要一起换用 swap_dataset。',
+    kind: 'edit', title: '修改看板', desc: '改看板的标题、说明、目录位置、配色、自动刷新、权限方式、画布、手机显示。dataset 只换默认数据集，现有组件不变；要一起换用 swap_dataset。',
     params: O({
       dashboard: DID, title: S('新标题'), desc: S('说明'), folder: FID, index: I('在目录里的位置', 0, 200), dataset: S('默认数据集 id'), controls: CONTROLS, refresh: I('自动刷新间隔（秒），0 表示关闭', 0, 86400),
-      access: S(ACCESS_DESC, { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐、free 自由摆放', { enum: ['grid', 'free'] }),
+      access: S(ACCESS_DESC, { enum: ['user', 'menu'] }), canvas: S('grid 自动对齐、free 自由摆放', { enum: ['grid', 'free'] }), palette: PALETTE,
       mobile: { ...O({ order: A(S('组件 id'), '手机上的组件顺序'), hidden: A(S('组件 id'), '手机上不显示的组件') }), brief: { type: 'object', description: '手机显示 { order?: 组件 id 顺序, hidden?: 不显示的组件 id }' } }
     }),
-    say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}：${[a.title && '标题', a.desc != null && '说明', a.controls && '查询控件', (a.folder || a.index != null) && '位置', a.dataset && '默认数据集', a.refresh != null && '自动刷新', a.access && '权限方式', a.canvas && '画布方式', a.mobile && '手机显示'].filter(Boolean).join('、')}`,
-    run(x: { dashboard?: string; folder?: string; index?: number } & Partial<Dashboard>, e) {
-      const a = { ...x, dashboard: x.dashboard ?? e.state.dash };
+    say: (a, e) => `${title(e, a.dashboard ?? e.state.dash)}：${[a.title && '标题', a.desc != null && '说明', a.controls && '查询控件', (a.folder || a.index != null) && '位置', a.dataset && '默认数据集', a.refresh != null && '自动刷新', a.access && '权限方式', a.canvas && '画布方式', a.palette && `配色「${a.palette === 'default' ? '跟随系统' : PALETTE_NAMES[a.palette as PaletteKey]}」`, a.mobile && '手机显示'].filter(Boolean).join('、')}`,
+    run(x: { dashboard?: string; folder?: string; index?: number; palette?: PaletteKey | 'default' } & Partial<Omit<Dashboard, 'palette'>>, e) {
+      const a = { ...x, dashboard: x.dashboard ?? e.state.dash }, palette = paletteOf(e, a.palette);
       e.board(a.dashboard);
       if (a.access === 'menu' && e.conf.dashboards[a.dashboard].access !== 'menu') needSharedAccount(e, '把看板改成用公共账号查数');
       e.edit(c => {
@@ -146,6 +150,7 @@ export const editCommands: Record<string, CommandDef> = {
         if (a.controls) d.controls = a.controls;
         if (a.refresh != null) a.refresh ? (d.refresh = a.refresh) : delete d.refresh;
         if (a.access) a.access === 'menu' ? (d.access = 'menu') : delete d.access;
+        if (a.palette) palette ? (d.palette = palette) : delete d.palette;
         // 换成自由摆放时，把现在的位置固定下来，画面不变
         if (a.canvas && a.canvas !== (d.canvas ?? 'grid')) {
           for (const t of [null, ...(d.tabs ?? []).map(t => t.id)]) setRects(d, layoutRects(areaWidgets(d, t), e.types, d.canvas));
@@ -159,7 +164,7 @@ export const editCommands: Record<string, CommandDef> = {
           putInMenu(c, a.dashboard, fid, a.index);
         }
       });
-      return a.dashboard === e.state.dash && Object.keys(a).some(k => !['dashboard', 'title', 'desc', 'folder', 'index'].includes(k)) ? 'page' : 'chrome';
+      return a.dashboard === e.state.dash && Object.keys(a).some(k => !['dashboard', 'title', 'desc', 'folder', 'index', 'palette'].includes(k)) ? 'page' : 'chrome';
     }
   },
   copy_dashboard: {

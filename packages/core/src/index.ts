@@ -7,7 +7,7 @@ export { renameWidget, swapDataset } from './remap';
 export { fromTemplate, starter, TEMPLATES, type TemplateId } from './templates';
 export type { BoardCheck, Problem } from './check';
 export { initLevel, LEVELS, RULES } from './check-rules';
-export { CHART_COLORS, closeColors, colorCss, colorVars, contrast, eightColors, HEX } from './color';
+export { CHART_COLORS, closeColors, colorCss, colorVars, contrast, eightColors, HEX, lookOf, PALETTE_NAMES, paletteColors, PALETTES, type Look } from './color';
 export { changeSettings, checkSettings, DEFAULT_SETTINGS, resolveSettings, SETTING_GROUPS, SETTING_KEYS, SETTINGS, settingNotes, settingsDiff, settingText, shareDaysOf, type SettingDef, type SettingGroup, type SettingKey } from './settings';
 export { COLS, GAP, ROW, MIN_W, MIN_H, MAX_H, snapX, snapY, overlaps, areaWidgets, autoLayout, defaultHeight, fitGap, layoutHeight, layoutRects, mobileOrder, moveRects, type Rect, type Rects } from './layout';
 export { boardControls, controlLabel, expandControl, inScope, mapField, mapFilter, type PlacedControl } from './controls';

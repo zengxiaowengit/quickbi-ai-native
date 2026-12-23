@@ -1,7 +1,7 @@
 // 展示端入口组件。接入方只需要：createEngine(...) 得到引擎，然后 <Anbi engine={engine} />。
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Engine, ThemeMode } from '@anbi/core';
-import { colorCss, docTitle, docOf } from '@anbi/core';
+import { colorCss, docTitle, docOf, lookOf } from '@anbi/core';
 import { Board } from './canvas/Board';
 import { PhoneFrame, PreviewBar } from './canvas/Phone';
 import { SelectBar } from './canvas/SelectBar';
@@ -49,7 +49,7 @@ export function Anbi(p: AnbiProps) {
 type Toast = { msg: string; action?: { label: string; run(): void }; n: number };
 
 function Shell(p: AnbiProps) {
-  const e = useEngine(), s = e.state, [root, setRoot] = useState<HTMLDivElement | null>(null), mode = p.theme ?? e.theme, css = colorCss(e.settings), colors = useColors(root, mode + css), brand = p.brand ?? e.settings.brand;
+  const e = useEngine(), s = e.state, [root, setRoot] = useState<HTMLDivElement | null>(null), mode = p.theme ?? e.theme, css = colorCss(lookOf(e.settings, e.hasBoard() ? e.board().palette : undefined)), colors = useColors(root, mode + css), brand = p.brand ?? e.settings.brand;
   const [toast, setToast] = useState<Toast | null>(null), [menu, setMenu] = useState<{ anchor: Anchor; items: MenuEntry[] } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [panel, setPanel] = useState<Panel | null>(null), [ask, setAsk] = useState<{ o: ConfirmRequest; done(ok: boolean): void } | null>(null);
   const confirm = useCallback((o: ConfirmRequest) => new Promise<boolean>(resolve => setAsk({ o, done: ok => { setAsk(null); resolve(ok); } })), []);
