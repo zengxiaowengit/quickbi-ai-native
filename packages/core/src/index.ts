@@ -23,7 +23,7 @@ export { docKey, parseKey, docsOf, docOf, putDoc, fromDocs, docTitle, MENU_KEY, 
 export { createMemoryStore, type MemoryStore } from './memory-store';
 export { createHttpStore } from './http-store';
 export { createHttpSource } from './http-source';
-export { readEvents } from './http';
+export { readEvents, type HttpOptions } from './http';
 export { errorForModel, forModel, layerTools, unwrapCall } from './for-model';
 export { AI_GUIDE, AI_PROMPTS } from './ai-guide';
 export { checkShare, resolveShare, shareConfig, openShare, embedCode, NOT_YOURS, SHARE_BOARD, SHARE_PREFIX } from './share';

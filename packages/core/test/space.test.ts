@@ -175,3 +175,14 @@ describe('平台管理员和看报表的人', () => {
     expect([e.noRows('fund', 'fund'), (await viewer({ detail: true })).noRows()]).toEqual(['', '']);
   });
 });
+
+test('启动时自动打开的看板，显示出来才记一次；之后每次打开都记', async () => {
+  const seen: string[] = [], mine = store.as(PEOPLE.chen), e = await createEngine({ store: { ...mine, track: x => { seen.push(`${x.type} ${x.board}`); } }, user: PEOPLE.chen, source }, 'fund');
+  // 页面停在空间设置里：没有看到看板
+  expect(seen).toEqual([]);
+  e.shown(); e.shown();
+  expect(seen).toEqual(['open fund']);
+  await e.run('open_dashboard', { dashboard: 'total' });
+  e.shown();
+  expect(seen).toEqual(['open fund', 'open total']);
+});

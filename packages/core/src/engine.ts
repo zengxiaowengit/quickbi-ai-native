@@ -128,6 +128,8 @@ export class Engine {
   private syncAgain = false;
   /** 打开看板时正在准备的那个：查日期范围、下拉取值要说明是哪个看板 */
   private opening = '';
+  /** 启动时自动打开、还没有显示出来的看板 */
+  private unseen = '';
   /** 最近一次刷新：at 之前的缓存结果不能再用；floor 是自动刷新时允许的缓存时间，很多人开着同一个看板时不会各查各的 */
   private fresh: { at: number; floor: number } | null = null;
   /** edit() 每产生一条撤销记录加一，用来判断命令是否真的改了配置 */
@@ -159,7 +161,7 @@ export class Engine {
     this.state.favorites = prefs?.favorites ?? [];
     this.state.theme = prefs?.theme;
     const id = dashboard && Object.hasOwn(this.conf.dashboards, dashboard) ? dashboard : this.firstDashboard();
-    if (id) await this.openBoard(id);
+    if (id) { await this.enter(id); this.open(id); this.unseen = id; }
     if (this.live && this.store.subscribe) this.unsub = this.store.subscribe(ev => { void this.onRemote(ev); });
     this.emit('page');
   }
@@ -474,7 +476,7 @@ export class Engine {
   requestKey(def: WidgetDef) {
     // 样式、位置只影响显示，改它们不重新取数；改显示名要重新生成列名
     const { style: st, x: _x, y: _y, w: _w, h: _h, title: _t, tab: _tab, ...w } = this.eff(def), { hidden: _hd, open: _o, ...v } = this.vs(def.id);
-    return JSON.stringify([w, st?.names, this.conditions(this.eff(def)), v, this.state.nonce, this.dataset(this.dsOf(w).id)]);
+    return JSON.stringify([w, st?.names, this.conditions(this.eff(def)), v, this.state.nonce, this.dataset(this.dsOf(w).id), this.state.mine]);
   }
 
   // ———————————————————— 格式化 ————————————————————
@@ -577,6 +579,7 @@ export class Engine {
   open(id: string, tab?: string) {
     const s = this.state, prev = s.dash && this.conf.dashboards[s.dash]?.dataset, same = id === s.dash;
     s.dash = id;
+    this.unseen = '';
     const d = this.board(id), ds = this.dataset(d.dataset), all = this.allControls(), main = this.mainDate(), daily = !!prev && !!this.conf.datasets[prev]?.realtime;
     Object.assign(s, { tab: tab ?? (same ? s.tab : '') , ranges: {}, link: null, widgets: {}, dialog: null, selected: [] });
     if (tab && !d.tabs?.some(t => t.id === tab)) fail(`看板「${d.title}」没有页签 ${tab}。可用：${(d.tabs ?? []).map(t => `${t.id}（${t.title}）`).join('、') || '（没有页签）'}`);
@@ -640,6 +643,8 @@ export class Engine {
       if (f) this.state.filters.push({ ...f, control: c.id });
     }
   }
+  /** 看板显示到页面上时调用。启动时自动打开的看板，这时才记一次打开：页面停在空间设置、链接打不开时，人并没有看到它 */
+  shown() { if (this.unseen) { this.unseen = ''; this.track({ type: 'open', board: this.state.dash }); } }
   async openBoard(id: string, tab?: string) { await this.enter(id); this.open(id, tab); this.track({ type: 'open', board: id }); }
   /** 打开前的准备：取到用到的数据集的日期范围 */
   async enter(id: string) {

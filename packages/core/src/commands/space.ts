@@ -171,13 +171,14 @@ export const spaceCommands: Record<string, CommandDef> = {
     run(a: { user: string; dashboard?: string; dataset?: string }, e) { const id = a.dashboard ?? e.state.dash; e.board(id); return svc(e).accessCheck(a.user, id, a.dataset); }
   },
   list_access_log: {
-    kind: 'read', rare: true, board: false, title: '查看访问记录', desc: '谁在什么时候打开、查询、导出、分享了什么，用哪个账号、当时能看多大范围。空间超管看本空间的，搭建人看自己的和自己建的看板的。before 写上一页最后一条的 id 往前翻。',
-    params: O({ user: S('工号'), dashboard: DID, action: S('做了什么', { enum: ['open', 'query', 'export', 'share', 'check'] }), before: S('从哪条往前'), limit: I('条数，默认 50', 1, 200) }),
+    kind: 'read', rare: true, board: false, title: '查看访问记录', desc: '谁在什么时候打开、查询、导出、分享了什么，用哪个账号、当时能看多大范围。空间超管看本空间的，搭建人看自己的和自己建的看板的。平台管理员写 all 看全部空间的。before 写上一页最后一条的 id 往前翻。',
+    params: O({ user: S('工号'), dashboard: DID, action: S('做了什么', { enum: ['open', 'query', 'export', 'share', 'check'] }), before: S('从哪条往前'), all: B('全部空间的，平台管理员才能用'), limit: I('条数，默认 50', 1, 200) }),
     say: (a, e) => [a.user, a.dashboard && title(e, a.dashboard)].filter(Boolean).join('，'),
-    run: (a: Omit<LogQuery, 'board' | 'all'> & { dashboard?: string }, e) => {
+    run: (a: Omit<LogQuery, 'board'> & { dashboard?: string }, e) => {
       if (!e.canEdit && !e.canAdmin) fail('空间的成员才能查看访问记录');
-      const { dashboard, ...q } = a;
-      return svc(e).log({ ...q, ...(dashboard && { board: dashboard }), ...(e.canAdmin && !e.canEdit && { all: true }) });
+      if (a.all && !e.canAdmin) fail('平台管理员才能看全部空间的访问记录');
+      const { dashboard, all, ...q } = a;
+      return svc(e).log({ ...q, ...(dashboard && { board: dashboard }), ...((all || (e.canAdmin && !e.canEdit)) && { all: true }) });
     }
   },
   set_preview_scope: {

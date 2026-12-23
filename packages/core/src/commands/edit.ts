@@ -33,7 +33,7 @@ const DETAIL = B('允许看报表的人看明细、导出。只影响“大家�
 /** 新看板的日期条件：空间设了默认时间范围的用它，没设过按最近 30 天。实时数据照旧看当天 */
 function firstControls(e: Engine, ds: Dataset, cs: (string | Control)[] | undefined): (string | Control)[] | undefined {
   if (!e.conf.space || ds.realtime) return cs;
-  const list = cs ?? e.controls(null).map(({ tab: _t, ...c }) => (c.kind === 'date' && c.id === 'date' && !c.default ? 'date' : c.field === c.id && c.kind === 'select' ? c.id : c));
+  const list = cs ?? e.settings.controls.filter(c => c === 'date' || Object.hasOwn(ds.dims, c));
   return list.map(c => (c === 'date' ? { id: 'date', kind: 'date', default: { preset: e.conf.space!.defaults?.range ?? 'last30' } } : c));
 }
 /** 控件所在的列表：看板自己的，或者某个页签的。看板没有写 controls 时先按默认值补上 */

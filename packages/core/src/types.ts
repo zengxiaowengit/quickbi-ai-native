@@ -597,7 +597,7 @@ export interface SpaceInfo {
   /** 当前用户在里面的角色；平台管理员看全部空间时，不是成员的没有 */
   role?: Role;
   /** 下面这些只有平台管理员看得到 */
-  account?: string; source?: string; owners?: string[]; members?: number; boards?: number; published?: number;
+  account?: string; source?: string; owners?: Person[]; members?: number; boards?: number; published?: number;
 }
 /** 平台管理员建空间、改空间时能改的 */
 export interface SpacePatch { title?: string; kind?: SpaceDoc['kind']; desc?: string; account?: string; on?: boolean; owners?: Person[] }
