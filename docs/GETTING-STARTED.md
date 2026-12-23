@@ -5,7 +5,7 @@
 | 我想… | 要做的 | 见 |
 |---|---|---|
 | 先看看效果 | `pnpm install && pnpm dev` | [1](#1-本地跑起来) |
-| 接我们自己的 StarRocks、配置库和登录 | 填环境变量；要改拼装时看示例 | [2](#2-接自己的环境) |
+| 接我们自己的 StarRocks、配置库、登录和用户角色 | 填环境变量；要改拼装时看示例 | [2](#2-接自己的环境) |
 | 建数据集和看板 | 在界面上点，或者让 AI 建 | [3](#3-建数据集和看板) |
 | 页面里的 AI 助手用真模型（通义、DeepSeek、GLM、Claude 等） | 设两三个环境变量 | [4](#4-页面里的-ai-助手) |
 | 让支持 MCP 的 AI 客户端操作 BI | 复制一个地址或一条命令 | [5](#5-让外部-ai-操作-bimcp) |
@@ -25,56 +25,87 @@ pnpm dev          # http://localhost:5181
 ```
 
 - 自带模拟数仓和几个示例看板，不需要连 StarRocks。
-- 地址加 `?user=viewer` 是只读用户，加 `?user=analyst` 是另一个能编辑的用户，可以开两个窗口看实时同步；`?user=region` 只能看和改一个看板，`?user=partner` 只能看、不能导出。
-- `?user=east` 只能看华东大区和三个分公司，`?user=newcomer` 还没有分配数据范围：两个人打开“营业部经营”看到的不一样，打开“公司日报”（用公共账号查）看到的一样。
+- 地址加 `?user=` 换身份，可以开两个窗口看实时同步：
+
+  | 身份 | 是谁 |
+  |---|---|
+  | `demo`（默认） | 平台管理员，也是统一空间的超管 |
+  | `analyst` | 统一空间的搭建人，只能用分到的表 |
+  | `region` | 部门空间的超管 |
+  | `viewer` | 看报表的人，全部数据都能看 |
+  | `east` | 看报表的人，只能看华东大区和三个分公司 |
+  | `newcomer` | 看报表的人，还没有数据权限 |
+  | `partner` | 看报表的人，只有一个看板 |
+
+- `east` 和 `newcomer` 打开“各看各的”看板，看到的不一样；打开“大家看一样的”看板，看到的一样。
 - 根目录的 `.mcp.json` 已经配好了本地服务（`anbi`）：用支持项目级 MCP 配置的客户端（如 Claude Code）打开这个仓库，确认启用后就能直接查数、改本地看板（要先 `pnpm dev`）。
 
 ## 2. 接自己的环境
 
-接入方做一次。示例服务端在 `examples/sales-demo/server/app.ts`，要换的只有三处：
+接入方做一次。示例服务端在 `examples/sales-demo/server/app.ts`，要换的有四处：
 
 ```ts
-// 完整的生产拼装见 examples/sales-demo/server/production.ts，大多数情况填环境变量就够了（第 8 步）。下面是最少要接的三处
-import { createApi, createDataService, createGatewayMeta, createHttpDict, createRepo, createScopeSource, createStarRocks, fileCopy, mysqlDb, openSqlite } from '@anbi/server';
+// 完整的生产拼装见 examples/sales-demo/server/production.ts，大多数情况填环境变量就够了（第 8 步）。下面是要接的四处
+import { createApi, createDataService, createGatewayMeta, createHttpDict, createRepo, createRoles, createRules, createStarRocks, fileCopy, httpRoles, mysqlDb, openSqlite } from '@anbi/server';
 import mysql from 'mysql2/promise';
 
 // ① 配置库：单机用 SQLite 文件；多副本用 MySQL
 const repo = await createRepo(openSqlite('/data/anbi.db'));   // 或 createRepo(mysqlDb(pool))
-const { settings } = repo;                                     // 系统设置：超时、并发、缓存这些，管理员在界面上改
+const { settings } = repo;                                     // 系统设置：超时、并发、缓存这些，平台管理员在界面上改
 
-// ② 取数：以打开人自己的 StarRocks 账号查，行列权限由 StarRocks 生效。密码、令牌都从环境变量来
+// ② 取数：搭建人用自己的 StarRocks 账号，看报表的人用空间账号。密码、令牌都从环境变量来
 const sr = createStarRocks({
   fe: ['fe1:9030', 'fe2:9030'], connect: mysql.createConnection,
-  service: { user, password },                        // 只用来登录和切换身份（要有 IMPERSONATE 权限）
-  platform: { user: 'anbi_public' },                  // 公共账号：“只按菜单”的看板用它查
-  account: u => u.id,                                 // 登录人对应的 StarRocks 账号，默认同名
+  service: { user, password },                        // 只用来登录和切换到搭建人（要有 IMPERSONATE 权限）
+  accounts: { anbi_main: mainPassword },              // 空间账号：名字和密码。每个空间用一个，空间设置里只写名字
+  rules: { user: rulesUser, password: rulesPassword }, // 只读权限表的账号
+  account: u => u.id,                                 // 搭建人对应的 StarRocks 账号，默认同名
   settings
 });
 // 下面三个可以先不接：没有网关时填表名读表结构，没有字典时用数据集里写的枚举
 const meta = createGatewayMeta({ url: gatewayUrl, token: u => tokenOf(u), copy: fileCopy('/data/gateway') });
 const dict = createHttpDict({ url: dictUrl, appCode, secret, copy: fileCopy('/data/dict') });
-const data = createDataService(repo, { execute: sr.execute, meta, dict, settings, scope: createScopeSource({ execute: sr.execute, meta, settings }) });
 
-// ③ 当前用户：沿用你们现有的登录态，从请求里拿到用户即可
+// ③ 谁能看什么：用户角色从管理控制台读，每个人能看哪些行从 StarRocks 的权限表读
+const roles = createRoles(repo, httpRoles({ url: consoleUrl, appCode, secret }));   // 先不接就写 createRoles(repo, undefined)
+const rules = createRules({ read: sr.rules });
+const data = createDataService(repo, { execute: sr.execute, roles, rules, meta, dict, settings });
+
+// ④ 当前用户：沿用你们现有的登录态，从请求里拿到用户即可
 const api = createApi({
   repo, data,
   auth: req => userFromSession(req),                 // 返回 null → 401
-  authorize: (user, action) => action === 'ai' || isEditor(user)   // edit：能不能改配置；ai：能不能用 AI 接口
+  admin: user => user.id === 'admin001',              // 保底的平台管理员，其他人在系统设置里加
+  accounts: [{ name: 'anbi_main', source: '数据中台' }]   // 新建空间时能选的空间账号
 });
 ```
 
-- 查数只有两种账号：打开人自己的账号，或者给 ANBI 的公共账号。切换身份失败就不查，不会用服务账号代查。细节见 [对接数据平台](ARCHITECTURE.md#对接数据平台) 和 [StarRocks 注意事项](ARCHITECTURE.md#starrocks-注意事项)。
+- 切换身份失败就不查，不会用服务账号代查。空间账号只授权读推到这个空间的表，敏感字段照样打码。细节见 [对接数据平台](ARCHITECTURE.md#对接数据平台) 和 [StarRocks 注意事项](ARCHITECTURE.md#starrocks-注意事项)。
 - 前端不发 SQL，只发结构化请求；服务端按数据集白名单生成 SQL。
-- 数据权限不在本系统判断。`authorize` 管能做什么操作，`visible` 管能看哪些看板，见 [权限](ARCHITECTURE.md#权限)。
+- 没接管理控制台时，登录的人都能打开已发布的看板，不能用“大家看一样的”数据集。没接权限表时，“各看各的”查不出数。见 [权限](ARCHITECTURE.md#权限)。
+
+**接好以后，先把空间设好：**
+
+1. 平台管理员打开“全部空间”，给统一空间选空间账号、指定超管；要部门空间就新建。
+2. 数据平台调接口把表推到空间。令牌在 `ANBI_SERVICE_TOKENS` 里配，只开放 `/spaces`：
+
+   ```bash
+   curl -X POST "https://<部署地址>/api/spaces/main/tables" -H "authorization: Bearer <服务令牌>" \
+     -H "content-type: application/json" -d '{"add":["ads_pub.branch_fund_di"],"note":"审批编号"}'
+   ```
+3. 空间超管在“空间设置”里加搭建人，把表分给他们。
+4. 看报表的人不用加进空间。发布看板时选用户角色，角色里的人就能看到。
 
 ## 3. 建数据集和看板
 
 两种方式结果一样，选顺手的：
 
-- **在界面上**：左下角“数据集” → 选表或写 SQL → 自动带出中文名、单位和口径 → 核对保存 → 点“用它新建看板”。看板上从左侧“组件库”拖图进来，双击改字段和样式。改完点“发布”，看的人才看到。
+- **在界面上**：左下角“数据集” → 从分到的表里选，或写 SQL → 自动带出中文名、单位和口径 → 核对保存 → 点“用它新建看板”。看板上从左侧“组件库”拖图进来，双击改字段和样式。改完点“发布”，选给哪些用户角色看，他们才看到。
 - **让 AI 建**：在页面助手或 Claude Code 里说“用 dw.ads_sales_d 建一个数据集，再建一个经营看板，放指标卡、趋势和区域排行”。AI 建好草稿，把链接给你，看过再发布。
 
-改坏了：左下角“历史版本”里恢复。大改之前在“全部快照”里记一次，出问题能整体回去。
+改坏了：左下角“历史版本”里恢复。大改之前请空间超管在“全部快照”里记一次，出问题能整体回去。
+
+数据集默认是“各看各的”：每个人只看到自己权限范围内的数。要让看的人都看到同一个数，请空间超管把数据集改成“大家看一样的”。规则见[空间和权限](功能说明/空间和权限.md)。
 
 ## 4. 页面里的 AI 助手
 
@@ -107,9 +138,9 @@ ANBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 ANBI_LLM_MODEL=qw
 
 模型要支持函数调用（tools）。助手每一步都靠调用工具完成，不支持的模型只能聊天，查不了数也改不了看板。
 
-原理：浏览器把请求发到本系统的 `/api/llm/...`（OpenAI 兼容是 `/api/llm/chat/completions`，Anthropic 是 `/api/llm/v1/messages`），服务端加上 Key 转发给上游，流式结果原样返回。只有能用 AI 接口的用户能调用，别的网站发来的请求会被拒绝。页面启动时读 `/api/me` 里的 `assistant`，按其中的 `protocol` 选适配器，自动换成模型助手（助手标题旁显示模型名）。
+原理：浏览器把请求发到本系统的 `/api/llm/...`（OpenAI 兼容是 `/api/llm/chat/completions`，Anthropic 是 `/api/llm/v1/messages`），服务端加上 Key 转发给上游，流式结果原样返回。登录的人都能调用，别的网站发来的请求会被拒绝。页面启动时读 `/api/me` 里的 `assistant`，按其中的 `protocol` 选适配器，自动换成模型助手（助手标题旁显示模型名）。
 
-自己写服务端时，对应的是 `createApi({ llm: { protocol, upstream, apiKey, model } })`。页面上用 `@anbi/ai/openai` 的 `createOpenAIAgent` 或 `@anbi/ai/claude` 的 `createClaudeAgent`，见 `examples/sales-demo/src/main.tsx`。业务口径（如“毛利指利润金额”）由管理员写在「系统设置 → AI」里，要换模型也在那里。别的接口格式：实现 `Agent` 接口（`send` / `reset` / `label`），工具执行用 `engineToolset(engine).run`。
+自己写服务端时，对应的是 `createApi({ llm: { protocol, upstream, apiKey, model } })`。页面上用 `@anbi/ai/openai` 的 `createOpenAIAgent` 或 `@anbi/ai/claude` 的 `createClaudeAgent`，见 `examples/sales-demo/src/main.tsx`。业务口径（如“毛利指利润金额”）由平台管理员写在「系统设置 → AI」里，要换模型也在那里。只和一个空间有关的，由空间超管写在「空间设置 → 给 AI 的说明」里。别的接口格式：实现 `Agent` 接口（`send` / `reset` / `label`），工具执行用 `engineToolset(engine).run`。
 
 ## 5. 让外部 AI 操作 BI（MCP）
 
@@ -124,7 +155,7 @@ ANBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 ANBI_LLM_MODEL=qw
 - **团队共享**：把面板里的 `.mcp.json` 放进代码仓库根目录，支持项目级 MCP 配置的客户端（如 Claude Code）打开项目时会提示启用。
 - **做报表的技能**：把仓库里的 `skills/anbi-report/` 整个目录装进 AI 平台的技能目录，AI 会按“先出设计稿、再建、检查、核对、交草稿”的步骤做。不装也能用，连接器自带简要规则。
 - **身份**：MCP 请求和页面请求一样经过 `auth`。部署在登录网关后面、要在系统外带认证头时，接入方给 `<Anbi connect={{ api: './api', header: 'Authorization: Bearer <令牌>' }}>`，面板给出的命令里就会带上这个头。
-- 连上之后可以直接说：“列出所有看板”“经营总览的销售趋势改成按周”“检查一下区域分析”。只读用户只拿到查看类工具。
+- 连上之后可以直接说：“列出所有看板”“经营总览的销售趋势改成按周”“检查一下区域分析”。看报表的人只拿到查看类工具。能进几个空间时，说“换到某某空间”就行。
 
 ## 6. 接到 Agent 平台或自己的 Agent（tools）
 
@@ -183,8 +214,8 @@ loop:
   ```
   MCP 调用时，`text` 在 `content` 里，整个对象在 `structuredContent` 里。
 - 追问（“那华南呢”）时把 `conversation` 传回来，上下文还在，一天内都能接着问。
-- `expires_days` 设结果页链接的有效天数，不传为永久有效。
-- 问数会话是只读的，改不了看板；数据按提问人的身份查，StarRocks 权限照常生效。业务口径写在「系统设置 → AI」里。
+- `expires_days` 设结果页链接的有效天数，1–90，不传是 30 天。
+- 问数会话是只读的，改不了看板；只能查提问人能打开的看板里用到的数据，范围和他打开看板时一样。业务口径写在「系统设置 → AI」里。
 
 **2. 显示结果页**（下游自己选）
 
@@ -193,7 +224,7 @@ loop:
 | 链接 | 用浏览器或 App 的 WebView 打开 `url` | 最快接入、原生 App、发到群里 |
 | iframe 嵌入 | 把 `embed` 放进页面。嵌入模式不显示顶栏；内容高度变化时向宿主发 `{ type: 'anbi:height', height }`，宿主据此调整 iframe 高度 | 自己的 H5 问数界面，图和对话排在一起 |
 
-结果页在手机上自动是手机布局；能筛选、联动、下钻、看数据。地址加 `theme=dark` 或 `theme=light` 固定主题。打开链接的人要能登录本系统（嵌进别的网站时，先在「系统设置 → 链接和嵌入」里加上那个网站），看到的数据按打开人自己的权限实时查，不是截图。
+结果页在手机上自动是手机布局；能筛选、联动、下钻、看数据。地址加 `theme=dark` 或 `theme=light` 固定主题。打开链接的人要能登录本系统（嵌进别的网站时，先在「系统设置 → 链接和嵌入」里加上那个网站），要能打开用到这些数据的看板，看到的数据按打开人自己的权限实时查，不是截图。
 
 ```js
 // 宿主页面：按嵌入页的内容调整 iframe 高度
@@ -204,11 +235,11 @@ addEventListener('message', e => {
 
 **3. 人在页面上分享**
 
-看板标题栏的“分享”按钮、组件菜单里的“分享”：选有效期，复制链接或嵌入代码。和 AI 用的是同一条 `share` 命令；AI 助手里说“把这个看板分享出去，三天有效”也可以。分享看板和组件时链接引用看板本身，看板改了分享页跟着变；看板删了链接就打不开了。
+看板标题栏的“分享”按钮、组件菜单里的“分享”：选有效期（默认 30 天，最长按系统设置，默认 90 天），复制链接或嵌入代码。没发布的看板不能分享；链接不带权限，打开的人要自己能看这个看板。和 AI 用的是同一条 `share` 命令；AI 助手里说“把这个看板分享出去，三天有效”也可以。分享看板和组件时链接引用看板本身，看板改了分享页跟着变；看板删了链接就打不开了。
 
 **整个系统嵌进别的系统**
 
-- iframe：地址是 `https://<部署地址>/#<看板 id>`。默认只允许同源页面嵌入，要嵌进别的网站时，管理员在「系统设置 → 链接和嵌入」里加上它的域名。
+- iframe：地址是 `https://<部署地址>/?space=<空间 id>#<看板 id>`。默认只允许同源页面嵌入，要嵌进别的网站时，平台管理员在「系统设置 → 链接和嵌入」里加上它的域名。
 - React 组件：自己就是 React 的系统直接用 `<Anbi engine={engine} theme="light" hash={false} />`，写法见 `examples/sales-demo/src/main.tsx`。
 
 ## 8. 上线
@@ -225,11 +256,19 @@ docker build -f deploy/Dockerfile -t <仓库>/anbi:<版本> .
 docker run --env-file anbi.env -p 8080:8080 --stop-timeout 45 <仓库>/anbi:<版本>
 ```
 
-1. 复制 `deploy/env.example` 为 `anbi.env` 填好：配置库、公司登录、StarRocks、谁能编辑。缺了哪些，启动时会一次列全。
+1. 复制 `deploy/env.example` 为 `anbi.env` 填好：配置库、公司登录、StarRocks、管理控制台。缺了哪些，启动时会一次列全。和权限有关的几项：
+
+   | 变量 | 说明 |
+   |---|---|
+   | `ANBI_ADMIN_USERS` | 保底的平台管理员，填工号。其他人在系统设置里加 |
+   | `ANBI_SR_SPACE_ACCOUNTS` | 空间账号，每行一个：`账号=密码@数据来源` |
+   | `ANBI_SR_RULES_USER`、`ANBI_SR_RULES_PASSWORD` | 只读权限表的账号。不填时“各看各的”查不出数 |
+   | `ANBI_CONSOLE_URL`、`ANBI_CONSOLE_APP_CODE`、`ANBI_CONSOLE_SECRET` | 管理控制台：用户角色、找人、登记看板。不填时登录的人都能打开已发布的看板 |
 2. 在公司 IAM 登记回调地址：`<页面地址>api/auth/callback`。
 3. 数据库账号没有建表权限时，先让 DBA 执行 `docker run --rm <镜像> node dist-server/main.js schema mysql` 打印的语句，并设 `ANBI_MIGRATE=off`。
 4. 探针：存活 `/health`，就绪 `/ready`。可以直接开多个副本，不用粘住会话。
-5. 管理员登录后打开目录底部的“系统设置”：产品名、配色、水印、能嵌入的网站、给 AI 的业务说明。以后要改也在这里，马上生效，不用重启。
+5. 从旧版本升级：先备份配置库，启动时自动升级。做了什么、升级后要人做什么，见[旧版本升级](ARCHITECTURE.md#旧版本升级)。
+6. 平台管理员登录后先按[第 2 步](#2-接自己的环境)把空间设好，再打开目录底部的“系统设置”：产品名、配色、水印、能嵌入的网站、给 AI 的业务说明。以后要改也在这里，马上生效，不用重启。
 
 演示模式能用的变量见 `examples/sales-demo/.env.example`。登录、权限、多副本、退出过程的细节见 [架构文档](ARCHITECTURE.md#部署)。
 
@@ -249,8 +288,13 @@ docker run --env-file anbi.env -p 8080:8080 --stop-timeout 45 <仓库>/anbi:<版
 | 分享链接的地址不对（内网地址、少了路径） | 同上，设置 `ANBI_PUBLIC_URL`；页面不在接口的上一级时，自己写服务端用 `createApi({ pageUrl })` |
 | 分享链接打开提示“链接已过期” | 分享时设了有效期，请分享人重新分享 |
 | 嵌入的 iframe 显示空白或拒绝连接 | 嵌入方的网站没有加到「系统设置 → 链接和嵌入」，或加了以后没刷新页面 |
-| 图上显示“在……上还没有任何取值，所以查出来是 0 行” | 数据权限里没有给这个人分配范围，不是表里没数据。去申请数据权限 |
+| 图上显示“你还没有……的数据权限，所以这里没有数据” | 权限表里没有给这个人登记范围，不是表里没数据。去申请数据权限 |
+| 图上显示“暂时读不到你的权限，所以先不出数” | 权限表读不到，或者没有配 `ANBI_SR_RULES_USER`。读不到权限时一律不查 |
+| 图上显示“……还没有登记过滤方式” | 请数仓登记这张表按什么过滤，不用过滤的也要写明 |
+| 有人说打不开看板、数不对 | 空间超管用“权限检查”，选人和看板，会写明停在哪一步、为什么 |
+| 看板发布了，别人看不到 | 发布时没有选他的用户角色，或者没选角色 |
 | 指标显示“—” | 这个指标是表里算好的比率或去重数，不能把多行合成一行。按说明换维度，或者改成公式、在底表上去重 |
-| 提示“StarRocks 账号”“公共账号”相关的错误 | 登录人没有对应的 StarRocks 账号，或者没有配公共账号。检查 `createStarRocks` 的 `account`、`platform` |
+| 提示“你还没有 StarRocks 账号” | 搭建人预览用本人的账号，请数据平台开通。看报表的人不需要 |
+| 提示“空间账号连不上” | 空间设置里的账号没有配密码，或者密码不对。检查 `ANBI_SR_SPACE_ACCOUNTS` |
 | MCP 里没有 `ask` 工具 | 服务端没有配置模型（`ANBI_LLM_URL`） |
 | 启动时打印 SQLite ExperimentalWarning | Node 24 的 `node:sqlite` 的提示，不影响使用 |

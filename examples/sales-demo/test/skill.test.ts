@@ -6,7 +6,7 @@ import { seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 
 /** 不是 ANBI 命令、但说明里要用的名字：CuteJ 的看图工具和它的配置、MCP 的合并工具、命令返回里的字段 */
-const OUTSIDE = ['vision_recognize', 'our', 'flash', 'vl', 'deepseek', 'v4_1', 'profile', 'run_command', 'help', 'args', 'command', 'anbi', 'report', 'data', 'access', 'url', 'board', 'notes', 'how', 'text', 'rule', 'fix', 'error', 'warn', 'tip', 'selected', 'usedBy', 'dateRange', 'null', 'true', 'yoy', 'pop', 'from', 'to', 'references', 'md', 'SKILL', 'key'];
+const OUTSIDE = ['vision_recognize', 'our', 'flash', 'vl', 'deepseek', 'v4_1', 'profile', 'run_command', 'help', 'args', 'command', 'anbi', 'report', 'data', 'url', 'board', 'notes', 'how', 'text', 'rule', 'fix', 'error', 'warn', 'tip', 'selected', 'usedBy', 'dateRange', 'null', 'true', 'yoy', 'pop', 'from', 'to', 'references', 'md', 'SKILL', 'key', 'confirm', 'errors', 'warnings'];
 
 const dir = new URL('../../../skills/anbi-report/', import.meta.url), files = ['SKILL.md', ...readdirSync(new URL('references/', dir)).map(f => `references/${f}`)];
 const docs = files.map(f => ({ name: f, text: readFileSync(new URL(f, dir), 'utf8') })), words = (s: string) => s.match(/[A-Za-z][A-Za-z0-9_]*/g) ?? [];

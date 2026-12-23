@@ -1,6 +1,6 @@
 # ANBI 架构说明
 
-ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数据接入、查看分析。数据和行列权限在 StarRocks，加工和就绪由数据平台负责，看板菜单权限在管理控制台。
+ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数据接入、查看分析。加工和就绪由数据平台负责。看板、数据集和成员按空间分开，搭报表的人的角色在 ANBI 的空间里配；看报表的人的角色在管理控制台配，每个人能看哪些行登记在 StarRocks 的权限表里，ANBI 查数时照着加条件。
 
 三条设计原则：
 
@@ -14,45 +14,48 @@ ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数�
 浏览器                                              服务端（Node）
 ┌──────────────────────────────────┐      ┌──────────────────────────────────────────┐
 │ @anbi/react  看板 · 编辑 · 导出     │ HTTP │ @anbi/server                               │
-│ @anbi/ai     页面助手              │◀────▶│  配置库   文档 · 版本 · 发布 · 审计              │──▶ MySQL / SQLite
-│ @anbi/core   引擎                  │ SSE  │  查询服务  校验 → SQL → 以本人账号执行            │──▶ StarRocks
+│ @anbi/ai     页面助手              │◀────▶│  配置库   空间 · 文档 · 版本 · 发布 · 审计        │──▶ MySQL / SQLite
+│ @anbi/core   引擎                  │ SSE  │  查询服务  权限 → 校验 → SQL → 加条件 → 执行      │──▶ StarRocks
 └──────────────────────────────────┘      │  元数据   表说明、口径、编码                    │──▶ 数据网关、平台字典
-                                          │  登录、菜单权限、访问记录、监控                  │──▶ 公司 IAM、管理控制台
+                                          │  登录、用户角色、访问记录、监控                  │──▶ 公司 IAM、管理控制台
       AI 客户端、Agent 平台、脚本 ──MCP / REST──▶│  AI 会话  每个会话一个没有界面的引擎               │
                                           └──────────────────────────────────────────┘
 ```
 
 | 包 | 内容 | 依赖 |
 |---|---|---|
-| `@anbi/core` | 引擎、76 条命令、21 种组件的取数和校验、口径计算、SQL 生成、排版、检查规则、给 AI 的规则 `AI_GUIDE` | 无 |
+| `@anbi/core` | 引擎、92 条命令、21 种组件的取数和校验、口径计算、SQL 生成、排版、检查规则、给 AI 的规则 `AI_GUIDE` | 无 |
 | `@anbi/react` | `<Anbi>`：看板、查询条件、编辑界面、组件渲染、导出 | core、React、ECharts |
 | `@anbi/ai` | `<Assistant>` 面板、`Agent` 接口、OpenAI 兼容和 Claude 两个适配器 | core、react；Claude 适配器另用 Anthropic SDK |
-| `@anbi/server` | 配置库、HTTP 接口、查询、对接、MCP、分享、问数、监控 | core、ai、Node 自带模块 |
+| `@anbi/server` | 配置库、空间、权限判断、HTTP 接口、查询、对接、MCP、分享、问数、监控 | core、ai、Node 自带模块 |
 
 浏览器先加载外框、指标卡和表格，图表库、编辑面板、导出随后或用到时再加载。系统升级后没刷新的页面要不到旧文件时，提示刷新。
 
 ## 引擎和命令
 
-- **状态分两份**：`engine.conf` 是配置（目录、草稿、已发布的看板、数据集）；`engine.state` 是查看状态（当前看板、条件、联动、下钻、排序），不保存。
-- **命令分三类**：读取 23 条、查看 18 条、编辑 35 条。只对界面有意义的 8 条（`ui: true`，如切主题、导出）不给服务端的 AI。
+- **状态分两份**：`engine.conf` 是当前空间的配置（空间设置、目录、草稿、已发布的看板、数据集）；`engine.state` 是查看状态（当前看板、条件、联动、下钻、排序），不保存。
+- **命令分三类**：读取 31 条、查看 20 条、编辑 41 条。只对界面有意义的 8 条（`ui: true`，如切主题、导出）不给服务端的 AI。
 - **执行**：按参数格式校验 → 检查权限 → 在配置副本上改 → 整体校验 → 生效，记一条可撤销的修改。报错写清楚可用的取值，如“没有维度 x。可用：area、province…”，AI 能自己改对。
-- **级别**：删除、发布、整体回退等标为危险，AI 只有在用户明确要求时才用。
-- **给模型的工具清单**：68 条里用得少的 34 条合成一个 `run_command`，清单从 2.8 万字符减到 1.8 万；结果写成省字数的样子，太长时截断并说明怎么取剩下的。清单里不放字段名，内容稳定，能命中提示词缓存。
+- **级别**：删除、发布、整体回退、改成员、改看数方式等标为危险，AI 只有在用户明确要求时才用。
+- **给模型的工具清单**：84 条里用得少的 50 条合成一个 `run_command`，清单从 3.8 万字符减到 1.9 万；结果写成省字数的样子，太长时截断并说明怎么取剩下的。清单里不放字段名，内容稳定，能命中提示词缓存。
 - **规则说明**：`AI_GUIDE` 由页面助手和 MCP 共用；`skills/anbi-report/` 讲得更细，按步骤读。测试会核对里面提到的命令、参数、组件都真实存在。
 
 ## 配置库与版本管理
 
 ### 文档
 
+每个空间一套文档，互不影响。只有系统设置全平台一份。
+
 | 文档键 | 内容 |
 |---|---|
+| `space:main` | 空间设置：名称、类型、空间账号、成员和他们能用的表、推过来的表、给 AI 的说明 |
 | `menu:main` | 目录：文件夹和里面的看板 |
 | `dashboard:<id>` | 看板草稿 |
-| `published:<id>` | 看板已发布的内容。发布就是把草稿复制过来 |
-| `dataset:<id>` | 数据集：表或 SQL、日期列、维度、指标 |
+| `published:<id>` | 看板已发布的内容，和发布给哪些用户角色。发布就是把草稿复制过来 |
+| `dataset:<id>` | 数据集：表或 SQL、日期列、维度、指标、看数方式 |
 | `settings:main` | 系统设置里改过的项，没改的用默认值 |
 
-每个文档各有版本号，改一个看板只提交这一个文档，两个人改不同的看板互不影响。看板和目录的编号是随机的，两个人同时新建不会撞。没有编辑权限的人从服务端只拿到已发布的看板。
+每个文档各有版本号，改一个看板只提交这一个文档，两个人改不同的看板互不影响。看板和目录的编号是随机的，两个人同时新建不会撞。看报表的人从服务端只拿到自己能打开的已发布看板，数据集也只有这些看板用到的字段。每个文档记着是谁建的，搭建人只能发布、下线、删除自己建的看板。
 
 ### 保存、冲突和同步
 
@@ -67,54 +70,59 @@ ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数�
 - **每次修改**都留一版：谁、人还是 AI、改了什么。可以和现在对比，恢复到任意一版。
 - **发布记录**：每次发布的内容和说明，可以换回以前发布的版本。
 - **回收站**：删掉的看板、数据集，恢复后是删除前的样子。
-- **全部快照**：给此刻的全部看板、数据集和目录记一个名字，改坏了整体回到那时。系统设置不在里面，单独恢复。
+- **全部快照**：给一个空间此刻的全部看板、数据集和目录记一个名字，改坏了整体回到那时。只有空间超管能做。空间设置和系统设置不在里面，单独恢复。
 - 恢复本身也是一次修改，可以撤销。每次提交同时写一条审计。
 
 ### 系统设置
 
-管理员在目录底部的“系统设置”里改，或让 AI 用 `update_settings` 改。改了马上对所有人生效，不用重启，也不用发版；和看板一样有历史，能撤销、能恢复。
+平台管理员在目录底部的“系统设置”里改，或让 AI 用 `update_settings` 改。改了马上对所有人生效，不用重启，也不用发版；和看板一样有历史，能撤销、能恢复。
 
 | 分组 | 能设什么 |
 |---|---|
 | 外观 | 产品名、默认主题、涨跌颜色、主题色、图表配色、公司配色、水印 |
 | 看板默认 | 默认时间、默认查询条件 |
 | 链接和嵌入 | 看板里能打开的网站、能嵌入看板的网站、数据权限申请地址 |
-| 分享和导出 | 一次最多导出多少行、分享链接最长有效几天 |
+| 分享和导出 | 一次最多导出多少行、分享链接最长有效几天（默认 90） |
 | AI | 业务说明、模型 |
+| 平台管理员 | 名单，填工号。和部署时配的 `ANBI_ADMIN_USERS` 合在一起算 |
 | 查询和运行 | 查询超时、并发、每人并发、结果保留多久、每人每分钟请求数、登录保持多久、访问记录留多久 |
 | 检查规则 | 每条规则算多严重、查不查 |
 
-- 每一项的名称、说明、默认值、取值范围只写在 `core/src/settings.ts`。校验、命令参数、设置界面都从这里来，加一项只改这一处，再在用到的地方读。
+- 一共 25 项。每一项的名称、说明、默认值、取值范围只写在 `core/src/settings.ts`。校验、命令参数、设置界面都从这里来，加一项只改这一处，再在用到的地方读。
 - 服务端每次用时取 `repo.settings()`，不在启动时记住。别的副本改了，最多 2 秒跟上。
 - 图表配色内置七套，写在 `core/src/color.ts` 的 `PALETTES`。浅色、深色各 8 个颜色，相邻的在红绿色盲下也分得开，加深后的细线也不撞色，都由 `core/test/color.test.ts` 检查。
 - 主题色和公司配色只填浅色的，深色由 `color.ts` 换算，保证文字和图形看得清。
-- 连接地址、账号、密钥不放这里：登录的人都读得到这份设置。它们在环境变量里。
+- 连接地址、账号、密钥不放这里：登录的人都读得到这份设置（平台管理员名单除外）。它们在环境变量里。
 - 能进页面的网站写在浏览器的安全策略里，页面打开时就定了：新加网站后，已经打开的页面要刷新一次。
 
 ### 数据库表
 
 `createRepo(db)` 启动时自动建表；DBA 手工建表时用 `node dist-server/main.js schema mysql` 导出语句，再把 `ANBI_MIGRATE` 设为 `off`。
 
+带 ★ 的表有 `space` 列，每个空间各是各的。
+
 | 表 | 内容 |
 |---|---|
-| `anbi_doc` | 每个文档的当前版本：`kind, id, version, body(JSON；NULL 表示已删除), user_id, user_name, actor, at` |
-| `anbi_doc_version` | 每个文档的全部历史版本，外加 `text`（修改说明）和 `revision` |
-| `anbi_commit` | 每次提交一行：全局修订号、用户、`actor`、命令、说明、涉及的文档——也是操作审计 |
-| `anbi_release` | 全部快照：名称、说明、创建人、时间、`docs`（文档 → 版本号） |
-| `anbi_pref` | 个人偏好（收藏、主题） |
-| `anbi_share` | 分享链接：`id`（随机 16 位）、`body`（看板 / 组件引用或问数结果的组件定义，加分享时的条件）、分享人、时间、`expires_at`（空为永久） |
+| `anbi_doc` ★ | 每个文档的当前版本：`space, kind, id, version, body(JSON；NULL 表示已删除), user_id, user_name, actor, at`，和第一次建它的人 `owner_id, owner_name` |
+| `anbi_doc_version` ★ | 每个文档的全部历史版本，外加 `text`（修改说明）和 `revision` |
+| `anbi_commit` ★ | 每次提交一行：全平台的修订号、用户、`actor`、命令、说明、涉及的文档——也是操作审计 |
+| `anbi_release` ★ | 快照：名称、说明、创建人、时间、`docs`（文档 → 版本号） |
+| `anbi_pref` ★ | 个人偏好。收藏按空间记；主题、上次用的空间不分空间，`space` 为空字符串 |
+| `anbi_share` ★ | 分享链接：`id`（随机 16 位，全平台唯一）、`body`（看板 / 组件引用或问数结果的组件定义，加分享时的条件）、分享人、时间、`expires_at` |
 | `anbi_state` | 库自身的状态，以及多个副本之间“谁来做这件事”的约定 |
 | `anbi_login`、`anbi_session` | 正在进行的登录（十分钟内用一次）；登录会话，只存会话号的哈希，令牌加密保存 |
-| `anbi_ai_session` | AI 会话（MCP、命令接口、问数）：当前看板和条件、撤销记录、对话 |
-| `anbi_access_log` | 访问记录：谁、什么时候、打开 / 查询 / 导出 / 登录，用哪个账号查的 |
-| `anbi_menu_item` | 看板登记到公司菜单的进度 |
+| `anbi_ai_session` ★ | AI 会话（MCP、命令接口、问数）：在哪个空间、当前看板和条件、撤销记录、对话 |
+| `anbi_access_log` ★ | 访问记录：谁、什么时候、打开 / 查询 / 导出 / 分享 / 权限检查 / 登录，用哪个账号查的，当时的范围和编号 |
+| `anbi_scope` | 范围编号对应的完整条件，一样的只存一份 |
 
-提交在一个事务里完成：逐个 `SELECT` 当前版本比对 `base` → 套用改动后 `checkConfig` → `UPDATE ... WHERE version = base`（或 `INSERT`）→ 写历史 → 写提交记录。数据库访问只用到参数化的 `SELECT / INSERT / UPDATE` 和事务（`SqlDb` 接口），自带两种实现：
+提交在一个事务里完成：逐个 `SELECT` 当前版本比对 `base` → 套用改动后先看能不能做（`checkRights`），再看内容对不对（`checkConfig`）→ `UPDATE ... WHERE version = base`（或 `INSERT`）→ 写历史 → 写提交记录。数据库访问只用到参数化的 `SELECT / INSERT / UPDATE` 和事务（`SqlDb` 接口），自带两种实现：
 
 - `openSqlite(file)`：Node 内置 `node:sqlite`，WAL 模式，开发、测试和单机部署。
 - `mysqlDb(pool)`：传入 `mysql2/promise` 的连接池，生产环境用，可以多副本。
 
 **多副本**：副本之间不直接通信，都以配置库为准。每个副本每 2 秒看一次修订号，有新的提交就载入并推给自己连着的页面；登录会话、AI 会话都存在库里，请求落到哪个副本都能接着做；同一个 AI 会话同时只在一个副本上执行（带期限的占用，副本突然退出后别的副本能接手）。库断开时继续展示内存里的配置，不能修改。
+
+**旧库自动升级**，见[旧版本升级](#旧版本升级)。
 
 `ConfigStore` 是引擎和配置库之间的接口：浏览器用 `createHttpStore({ baseUrl })`，服务端按人过滤后的实现是 `userStore`（`view.ts`），测试和离线演示用 `createMemoryStore(seed)`。三者语义一致（乐观锁、校验、历史、回收站、发布、订阅）。
 
@@ -123,41 +131,46 @@ ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数�
 ```ts
 const repo = await createRepo(mysqlDb(pool));             // 或 openSqlite('/data/anbi.db')
 const { settings } = repo;                                 // 现在生效的系统设置，每次用时取
-const sr = createStarRocks({ fe: ['fe1:9030', 'fe2:9030'], connect: mysql.createConnection, service, platform, settings });
-const data = createDataService(repo, { execute: sr.execute, meta, dict, scope, settings });   // 见“对接数据平台”
+const sr = createStarRocks({ fe: ['fe1:9030', 'fe2:9030'], connect: mysql.createConnection, service, accounts, rules, settings });   // 三种账号，见“对接数据平台”
+const roles = createRoles(repo, httpRoles({ url, appCode, secret }));   // 用户角色，来自管理控制台
+const data = createDataService(repo, { execute: sr.execute, roles, rules: createRules({ read: sr.rules }), meta, dict, settings });
 const api = createApi({
   repo, data,
   auth: req => userFromSession(req),                        // 返回 null → 401
-  authorize: (user, action) => action === 'ai' || isEditor(user),  // 谁能做什么，见“权限”
-  visible: menu.visible,                                    // 可选：能看哪些看板
+  admin: user => admins.includes(user.id),                  // 保底的平台管理员，和系统设置里的名单合在一起算
+  accounts: [{ name: 'anbi_main', source: '数据中台' }],     // 新建空间时能选的空间账号，不含密码
   llm: { protocol: 'openai', upstream: 'https://llm-gateway.example.com/v1', apiKey: process.env.LLM_KEY, model: 'qwen-plus' },  // 可选：页面助手的模型转发，也用于服务端问数
   pageUrl: 'https://bi.example.com/'                        // 可选：分享链接的页面地址，默认是接口地址的上一级
 });
 const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 页面、接口、安全头、优雅退出
 ```
 
-完整的生产拼装在 `examples/sales-demo/server/production.ts`：MySQL、StarRocks、公司 IAM、菜单、访问记录、健康检查都从环境变量接上。
+完整的生产拼装在 `examples/sales-demo/server/production.ts`：MySQL、StarRocks、公司 IAM、管理控制台、访问记录、健康检查都从环境变量接上。
 
-- **接口**（挂在 `/api` 下）：
+- **接口**（挂在 `/api` 下）。和内容有关的都按空间：地址里带 `?space=<空间 id>`，不写时进这个人上次用的空间：
 
 | 路由 | 用途 |
 |---|---|
 | `GET /health`、`GET /ready`、`GET /metrics` | 进程活着没有；能不能接请求；运行指标（见“健康检查和指标”） |
-| `GET /me` | 当前用户、能做什么（编辑、发布、导出、设公共账号、AI、管理）、退出登录的地址 |
+| `GET /me` | 当前用户、是不是平台管理员、退出登录的地址、页面助手用哪个模型 |
+| `GET /spaces`、`POST /spaces`、`PUT /spaces/<id>` | 能进的空间；新建、修改空间（平台管理员） |
+| `POST /spaces/<id>/tables` | 数据平台推表到空间，用服务令牌（见“给公司其他系统的令牌”） |
+| `GET /space/tables`、`/space/roles`、`/space/people`、`/space/view-impact`、`/space/log` | 空间里的表、用户角色、找人、改看数方式的影响、本空间的访问记录 |
+| `POST /space/publish-check`、`/space/access-check` | 发布前检查；权限检查 |
 | `GET /auth/login`、`/auth/callback`、`/auth/logout` | 页面登录（配置了 `login` 时） |
 | `GET /config`、`POST /config/commit` | 配置快照；提交改动（乐观锁 409、校验 422、无权限 403） |
 | `GET /config/history`、`/config/version`、`/config/deleted`、`GET|POST /config/releases`、`/config/audit` | 历史、某个版本、回收站、全部快照、审计 |
 | `GET /config/events` | SSE 变更推送（每 25 秒心跳，登录过期就断开）。标签页切到后台时断开，切回来重连并补上错过的修改，不占浏览器的连接数 |
-| `POST /track`、`GET /access-log` | 页面上报打开和导出；查访问记录 |
+| `POST /track`、`GET /access-log` | 页面上报打开和导出；全部空间的访问记录（平台管理员、服务令牌） |
 | `GET|PUT /prefs` | 个人偏好：`{ favorites, theme? }`，`theme` 只能是 `auto` / `light` / `dark` |
 | `POST /data/<接口>` | 查询服务（见下） |
-| `GET /lineage` | 血缘：表和字段用在哪些数据集、看板、图上（见“对接数据平台”）。没有编辑权限的只看到已发布的 |
+| `GET /lineage` | 血缘：表和字段用在哪些数据集、看板、图上（见“对接数据平台”）。看报表的人只看到自己能打开的；服务令牌拿到全部空间的，每个数据集写明 `space` |
 | `GET /tools`、`POST /tools/<命令>` | 给脚本 / 智能体用的 REST 命令接口；会话头 `x-anbi-session`，同一会话保留查看状态。`GET /tools?format=openai|anthropic` 直接给出两种函数调用的工具格式，返回里的 `guide` 是规则说明 `AI_GUIDE` |
 | `GET /openapi.json` | 同一批命令的 OpenAPI 3.0 文档（每条命令一个 `POST /tools/<命令>`，说明里带 `AI_GUIDE`），Agent 平台从 URL 导入。地址按 `X-Forwarded-Host` / `X-Forwarded-Proto` 和挂载前缀推算，`publicUrl` 可以固定 |
 | `POST /mcp`、`GET /mcp`、`DELETE /mcp` | MCP（Streamable HTTP，JSON 响应）；`GET` 是清单变化的事件流 |
-| `POST /shares`、`GET /shares/<id>` | 建分享链接（`{ body, expiresDays }`，服务端按当前配置重新校验）；打开分享（看板、组件、数据集已删除时 404，过期 410） |
+| `POST /shares`、`GET /shares/<id>` | 建分享链接（`{ body, expiresDays }`，服务端按当前配置重新校验）；打开分享（没有看板的权限、看板已删除时 404，过期 410） |
 | `POST /tools/ask` | 服务端问数（配置了 `llm` 时才有，MCP 里是 `ask` 工具），见“AI 接入” |
-| `POST /llm/chat/completions`、`POST /llm/v1/messages` | 页面助手的模型转发（配置了 `llm` 时，按 `protocol` 只开其中一个：openai 转到 `<upstream>/chat/completions`，Key 以 `Authorization: Bearer` 发送；anthropic 转到 `<upstream>/v1/messages`，Key 以 `x-api-key` 发送）：请求体原样转给上游，流式结果原样返回；需要 `ai` 权限，只接受同源请求，上游连不上时返回 502 |
+| `POST /llm/chat/completions`、`POST /llm/v1/messages` | 页面助手的模型转发（配置了 `llm` 时，按 `protocol` 只开其中一个：openai 转到 `<upstream>/chat/completions`，Key 以 `Authorization: Bearer` 发送；anthropic 转到 `<upstream>/v1/messages`，Key 以 `x-api-key` 发送）：请求体原样转给上游，流式结果原样返回；登录的人都能用，只接受同源请求，上游连不上时返回 502 |
 
 - 请求体上限 2 MB（413），JSON 错误 400，未知路由 404，请求太频繁 429（带 `Retry-After`）。服务内部错误只给一个编号，原因由 `onError` 写进日志，按编号能查到。
 - 会改东西的请求要能看出来自本站：浏览器带的 `Origin` 是本站或 `allowedOrigins` 里的站点；用 Cookie 登录又看不出来源的一律拒绝。
@@ -166,34 +179,50 @@ const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 
 
 - **页面**：`createOidc` 走公司 IAM 的授权码流程（带 PKCE、state、nonce）。登录后的会话存在库里，浏览器只拿到一个会话号（HttpOnly、SameSite=Lax、Secure），库里只有它的哈希；IAM 给的令牌用会话号加密保存。页面打开时没登录就跳去登录，回来还是原来的地址；用着用着过期时，页面上方提示重新登录，没保存的修改还在。
 - **AI 平台、手机应用**：`bearerAuth` 校验 `Authorization: Bearer` 里的 RS256 令牌（签名、签发方、受众、有效期），公钥直接给或从 JWKS 取，换了密钥会自动重新取。
-- `combineAuth(...)` 把几种方式合起来。都要换成同一个用户名：它就是 StarRocks 账号，也是菜单里的账号。
+- `combineAuth(...)` 把几种方式合起来。都要换成同一个用户名，也就是工号。空间成员、管理控制台里的人、权限表里的 `user_key`、搭建人的 StarRocks 账号都按它对。
 
 ### 权限
 
-| 管什么 | 在哪里定 |
-|---|---|
-| 能看哪些数据（行、列） | StarRocks。查询账号只有两种：登录人自己的账号，或公共账号（看板的 `access` 设成 `menu` 时） |
-| 能看哪些看板 | 公司的菜单。`createApi({ visible })` 返回能看的看板，`null` 表示全部 |
-| 能做什么操作 | `createApi({ authorize })`：`edit` 改配置，`publish` 发布，`export` 导出，`shared-account` 把看板设成用公共账号查数，`ai` 用 AI 接口，`admin` 看全部访问记录。返回 `undefined` 时：`publish`、`shared-account` 跟着 `edit` 走，`export` 允许 |
+完整的规则在[空间和权限](功能说明/空间和权限.md)，设计在 [SPC-008](版本/V0.1/详细设计/SPC-008-权限执行.md)。这里只说代码怎么分工。
 
-- 看板权限在每个入口都查：配置、历史、回收站、查数、分享、AI 工具和 MCP 会话、变更推送。只能看一部分的人提交目录时，看不到的看板留在原处，不会被删掉。
-- 分享链接只用来定位：打开分享的看板要有它的菜单权限；问数结果页登录了就能打开，数据按打开人自己的账号查。
-- `createMenuAccess(repo, source)` 对接菜单：结果按人缓存 5 分钟；菜单服务连不上时沿用 30 分钟内的结果，再久就提示稍后再试，不放行。看板新建、改名、移动、发布、删除后在后台登记到菜单，失败了自动重试，不影响保存；登记好之前只有创建人看得到。`httpMenu` 是管理控制台的实现，接口地址、菜单编码、签名方式**待确认**。
+| 管什么 | 在哪里定 | 代码 |
+|---|---|---|
+| 能做什么操作，能用哪些表 | 空间设置里的成员和平台角色 | `core/src/space.ts` 的 `checkRights`，页面、AI、保存时都用它 |
+| 能打开哪些看板 | 看板发布给哪些用户角色。角色里有谁在管理控制台 | `roles.ts` |
+| 能看哪些行 | StarRocks 的权限表 | `rules.ts` |
+| 能不能查、用哪个账号、加什么条件 | 由上面几样算出来 | `decide.ts`，查数和权限检查都用它 |
+| 能看到配置里的哪些内容 | 同上 | `view.ts`，页面、AI 会话、变更推送都用它 |
+
+查数用哪个账号：
+
+| 谁在看 | 账号 | 条件 |
+|---|---|---|
+| 搭建人 | 本人的 StarRocks 账号 | ANBI 不加，StarRocks 自己过滤 |
+| 空间超管 | 空间账号 | 默认不加；切换成“按我的权限”后同下一行 |
+| 看报表的人 | 空间账号 | 数据集是“各看各的”就按他的范围加；“大家看一样的”不加 |
+
+- 每次查数都走七步：身份、看板权限、数据集和表、查数账号、行权限、过滤条件、查数和记录。哪一步没通过就停，不查数。分不清的一律不查。
+- 看报表的人只能查自己能打开的看板里用到的字段。请求里没写看板的（问数、结果页），由服务端找一个他能打开、又用到这个数据集的看板；找不到就拒绝。
+- 用户角色、规则、范围读到以后直接用 1 分钟；上游断开时最多用 5 分钟以内的，再久就不查。
+- 发布时先检查，再把看板登记到管理控制台，登记成功才算发布。下线马上生效。每天对一次账，以 ANBI 的发布记录为准。
+- 没有接管理控制台时，登录的人都能打开已发布的看板，这时不能用“大家看一样的”数据集。没有接权限表时，“各看各的”查不出数。
+- 分享链接只用来定位：打开的人要自己有看板的权限；问数结果页用到的字段，要在他能打开的看板里。
+- 管理控制台的接口（`httpRoles`）和权限表视图的名字（`rules.ts`）**待确认**，都只写在一处。
 
 ### 访问记录
 
-`createAudit` 记录谁在什么时候打开了哪个看板、执行了什么查询、导出了多少行、登录和退出，以及打开人和实际查数的账号（自己的账号还是公共账号）。批量写库，写不进去不影响使用；默认留 180 天。管理员看全部，能编辑的人只看得到自己有权限的看板，看不到 SQL。
+`createAudit` 记录谁在什么时候打开了哪个看板、执行了什么查询、导出了多少行、分享了什么、查了谁的权限、登录和退出，以及用哪个账号查的、当时能看多大范围。当时加的完整条件存在 `anbi_scope`，按编号还原。批量写库，写不进去不影响使用；默认留 180 天。平台管理员看全部空间的，空间超管看本空间的，搭建人看自己的和自己建的看板的。页面和 AI 命令里不显示 SQL，`GET /access-log` 里有。
 
 ### 健康检查和指标
 
 - `/health` 只说明进程活着，给“要不要重启”用。
-- `/ready` 检查配置库、StarRocks、菜单服务，给“要不要分流量”用。启动后还没连通过算不可用（503）；连通过以后再断只算降级（200，`degraded`），因为配置和缓存里的数据还能看。准备退出时返回 503。
+- `/ready` 检查配置库、StarRocks、管理控制台，给“要不要分流量”用。启动后还没连通过算不可用（503）；连通过以后再断只算降级（200，`degraded`），因为配置和缓存里的数据还能看。准备退出时返回 503。
 - `/metrics` 是 Prometheus 文本：请求数和耗时、查询数和耗时（成功、失败、取消分开）、StarRocks 上正在执行和排队的查询数、连不上的 FE 数、缓存命中、错误、限流、在线页面数、待写的访问记录。
 - 这三个地址在根路径和 `/api` 下都有。直接连到副本上才给细节，经过代理来的 `/ready` 只给结论，`/metrics` 要服务令牌。
 
 ### 给公司其他系统的令牌
 
-`parseServiceTokens` 解析固定令牌，每个只能读指定的几个接口：`/lineage`（中台拉取数据血缘）、`/access-log`、`/metrics`。它不代表任何人，不能查数、不能改东西。
+`parseServiceTokens` 解析固定令牌，每个只能调指定的几个接口：`/lineage`（中台拉取数据血缘）、`/access-log`、`/metrics`，和 `/spaces`（数据平台推表，只能调 `POST /spaces/<id>/tables`）。它不代表任何人，不能查数，不能改别的。
 
 ### 查询服务
 
@@ -201,10 +230,12 @@ const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 
 
 1. 从配置库读数据集定义（随配置变更自动失效），所以界面上或由 AI 新建、修改数据集后立即可查。
 2. 用 `validateQuery` / `validateDetail` 按数据集白名单校验请求，限制行数（默认 5000 行，到了上限会在 `notes` 里说明）。
-3. 决定用谁的账号：默认是打开人自己的；“只按菜单”（`access: 'menu'`）的已发布看板用公共账号，并且只能查这个看板用到的字段。
+3. 走一遍权限判断（`decide.ts`）：能不能看、用哪个账号、加什么条件。
 4. 编码和名称互换：条件里的名称换成编码再查，结果里的编码换回名称。名称来自平台字典（`dims.dict`）或数据集里登记的枚举（`dims.codes`）；字典读不到时先显示编码并说明。
-5. 用 `toSql` 等生成 SQL，汇总、去重、比率的分子分母全部由 StarRocks 算，服务端不对明细做聚合。字段名只取自数据集定义，取值经过转义。
-6. 同样的查询共用一次执行；同时发来、只有指标不同的合并成一条；页面关了、条件变了就取消。结果缓存 5 分钟（实时数据集 10 秒），缓存键包含账号。
+5. 用 `toSql` 等生成 SQL，汇总、去重、比率的分子分母全部由 StarRocks 算，服务端不对明细做聚合。字段名只取自数据集定义，取值经过转义。用空间账号查时，发出去之前给每一处表加上条件（`guardSql`），认不出的写法不发。
+6. 同样的查询共用一次执行；同时发来、只有指标不同的合并成一条；页面关了、条件变了就取消。结果缓存 5 分钟（实时数据集 10 秒）。缓存键里有空间和范围编号：能看的范围一样的人共用一份，用本人账号的各用各的。
+
+`board` 写是哪个看板。`mine: true` 是空间超管按自己的权限看，别人写了不算。
 
 | 路径 | 请求 | 返回 |
 |---|---|---|
@@ -212,9 +243,9 @@ const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 
 | `/values`、`/tree` | `{ dataset, field, within?, board? }`、`{ dataset, levels, board? }` | 下拉取值、树形取值。只扫最近一年 |
 | `/query` | `{ dataset, dims, measures, range, filters, having?, time?, sort?, limit?, board?, widget? }` | `{ rows, sql?, notes? }`。`notes` 说明哪个指标为什么不出数 |
 | `/detail` | 同上 + `{ offset, limit }` | `{ rows, total, sql? }` |
-| `/scope` | `{ dataset, board? }` | 用谁的账号查、按什么过滤、能看哪些值、为什么是 0 行 |
+| `/scope` | `{ dataset, board? }` | 用哪个账号查、按什么过滤、能看哪些值、哪天到期、为什么是 0 行 |
 | `/access` | `{ table, purpose, days, dim?, values? }` | 提交数据权限申请 |
-| `/tables`、`/table`、`/preview` | `{ q }`、`{ name }`、`{ table? \| sql? \| dataset? }` | 建数据集用：找表、表详情、预览。需要编辑权限 |
+| `/tables`、`/table`、`/preview` | `{ q }`、`{ name }`、`{ table? \| sql? \| dataset? }` | 建数据集用：找表、表详情、预览。空间的成员才能用，只列出他能用的表 |
 
 ### 口径怎么算
 
@@ -228,13 +259,14 @@ const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 
 
 | 接什么 | 用哪个 | 说明 |
 |---|---|---|
-| StarRocks | `createStarRocks` | 多个 FE 轮换；服务账号登录后 `EXECUTE AS` 切到本人账号（切不过去就不查，绝不退回服务账号）；排队（全部 16、每人 4）、超时、取消；报错换成人能看懂的话。`ping()`、`stats()` 给健康检查和监控用。每条 SQL 前有注释 `/* anbi qid=… board=… widget=… dataset=… user=… use=… */`，在 StarRocks 审计日志里能对上 |
+| StarRocks | `createStarRocks` | 三种账号：搭建人用本人的，服务账号登录后 `EXECUTE AS` 切过去（切不过去就不查，绝不退回服务账号）；每个空间一个空间账号，直接登录；读权限表的账号单独一个，不排队。多个 FE 轮换；排队（全部 16、每人 4）、超时、取消；报错换成人能看懂的话。`ping()`、`stats()` 给健康检查和监控用。每条 SQL 前有注释 `/* anbi qid=… space=… board=… widget=… dataset=… user=… scope=… use=… */`，在 StarRocks 审计日志里能对上 |
 | 数据网关（问数 MCP） | `createGatewayMeta` | 找表、表和字段说明、登记的口径、权限申请。`as: 'user'`（默认）用当前用户的令牌，能标出他有没有权限；`as: 'service'` 用 ANBI 自己的令牌，只读说明。断了用上次读到的，并标出是哪天的 |
 | 平台字典 | `createHttpDict` | 应用签名（HMAC-SHA256）。本地留一份，每天同步，平台断了用本地的。接口定稿后如果路径不同，传 `path` |
-| 数据范围说明 | `createScopeSource` | 读行策略（`authz_scope.v_row_policy`、`authz_rule.v_row_rule`、`v_row_dim`）和本人的权限值（`user_data_scope`、`scope_all*` 角色）。只做说明，过滤由 StarRocks 完成 |
+| 行权限的规则和范围 | `createRules` | 读 `authz_rule.v_row_rule`、`v_row_dim` 和 `authz_scope.v_bi_scope`，和问数是同一份。视图的名字**待确认** |
+| 用户角色 | `createRoles` + `httpRoles` | 管理控制台：角色和人数、一个人有哪些角色、找人、登记看板。签名和平台字典同一种。接口**待确认**，定稿后只改 `httpRoles`；`memoryRoles` 是演示和测试用的 |
 
 - **选表建数据集**（`draft_dataset`）：给一张表或一条 SELECT，按登记的说明自动写好维度、指标、中文名、单位、数值性质、粒度、编码、上下级；算好的比率如果同表有分子分母就改成公式。拿不准的判断写进 `notes`，人核对后再保存。
-- **血缘**：`GET /lineage?table=&column=&dataset=`（命令 `list_lineage`）给出 表和字段 → 数据集（负责人）→ 看板（是否发布）→ 图、查询条件，结构带版本号（`version: 1`），供中台评估“改这张表影响谁”。中台用服务令牌来拉（见“给公司其他系统的令牌”），登录的人只看得到自己有权限的看板。SQL 数据集里确定不了是哪一列的，`column` 为 null。
+- **血缘**：`GET /lineage?table=&column=&dataset=`（命令 `list_lineage`）给出 表和字段 → 数据集（负责人）→ 看板（是否发布）→ 图、查询条件，结构带版本号（`version: 1`），供中台评估“改这张表影响谁”。中台用服务令牌来拉（见“给公司其他系统的令牌”），登录的人只看得到自己能打开的看板。SQL 数据集里确定不了是哪一列的，`column` 为 null。
 - 表或列不见了：报错说清是哪个数据集的哪个字段、用到哪一列、找谁。
 
 ### StarRocks 注意事项
@@ -245,7 +277,8 @@ const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 
 - **不要用 PIVOT 语法**。[#78174](https://github.com/StarRocks/starrocks/issues/78174)：PIVOT 里的表同样不会应用行过滤和脱敏。交叉表由前端拼列，SQL 里只有 GROUP BY。修复 PR [#86846](https://github.com/StarRocks/starrocks/pull/86846) 合并前，不要改成用 PIVOT。
 - **SELECT 列表里不要写子查询**。[#82969](https://github.com/StarRocks/starrocks/issues/82969)：会绕过行策略和脱敏。生成的 SQL 不这样写，SQL 数据集保存时检查，写了不让保存。
 - **连接池不要用 `COM_CHANGE_USER` 切换用户**。[#81876](https://github.com/StarRocks/starrocks/issues/81876)：切换失败时服务端仍返回 OK，连接里还是上一个用户。可以按用户分连接池，或者用服务账号连接后执行 `EXECUTE AS <用户> WITH NO REVERT`（需要 IMPERSONATE 权限）。`WITH NO REVERT` 之后该连接不能切回原账号，用完要关闭，不能放回连接池。
-- **缓存键要包含用户**。查询服务如果有结果缓存，缓存键必须包含 SR 用户。否则一个人的查询结果会被另一个人看到。
+- **缓存键要分清是谁的范围**。用本人账号查的，缓存键带工号；用空间账号加条件查的，带范围编号。少了就会让一个人看到另一个人的结果。
+- **能绕开 FROM 读表的写法要拒绝**：`dict_mapping()`、`files()`、指定分区、历史版本这些，加不上条件。名单在 `sql-check.ts`。
 
 ## 看板和组件
 
@@ -311,7 +344,7 @@ const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 
 
 | 情况 | 表现 |
 |---|---|
-| 没有数据 | 写“没有数据”，带上这个组件自己的筛选；数据范围没分配时说明是权限原因 |
+| 没有数据 | 写“没有数据”，带上这个组件自己的筛选；没有数据权限时说明缺哪一种 |
 | 指标不能合并多行 | 显示“—”并说明原因 |
 | 类别很多 | 出现滚动条，名称从中间省略，悬停看全名 |
 | 环图有 0 或负数 | 只画正数，注明有几项没画 |
@@ -324,7 +357,9 @@ const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 
 
 ### 发布前检查
 
-`check_dashboard` 逐个运行组件，规则在 `core/src/check.ts`：取数失败、没有数据、百分比多乘了 100、同名指标口径不同、网页或链接打不开、跳转的看板没发布、右边留空、标题放不下等。能自动改的给“修复”（`fix_dashboard`）。有错误时发布按钮变红，要再确认一次。
+`check_dashboard` 逐个运行组件，规则在 `core/src/check.ts`：取数失败、没有数据、百分比多乘了 100、同名指标口径不同、网页或链接打不开、跳转的看板没发布、右边留空、标题放不下等。能自动改的给“修复”（`fix_dashboard`）。
+
+`check_publish` 查能不能发布：表有没有登记过滤方式、用户角色能不能选、“大家看一样的”会让多少人看到全部数据、是不是 AI 改过。有错误就不能发布，服务端发布时会再查一遍。规则见 [SPC-007](功能说明/空间和权限.md#spc-007-发布给用户角色发布前检查)。
 
 ### 导出
 
@@ -344,29 +379,30 @@ const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 
 claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Authorization: Bearer <令牌>"
 ```
 
-- 对外的名称是系统设置里的产品名。实现了 `initialize`（协议版本协商，`instructions` 是 `AI_GUIDE` 加系统设置里的业务说明，分配 `Mcp-Session-Id`）、`tools/list`（分页）、`tools/call`、`prompts`（做一张报表、检查一张报表、核对数字）、`resources`（组件说明、数据集说明、看板定义）、`ping`；`GET /mcp` 是事件流，工具有变化时通知客户端。支持协议版本 2025-11-25、2025-06-18、2025-03-26。
-- 工具就是引擎命令（去掉 `ui` 命令；没有编辑权限的用户只拿到查看类工具），名称后标明只读、修改还是危险，带 `readOnlyHint`、`destructiveHint`、`idempotentHint`。
-- 修改类工具和 `open_dashboard` 的结果带 `board: { id, title, status, url }`。没发布的给草稿链接 `?draft=1#<看板 id>`，有编辑权限的人打开就能看草稿。
+- 对外的名称是系统设置里的产品名。实现了 `initialize`（协议版本协商，`instructions` 是 `AI_GUIDE` 加系统设置里的业务说明和当前空间的说明，分配 `Mcp-Session-Id`）、`tools/list`（分页）、`tools/call`、`prompts`（做一张报表、检查一张报表、核对数字）、`resources`（组件说明、数据集说明、看板定义）、`ping`；`GET /mcp` 是事件流，工具有变化时通知客户端。支持协议版本 2025-11-25、2025-06-18、2025-03-26。
+- 工具就是引擎命令（去掉 `ui` 命令；只列这个人的平台角色能用的，在几个空间里有角色时按最高的列），名称后标明只读、修改还是危险，带 `readOnlyHint`、`destructiveHint`、`idempotentHint`。
+- 修改类工具和 `open_dashboard` 的结果带 `board: { id, title, status, url }`。没发布的给草稿链接 `?draft=1#<看板 id>`，空间的成员打开就能看草稿。
+- 会话在一个空间里，开始时进上次用的那个。`switch_space` 换过去，看板、数据集、表和空间的说明都跟着换。
 - 每个 MCP 会话在服务端有一个无界面引擎（`createSessions`）：有自己的当前看板和条件，配置直接读写配置库。状态存在库里，落到哪个副本都能接着做；同一会话的调用排队执行；修改类调用等到写进配置库才返回，保存冲突作为错误返回给 AI（“XX 刚被谁修改过”），它重新读取后再改。会话空闲 2 小时作废。
 - 浏览器发起的请求校验 `Origin`（默认只允许同源，`allowedOrigins` 可配置），防 DNS 重绑定。
-- 典型流程（`AI_GUIDE` 和技能里写明了）：弄清问题 → `list_datasets`、`describe_data` 找数据 → 出设计稿给人确认 → `create_dashboard` → `check_dashboard`、`fix_dashboard` → `reconcile` 核对数字 → 交草稿链接，由人决定发布。
+- 典型流程（`AI_GUIDE` 和技能里写明了）：弄清问题 → `list_datasets`、`describe_data` 找数据 → 出设计稿给人确认 → `create_dashboard` → `check_dashboard`、`fix_dashboard` → `reconcile` 核对数字 → 交草稿链接 → 人同意后 `check_publish`、`publish_dashboard`。
 
 ### 服务端问数：ask
 
 手机 App 和别的系统不想自己接模型时，问题交给我们答：MCP 的 `ask` 工具，或 `POST /api/tools/ask`（配置了 `llm` 才提供）。
 
-- 参数 `{ question, conversation?, expires_days?, timeout_seconds? }`，返回 `{ text, conversation, turn, basis, shares: [{ title, url, embed, expires_at }] }`；`basis` 是回答依据的每次查询（数据集、指标、条件）。MCP 里 `text` 放在 `content`，整个对象放在 `structuredContent`。
-- 服务端为每个对话开一个只读、无界面的会话引擎（`ask:<对话 id>`），工具只有查看类命令和 `share`；用和页面助手同一个适配器（按 `llm.protocol` 动态加载），系统提示词是 `AI_GUIDE` + `ASK_PROMPT` + 系统设置里的业务说明。
+- 参数 `{ question, conversation?, expires_days?, timeout_seconds? }`，`expires_days` 是 1–90，返回 `{ text, conversation, turn, basis, shares: [{ title, url, embed, expires_at }] }`；`basis` 是回答依据的每次查询（数据集、指标、条件）。MCP 里 `text` 放在 `content`，整个对象放在 `structuredContent`。
+- 服务端为每个对话开一个只读、无界面的会话引擎（`ask:<对话 id>`），工具只有查看类命令和 `share`；用和页面助手同一个适配器（按 `llm.protocol` 动态加载），系统提示词是 `AI_GUIDE` + `ASK_PROMPT` + 系统设置里的业务说明。不能换空间。
 - `ASK_PROMPT` 要求：先查数再下结论；已有看板或组件能回答时分享它，否则用 1–4 个组件生成结果页；结论用纯文本，最后一行给出链接。
 - 对话属于发起人，别人传同一个 `conversation` 返回 403；一天内都能接着问，对话太长时之前的只带文字；同一对话的提问排队，超时返回 504，客户端断开或取消时立刻停下。
-- 数据按提问人的身份查，和页面上一样受 StarRocks 权限控制。
+- 只能用提问人能打开的已发布看板里的数据，范围和他打开看板时一样。
 
 ### 分享和嵌入
 
 `share` 命令（read 类，只读用户和 AI 都能用）把三种东西变成链接：整个看板（带当前条件）、单个组件（`widget`）、问数结果（`charts` + `dataset` + `text`）。
 
-- 链接只存定义和条件，不存数据：打开时按打开人的身份实时查。看板和组件的分享引用看板本身，看板改了跟着变。
-- `expires_days`（1–3650）设有效期，不传为永久；系统设置了上限时按上限。返回 `{ id, title, url, embed, expires_at }`；`url` 是页面地址加 `?s=<id>`，`embed` 是 iframe 代码（地址加 `embed=1`）。
+- 链接只存定义和条件，不存数据，也不带权限：打开的人要自己能看这个看板，看到的是他自己范围内的数。看板和组件的分享引用看板本身，看板改了跟着变。没发布的看板不能分享。
+- `expires_days` 设有效期，不传是 30 天，最长按系统设置的上限（默认 90 天）。没有永久有效的。返回 `{ id, title, url, embed, expires_at }`；`url` 是页面地址加 `?s=<id>`，`embed` 是 iframe 代码（地址加 `embed=1`）。
 - 页面打开 `?s=` 时：`openShare` 取分享，`shareConfig` 转成只有一个看板的配置，引擎只读、不显示目录和助手；`<Anbi share={{ text, expiresAt, embed, open }}>` 在标题下显示结论和有效期。
 - `embed=1` 时不显示顶栏，内容高度变化时向父页面发 `postMessage({ type: 'anbi:height', height })`。被别的网站嵌入，要先在系统设置里加上那个网站。
 - 界面入口：看板标题栏和组件菜单的“分享”，弹窗里选有效期，复制链接或嵌入代码。
@@ -395,7 +431,10 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 
 | 在哪里 | 能做什么 |
 |---|---|
-| 左侧“看板目录” | 新建、改名、排序、移动、复制、删除看板和文件夹；数据集、历史版本、AI 接入、系统设置（管理员） |
+| 左侧“看板目录” | 新建、改名、排序、移动、复制、删除看板和文件夹；数据集、历史版本、AI 接入、系统设置（平台管理员） |
+| 左上角空间名 | 能进几个空间时，在这里切换 |
+| 空间设置 | 成员和他们能用的表、空间里的表、给 AI 的说明、访问记录、权限检查（空间超管） |
+| 全部空间 | 建空间、停用、指定超管，看全部访问记录（平台管理员） |
 | 左侧“组件库” | 拖到画布上，或点一下直接添加；也可以自己挑字段 |
 | 画布 | 拖动、改大小、框选、对齐、复制粘贴、方向键微调；双击组件打开编辑器 |
 | 选中后的工具条 | 编辑、复制、删除、对齐、批量改数据集和样式、置前置后 |
@@ -410,8 +449,10 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 | 扩展什么 | 怎么做 |
 |---|---|
 | 配置库 | `createRepo(mysqlDb(pool))`、`createRepo(openSqlite(file))`，或自己实现 `SqlDb` |
-| 取数 | `createDataService(repo, { execute, meta?, dict?, scope? })`，四项都可以换成自己的函数 |
-| 登录和权限 | `createApi({ auth, authorize, visible })` |
+| 取数 | `createDataService(repo, { execute, rules?, roles?, meta?, dict? })`，都可以换成自己的函数 |
+| 登录 | `createApi({ auth })` |
+| 用户角色 | 实现 `RoleSource`，传给 `createRoles(repo, 自己的实现)` |
+| 行权限的规则和范围 | 实现 `RuleSource`，传给 `createDataService({ rules })` |
 | 模型 | `createApi({ llm })` 转发；别的接口格式实现 `Agent`（`send`、`reset`、`label`） |
 | 命令 | `createEngine({ commands })`、`createApi({ commands })`，自动出现在工具清单和 MCP 里 |
 | 组件类型 | `createEngine({ widgetTypes })` 定义取数和校验，`registerRenderer(类型, …)` 定义画法；图表用 `chartRenderer(生成配置的函数)`，打印和导出会按纸张重画。服务端 `createRepo`、`createApi` 要传同一份类型 |
@@ -437,12 +478,37 @@ docker build -f deploy/Dockerfile -t <仓库>/anbi:<版本> .                  #
 - 探针：存活用 `/health`，就绪用 `/ready`，都直接访问容器端口。
 - 退出：收到 SIGTERM 后 `/ready` 先变成 503，5 秒后（`ANBI_DRAIN_MS`）停收新请求、断开推送（页面自动连到别的副本），等在途请求做完（最多 30 秒），写完访问记录、关库再退出。编排平台的等待时间设成 45 秒以上。
 - 静态资源：`/assets/*` 长缓存（文件名带哈希），其余 `no-cache`，没有扩展名的地址回退到 `index.html`。页面带内容安全策略：脚本只认自己的文件，能打开和能嵌入的网站按系统设置来。
-- 演示模式首次启动时写入示例看板；生产模式从空库开始，由管理员、业务人员或 AI 在界面 / 接口上创建。
+- 演示模式首次启动时写入示例看板；生产模式从空库开始：平台管理员给统一空间指定超管，超管加成员，再由他们或 AI 搭看板。
+
+### 旧版本升级
+
+启动时自动升级，做完一次以后再启动什么也不做。会改表结构，**升级前先备份配置库**，回退时用备份恢复。账号没有改表权限时，由 DBA 执行。
+
+自动做的事（代码在 `upgrade.ts`）：
+
+- 早期改名前的表（`lb_*`、`dcbi_*`）改成 `anbi_*`。
+- 每张表加上空间，现有的内容都归统一空间。统一空间里的表，就是现有数据集用到的那些。
+- 按历史里的第一版，补上每个看板和数据集是谁建的。
+- 用公共账号查数的看板，它的数据集设成“大家看一样的”，写明是系统升级设的；其余都是“各看各的”。
+- 例外：这个数据集同时用在按各人权限看的已发布看板里，就保持“各看各的”，免得有人多看到数据。
+- 永久有效的分享链接，改成 365 天后到期。
+- 主题从收藏里拆出来，不分空间。
+- 访问记录里的公共账号记成空间账号。
+- 去掉菜单登记表；不再支持的系统设置换回默认值。
+
+升级以后要人做的：
+
+1. 平台管理员进“全部空间”，给统一空间指定超管、选空间账号。
+2. 空间超管加成员、分配表。
+3. 给已发布的看板选用户角色，重新发布。没选角色的看板，接上管理控制台后没有人能打开。
+4. 核对各数据集的看数方式。遇到上面的例外，拆成两个数据集，或者确认能放开再改。
+4. 看一遍哪些数据集是“大家看一样的”，不合适的改回来。
 
 ## 已知限制
 
-- StarRocks、数据网关、平台字典、公司登录、菜单服务、MySQL、真实模型都只用假的服务测过，还没连过真实环境。平台字典和菜单服务的接口没有定稿。
-- 没有审批流。能发布的人发布后立即生效，靠发布前检查和历史回退兜底；`publish` 权限可以单独给人。
+- StarRocks、数据网关、平台字典、公司登录、管理控制台、MySQL、真实模型都只用假的服务测过，还没连过真实环境。平台字典、管理控制台的接口和读所有人范围的视图没有定稿。
+- 由 ANBI 加行条件的做法还没有评审，也没有在真实的大表上测过，见[待决策问题清单](决策记录/待决策问题清单.md)。
+- 没有审批流。能发布的人发布后立即生效，靠发布前检查和历史回退兜底。
 - 限流按副本各算各的：有几个副本，总上限就是几倍。
 - MCP 的取消通知落到别的副本上时停不下正在执行的调用，要等客户端断开或超时。
 - 表格一次最多取 5000 行，明细表由服务端分页。
