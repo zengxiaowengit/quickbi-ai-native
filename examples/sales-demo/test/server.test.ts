@@ -23,7 +23,8 @@ describe('配置库（SQLite）', () => {
     expect(await repo.seed(seedConfig)).toBe(false);
     const s = await repo.load();
     expect(s.revision).toBe(1);
-    expect(s.config).toEqual(seedConfig);
+    // 没有给空间设置时建一个统一空间，数据集用到的表都在里面
+    expect(s.config).toEqual({ ...seedConfig, space: expect.objectContaining({ title: '统一空间', kind: 'unified', tables: expect.arrayContaining([{ name: 'demo.ads_sales_order_d', at: expect.any(String) }]) }) });
     expect(s.meta['dashboard:overview']).toMatchObject({ version: 1, by: '系统' });
 
     const body = { ...clone(seedConfig.dashboards.overview), title: '总览 v2' };
@@ -186,7 +187,7 @@ describe('HTTP 接口', () => {
   async function browser(user: string) {
     const headers = () => ({ 'x-anbi-user': user });
     const me = (await call('GET', '/me', undefined, user)).body;
-    const e = await createEngine({ store: createHttpStore({ baseUrl: base, headers }), source: createHttpSource({ baseUrl: `${base}/data`, headers }), user: me.user, canEdit: me.canEdit });
+    const e = await createEngine({ store: createHttpStore({ baseUrl: base, headers }), source: createHttpSource({ baseUrl: `${base}/data`, headers }), user: me.user });
     engines.push(e);
     return e;
   }
@@ -196,9 +197,9 @@ describe('HTTP 接口', () => {
   };
 
   test('健康检查、当前用户、错误码', async () => {
-    expect((await call('GET', '/health')).body).toMatchObject({ ok: true, revision: 1 });
-    expect((await call('GET', '/me', undefined, 'viewer')).body).toMatchObject({ user: { id: 'viewer' }, canEdit: false, canAi: true });
-    expect((await call('GET', '/me', undefined, 'analyst')).body).toMatchObject({ canEdit: true, canAdmin: true });
+    expect((await call('GET', '/health')).body).toMatchObject({ ok: true, revision: expect.any(Number) });
+    expect((await call('GET', '/me')).body).toMatchObject({ user: { id: 'demo' }, admin: true });
+    expect((await call('GET', '/me', undefined, 'viewer')).body).toMatchObject({ user: { id: 'viewer' }, admin: false });
     expect(await call('POST', '/config/commit', '{bad', 'demo')).toMatchObject({ status: 400, body: { message: /JSON/ } });
     expect((await call('GET', '/nope')).status).toBe(404);
     expect((await call('POST', '/config/commit', { changes: [{ kind: 'dashboard', id: 'x', body: null, base: 0 }] }, 'viewer')).status).toBe(403);

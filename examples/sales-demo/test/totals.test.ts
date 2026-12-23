@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { createEngine, type Dataset, type Row, type WidgetDef } from '@anbi/core';
 import { createDataService, QueryError, type DataServiceOptions } from '@anbi/server';
 import { seedConfig } from '../server/seed';
-import { createMockExecute, createMockSource, FUND_TABLE, TABLE } from '../server/mock-warehouse';
+import { createMockExecute, createMockSource, fixedRepo, FUND_TABLE, ownSpace, TABLE } from '../server/mock-warehouse';
 
 const end = new Date(2026, 3, 18), run = createMockExecute({ end }), one = async (sql: string) => (await run(sql))[0]?.v as number;
 const boot = () => createEngine({ config: { ...seedConfig, settings: {} }, source: createMockSource(seedConfig.datasets, { end }) }, 'overview');
@@ -64,10 +64,10 @@ describe('合计、小计、其他、占比', () => {
 
 // ———— 查询服务：合并、取消、列类型、空字符串、报错 ————
 const DS: Dataset = { id: 't', title: '测试集', owner: '示例负责人', table: 'dw.t', dateField: 'dt', dims: { a: { label: '甲' } }, measures: { x: { label: '成交额' }, y: { label: '笔数' }, u: { label: '客户数', agg: 'distinct', column: 'uid_bm' }, h: { label: '访客', agg: 'distinct', column: 'uid_hll' } } };
-const R = { from: '2026-01-01', to: '2026-01-31' };
+const R = { from: '2026-01-01', to: '2026-01-31' }, ME = { id: 'u', name: 'u' };
 function service(execute: DataServiceOptions['execute'], o: Partial<DataServiceOptions> = {}) {
-  const log: string[] = [], s = createDataService({ load: async () => ({ config: { menu: [], dashboards: {}, published: {}, datasets: { t: DS } }, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute: async (sql, c) => { log.push(sql); return execute(sql, c); }, ...o });
-  return { s, log, main: () => log.filter(x => x.startsWith('SELECT\n')), user: (signal?: AbortSignal) => s.forUser({ id: 'u', name: 'u' }, signal) };
+  const log: string[] = [], s = createDataService(fixedRepo({ menu: [], dashboards: {}, published: {}, datasets: { t: DS }, space: ownSpace(ME, ['dw.t']) }), { execute: async (sql, c) => { log.push(sql); return execute(sql, c); }, ...o });
+  return { s, log, main: () => log.filter(x => x.startsWith('SELECT\n')), user: (signal?: AbortSignal) => s.forUser(ME, { space: 'main', signal }) };
 }
 const cols = [{ Field: 'uid_bm', Type: 'bitmap' }, { Field: 'uid_hll', Type: 'hll' }], ask = (measures: string[], x: object = {}) => ({ dataset: 't', dims: [] as string[], measures, range: R, filters: [], ...x });
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -114,6 +114,6 @@ describe('查询服务', () => {
     const x = service(async sql => (sql.includes('MIN(dt)') ? [{ d: '2020-01-01' }] : sql.includes('WHERE') ? [{ d: null }] : [{ d: '2021-05-06' }]));
     expect(await x.user().dateRange('t')).toEqual({ from: '2020-01-01', to: '2021-05-06' });
     expect(x.log.filter(s => s.includes('MAX(dt)')).map(s => s.includes('WHERE dt >='))).toEqual([true, false]);
-    await expect(service(async () => []).user().dateRange('t')).rejects.toThrow('没有查到数据，或者你没有权限看');
+    await expect(service(async () => []).user().dateRange('t')).rejects.toThrow('数据集「测试集」里没有查到数据。预览用你自己的 SR 账号');
   });
 });

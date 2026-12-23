@@ -1,16 +1,16 @@
-// 和平台的对接：数据网关、平台字典、数据范围。网关用模拟的（同样的协议），断线、会话过期、流式返回在它外面包一层来造。
+// 和平台的对接：数据网关、平台字典、SR 的权限表。网关用模拟的（同样的协议），断线、会话过期、流式返回在它外面包一层来造。
 import { createHmac } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { createEngine, draftDataset, resolveSettings, type BIConfig, type User } from '@anbi/core';
-import { createDataService, createGatewayMeta, createHttpDict, createScopeSource, fileCopy, QueryError, type DataServiceOptions, type GatewayOptions } from '@anbi/server';
+import { createEngine, draftDataset, resolveSettings, type BIConfig, type Dataset, type SpaceDoc, type User } from '@anbi/core';
+import { createDataService, createGatewayMeta, createHttpDict, createRules, fileCopy, type DataServiceOptions, type GatewayOptions } from '@anbi/server';
 import { createMockGateway } from '../server/mock-gateway';
-import { CLIENT_TABLE, CONTACT_TABLE, createMockExecute, FUND_TABLE, mockDict, MONTH_TABLE } from '../server/mock-warehouse';
+import { CLIENT_TABLE, CONTACT_TABLE, createMockExecute, fixedRepo, FUND_TABLE, mockDict, MONTH_TABLE, ownSpace, TABLES, WECOM_TABLE } from '../server/mock-warehouse';
 import { fund, seedConfig } from '../server/seed';
 
-const me: User = { id: 'demo', name: '示例用户' }, east: User = { id: 'east', name: '华东负责人' }, newcomer: User = { id: 'newcomer', name: '新同事' };
+const me: User = { id: 'demo', name: '示例用户' }, east: User = { id: 'east', name: '华东负责人' }, newcomer: User = { id: 'newcomer', name: '新同事' }, partner: User = { id: 'partner', name: '合作方' };
 const dir = await mkdtemp(join(tmpdir(), 'anbi-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
@@ -70,10 +70,10 @@ describe('数据网关', () => {
     const s = gateway(undefined, { as: 'service', token: () => 'svc' }); expect(s.meta.requestAccess).toBeUndefined(); expect((await s.meta.search('客户联系', me))[0].access).toBeUndefined();
   });
   test('核对数字：用登记的参考 SQL 真的算一遍；数据集写错列时查得出来', async () => {
-    const { meta } = gateway(), run = async (board: string, conf = seedConfig) => (await createEngine({ config: conf, source: service({ meta }, conf).forUser(me) }, board)).run('reconcile') as Promise<{ ok: boolean; note?: string; items: { widget: string; by: string; diffs?: { measure: string; board: number; ref: number; sql: string }[] }[] }>;
+    const { meta } = gateway(), run = async (board: string, conf = seedConfig) => (await createEngine({ config: conf, source: service({ meta }, conf).forUser(me, HERE) }, board)).run('reconcile') as Promise<{ ok: boolean; note?: string; items: { widget: string; by: string; diffs?: { measure: string; board: number; ref: number; sql: string }[] }[] }>;
     for (const b of ['branch', 'clients', 'company']) { const r = await run(b); expect(r, b).toMatchObject({ ok: true }); expect(r.note).toBeUndefined(); expect(r.items.find(x => x.widget === 'kpi')!.by).toBe('登记的口径'); }
-    // 公共账号的看板：自己只能看一部分时不拿自己的数去比
-    const part = await (await createEngine({ config: seedConfig, source: service({ meta }).forUser(east) }, 'company')).run('reconcile') as { ok: boolean; items: { by: string }[] }; expect(part.ok).toBe(true); expect(part.items.every(x => x.by === '分组相加')).toBe(true);
+    // “大家看一样的”：打开人只能看一部分时，不拿他自己的数去比
+    const part = await (await createEngine({ config: seedConfig, source: service({ meta }).forUser(east, HERE) }, 'company')).run('reconcile') as { ok: boolean; items: { by: string }[] }; expect(part.ok).toBe(true); expect(part.items.every(x => x.by === '分组相加')).toBe(true);
     const bad = structuredClone(seedConfig); bad.datasets.fund.measures.fee.column = 'fee_target';
     const x = (await run('branch', bad)).items.find(i => i.widget === 'kpi')!; expect(x.diffs!.map(d => d.measure)).toEqual(['手续费收入']); expect(x.diffs![0].sql).toMatch(/BETWEEN '\d{4}-\d\d-\d\d' AND '/); expect(x.diffs![0].ref).toBeGreaterThan(0);
   });
@@ -82,7 +82,7 @@ describe('数据网关', () => {
     expect(ds).toMatchObject({ timeGrain: 'month', dateField: 'stat_month', owner: '零售业务数据组', grain: ['branch_id', 'client_type'] });
     expect(ds.measures).toMatchObject({ total_clients: { nature: 'stock' }, active_clients: { additive: false }, active_bm: { agg: 'distinct', sketch: 'bitmap' }, active_rate: { ratio: ['active_bm', 'total_clients'] }, fee_rate: { ratio: ['fee', 'turnover'] } });
     expect(d.notes.join()).toContain('已经改成 活跃客户 ÷ 客户总数'); expect(d.notes.find(n => n.startsWith('按名称判断为发生额'))).not.toContain('活跃客户数'); expect(d.notes.join()).not.toContain('按名称判断为比率');
-    const raw = draftDataset((await meta.table(CLIENT_TABLE, me))!).dataset, data = createDataService({ load: async () => ({ config: { menu: [], dashboards: {}, published: {}, datasets: { m: { ...ds, id: 'm' }, c: { ...raw, id: 'c' } } }, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute: createMockExecute(), dict: mockDict }).forUser(me);
+    const raw = draftDataset((await meta.table(CLIENT_TABLE, me))!).dataset, data = createDataService(fixedRepo({ menu: [], dashboards: {}, published: {}, datasets: { m: { ...ds, id: 'm' }, c: { ...raw, id: 'c' } }, space: ownSpace(me, Object.keys(TABLES)) }), { execute: createMockExecute(), dict: mockDict }).forUser(me, HERE);
     const range = { from: '2026-01-01', to: '2026-03-31' }, q = (dataset: string, measures: string[]) => data.query({ dataset, dims: ['company_id'], measures, filters: [], range }), sort = (rows: any[]) => rows.sort((a, b) => a.company_id.localeCompare(b.company_id));
     const a = sort((await q('m', ['active_bm', 'fee', 'fee_rate'])).rows), b = sort((await q('c', ['client_cnt', 'fee', 'turnover'])).rows);
     expect(a.map(r => r.active_bm)).toEqual(b.map(r => r.client_cnt)); a.forEach((r, i) => { expect(r.fee).toBeCloseTo(b[i].fee, 1); expect(r.fee_rate).toBeCloseTo(b[i].fee / b[i].turnover, 8); });
@@ -108,44 +108,58 @@ describe('平台字典', () => {
     off = true; expect((await make()('branch'))[0].name).toBe('新名称'); await expect(make()('other')).rejects.toMatchObject({ status: 503 });
   });
   test('字典读不到时照常出数：先显示编码并说明；按名称找不到时是 0 行', async () => {
-    const data = service({ dict: async () => { throw new Error('x'); } }).forUser(me), q = { dataset: 'fund', dims: ['branch'], measures: ['fee'], filters: [], range: { from: '2026-03-02', to: '2026-03-06' } }, r = await data.query(q);
+    const data = service({ dict: async () => { throw new Error('x'); } }).forUser(me, HERE), q = { dataset: 'fund', dims: ['branch'], measures: ['fee'], filters: [], range: { from: '2026-03-02', to: '2026-03-06' } }, r = await data.query(q);
     expect(r.rows.map(x => x.branch)).toContain('3101'); expect(Object.values(r.notes!).join()).toContain('平台字典暂时读不到，“营业部”先显示编码');
-    expect((await service().forUser(me).query({ ...q, filters: [{ field: 'branch', op: 'contains', values: ['没有这个'] }] })).rows).toEqual([]);
+    expect((await service().forUser(me, HERE).query({ ...q, filters: [{ field: 'branch', op: 'contains', values: ['没有这个'] }] })).rows).toEqual([]);
   });
 });
 
-const service = (o: Partial<DataServiceOptions> = {}, conf: BIConfig = seedConfig) => { const execute = o.execute ?? createMockExecute(); return createDataService({ load: async () => ({ config: conf, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, scope: createScopeSource({ execute, meta: createGatewayMeta({ url: 'http://x', token: u => u.id, fetch: createMockGateway() }), settings: () => resolveSettings({ applyUrl: 'https://apply.example.com' }) }), ...o }); };
+const HERE = { space: 'main' }, SPACE: SpaceDoc = { ...ownSpace(me, Object.keys(TABLES)), account: 'anbi_space_main', members: [{ user: me.id, name: me.name, role: 'owner' }] };
+/** 示例用户是空间超管，其他人看报表。没有接管理控制台，已发布的看板都能打开 */
+const service = (o: Partial<DataServiceOptions> = {}, conf: BIConfig = seedConfig) => {
+  const execute = o.execute ?? createMockExecute();
+  return createDataService(fixedRepo({ ...conf, space: SPACE }), { execute, dict: mockDict, rules: createRules({ read: sql => createMockExecute()(sql) }), settings: () => resolveSettings({ applyUrl: 'https://apply.example.com' }), ...o });
+};
 
 describe('数据范围', () => {
-  test('说清按什么过滤、能看哪些；能看全部的写全部；公共账号看到的都一样', async () => {
-    const s = service(), of = (u: User, ds = 'fund', board?: string) => s.forUser(u).scope(ds, board);
-    expect(await of(east)).toMatchObject({ by: 'self', account: '你的账号', applyUrl: 'https://apply.example.com', rules: [{ table: FUND_TABLE, dim: 'org', label: '分公司', values: ['上海分公司', '江苏分公司', '浙江分公司'] }], summary: '按分公司过滤，你能看：上海分公司、江苏分公司、浙江分公司' });
-    expect(await of(me)).toMatchObject({ rules: [{ values: 'all' }], summary: '你能看全部数据' }); expect(await of(me, 'trade')).toMatchObject({ rules: [], summary: '你能看全部数据' });
-    const p = await of(east, 'fund', 'company'); expect(p).toMatchObject({ by: 'platform', account: '公共账号', rules: [{ values: 'all' }] }); expect(p.summary).toContain('看到的都一样'); expect(p.applyUrl).toBeUndefined();
+  const DAYS = { from: '2026-03-02', to: '2026-03-06' }, wecom: Dataset = { id: 'wecom', title: '企微私域', table: WECOM_TABLE, dateField: 'stat_date', dims: { area: { label: '区域' } }, measures: { gmv: { label: '成交金额' } } };
+  /** 多一个用企微私域表的看板：这张表没有登记过滤方式 */
+  const more: BIConfig = { ...seedConfig, datasets: { ...seedConfig.datasets, wecom }, published: { ...seedConfig.published, wecom: { title: '企微私域', dataset: 'wecom', widgets: [{ id: 'a', type: 'bar', title: '区域', w: 12, dims: ['area'], measures: ['gmv'] }] } } };
+  test('各看各的：说清按什么过滤、能看哪些、来自哪里，最近到期的也列出来', async () => {
+    const r = await service().forUser(east, HERE).scope('fund');
+    expect(r).toMatchObject({ by: 'rules', view: 'each', account: '空间账号', applyUrl: 'https://apply.example.com', summary: '按分公司过滤，你能看：上海分公司、江苏分公司、浙江分公司' });
+    expect(r.rules).toEqual([{ table: FUND_TABLE, dim: 'org', label: '分公司', values: ['31 上海', '32 江苏', '33 浙江'].map(x => ({ value: x.slice(0, 2), label: `${x.slice(3)}分公司`, source: '用户角色：大区负责人' })), expired: [{ value: '44', label: '广东分公司', source: '审批 A-1102', until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }] }]);
+    expect((await service().forUser(partner, HERE).scope('sales')).summary).toMatch(/^按大区过滤，你能看：华南（\d{4}-\d\d-\d\d 到期）$/);
+    expect(await service().forUser(east, HERE).scope('trade')).toMatchObject({ rules: [], summary: '你能看全部数据' });
   });
-  test('行范围真的生效；公共账号的看板不受打开人的范围影响', async () => {
-    const s = service(), q = { dataset: 'fund', dims: ['company'], measures: ['fee'], filters: [], range: { from: '2026-03-02', to: '2026-03-06' } };
-    expect((await s.forUser(east).query(q)).rows.map(r => r.company).sort()).toEqual(['上海分公司', '江苏分公司', '浙江分公司'].sort());
-    expect((await s.forUser(east).query({ ...q, board: 'company' })).rows.length).toBeGreaterThan(5);
+  test('大家看一样的：打开的人看到的都一样；空间超管默认看全部，可以换成按自己的权限', async () => {
+    const s = service(), q = { dataset: 'fund', dims: ['company'], measures: ['fee'], filters: [], range: DAYS };
+    expect((await s.forUser(east, HERE).query(q)).rows.map(r => r.company).sort()).toEqual(['上海分公司', '江苏分公司', '浙江分公司'].sort());
+    expect((await s.forUser(east, HERE).query({ ...q, dataset: 'fund_company' })).rows.length).toBeGreaterThan(5);
+    const same = await s.forUser(east, HERE).scope('fund_company'); expect(same).toMatchObject({ by: 'space', view: 'same', summary: '能打开这个看板的人，看到的都一样' }); expect(same.applyUrl).toBeUndefined();
+    expect(await s.forUser(me, HERE).scope('fund')).toMatchObject({ by: 'space', summary: '正在用空间账号看全部数据' }); expect(await s.forUser(me, HERE).scope('fund', { mine: true })).toMatchObject({ by: 'rules', rules: [{ values: 'all' }], summary: '你能看全部数据' });
   });
   test('一行都没有时说明是权限原因，不是表里没有数据', async () => {
-    const e = service().forUser(newcomer); expect((await e.scope('fund')).summary).toContain('你在“分公司”上还没有任何取值，所以查出来是 0 行');
-    await expect(e.dateRange('fund')).rejects.toThrow('没有查到数据。你在“分公司”上还没有任何取值');
+    const e = service().forUser(newcomer, HERE), said = '你还没有“分公司”的数据权限，所以这里没有数据'; expect(await e.scope('fund')).toMatchObject({ zero: true, summary: said });
+    await expect(e.dateRange('fund')).rejects.toThrow(said);
   });
-  test('到期时间、规则改了还没生效、敏感字段；读不到时如实说', async () => {
-    const execute = (rows: Record<string, unknown[]>) => async (sql: string) => { const k = Object.keys(rows).find(k => sql.includes(k)); if (!k) throw new QueryError('no_access', '公共账号没有权限'); return rows[k] as any; };
-    const conf = { ...seedConfig, datasets: { t: { ...fund, id: 't', table: CONTACT_TABLE, measures: { n: { label: '客户数', agg: 'distinct' as const, column: 'client_name' } } } } };
-    const t = `default_catalog.${CONTACT_TABLE}`, r = await service({ execute: undefined as never, scope: createScopeSource({ meta: createGatewayMeta({ url: 'http://x', token: u => u.id, fetch: createMockGateway() }), execute: execute({
-      'v_row_policy': [{ k: 'on', table_name: t, dim: 'org' }, { k: 'said', table_name: t, dim: 'region' }], 'v_row_dim': [{ code: 'org', label: '分公司', dim_values: [{ value: '31', label: '上海' }] }], 'user_data_scope': [{ dim: 'org', v: '31', until: '2027-03-31 00:00:00' }, { dim: 'org', v: '99', until: null }]
-    }) }) }, conf).forUser(me).scope('t');
-    expect(r.rules).toEqual([{ table: CONTACT_TABLE, dim: 'org', label: '分公司', values: ['上海', '99'], expires: '2027-03-31', pending: true }, { table: CONTACT_TABLE, dim: 'region', label: 'region', values: 'all', pending: true }]);
-    expect(r.masked).toEqual(['客户数']); expect(r.summary).toBe('按分公司过滤，你能看：上海、99（最早 2027-03-31 到期）。“分公司”、“region”的过滤规则刚改过、还没有生效，现在仍按原来的规则');
-    expect((await service({ scope: createScopeSource({ execute: execute({}) }) }).forUser(me).scope('fund')).error).toBe('暂时无法确认是否按权限过滤：公共账号没有权限');
+  test('分不清的不查：表没有登记、权限表读不到、还没有接权限表', async () => {
+    const q = { dataset: 'fund', dims: ['company'], measures: ['fee'], filters: [], range: DAYS }, off = service({ rules: createRules({ read: async () => { throw new Error('connect ECONNREFUSED'); } }) }).forUser(east, HERE);
+    await expect(service({}, more).forUser(east, HERE).query({ ...q, dataset: 'wecom', dims: ['area'], measures: ['gmv'] })).rejects.toMatchObject({ status: 422, message: `${WECOM_TABLE} 还没有登记过滤方式，请联系空间超管（示例用户）` });
+    await expect(off.query(q)).rejects.toMatchObject({ status: 503 }); expect((await off.scope('fund')).error).toContain('暂时读不到你的权限'); await expect(service({ rules: undefined }).forUser(east, HERE).query(q)).rejects.toMatchObject({ status: 503 });
+    // 大家看一样的不用读权限表，照常出数
+    expect((await off.query({ ...q, dataset: 'fund_company' })).rows.length).toBeGreaterThan(5);
   });
-  test('命令：查数据范围、申请权限', async () => {
-    const execute = createMockExecute(), meta = createGatewayMeta({ url: 'http://x', token: u => u.id, fetch: createMockGateway() }), e = await createEngine({ config: seedConfig, source: service({ execute, meta }).forUser(me) }, 'branch');
-    expect((await e.run('get_data_scope', { dataset: 'fund' })).datasets[0].summary).toBe('你能看全部数据');
+  test('敏感字段写明会打码；经对照表过滤的也能算对', async () => {
+    const { published, ...rest } = seedConfig, t: Dataset = { ...fund, id: 't', table: CONTACT_TABLE, dims: { branch: fund.dims.branch }, measures: { n: { label: '客户数', agg: 'distinct', column: 'client_name' } } };
+    const s = service({ meta: createGatewayMeta({ url: 'http://x', token: u => u.id, fetch: createMockGateway() }) }, { ...rest, datasets: { t }, published: { t: { title: 't', dataset: 't', widgets: [{ id: 'a', type: 'bar', title: 'a', w: 12, dims: ['branch'], measures: ['n'] }] } } });
+    expect(await s.forUser(east, HERE).scope('t')).toMatchObject({ masked: ['客户数'], rules: [{ table: CONTACT_TABLE, title: '客户联系方式', label: '分公司' }] });
+  });
+  test('命令：查数据范围、申请权限；没有权限的表预览时说清楚', async () => {
+    const meta = createGatewayMeta({ url: 'http://x', token: u => u.id, fetch: createMockGateway() }), boot = async (u: User, space: SpaceDoc) => createEngine({ config: { ...seedConfig, space }, user: u, source: createDataService(fixedRepo({ ...seedConfig, space }), { execute: createMockExecute(), dict: mockDict, meta }).forUser(u, HERE) }, 'branch');
+    const e = await boot(me, SPACE); expect((await e.run('get_data_scope', { dataset: 'fund' })).datasets[0].summary).toBe('正在用空间账号看全部数据');
     expect(await e.run('request_access', { table: CONTACT_TABLE, purpose: '客户回访', days: 30 })).toMatchObject({ status: 'pending' }); await expect(e.run('request_access', { table: CONTACT_TABLE, purpose: ' ', days: 30 })).rejects.toThrow('用途');
-    await expect(e.run('preview_data', { table: CONTACT_TABLE })).rejects.toThrow('还没有权限');
+    // 搭建人用自己的账号预览
+    await expect((await boot(me, ownSpace(me, Object.keys(TABLES)))).run('preview_data', { table: CONTACT_TABLE })).rejects.toThrow('你的 SR 账号还没有');
   });
 });

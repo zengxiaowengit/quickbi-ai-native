@@ -39,11 +39,11 @@ describe('工具清单', () => {
     expect(a.text).toBe(b.text);
     expect(await tool('run_command', { command: 'nope' })).toMatchObject({ isError: true });
   });
-  test('只读用户看不到修改类工具', async () => {
+  test('看报表的人看不到修改类工具；撤销只撤自己做过的，谁都有', async () => {
     const h = { 'x-anbi-user': 'viewer' }, list = (await rpc('tools/list', {}, h)).result.tools as any[];
-    expect(list.every(t => t.annotations.readOnlyHint || t.name === 'run_command')).toBe(true);
+    expect(list.filter(t => !t.annotations.readOnlyHint && t.name !== 'run_command').map(t => t.name)).toEqual(['undo']);
     expect(list.find(t => t.name === 'run_command').description).not.toMatch(/delete_/);
-    expect((await tool('run_command', { command: 'delete_dashboard', args: { dashboard: 'overview' } }, h)).text).toMatch(/没有修改看板的权限.*直接告诉用户/);
+    expect((await tool('run_command', { command: 'delete_dashboard', args: { dashboard: 'overview' } }, h)).text).toMatch(/空间的成员才能删除看板.*直接告诉用户/);
   });
 });
 

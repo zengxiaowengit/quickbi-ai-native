@@ -58,6 +58,12 @@ export const fund: Dataset = {
     active_clients: { label: '活跃客户数', additive: false, unit: '户', decimals: 0, desc: '当天有成交的客户，按营业部、客户类型去重算好，不能相加' }
   }
 };
+/** 公司合计：和营业部资金同一张表，但是“大家看一样的”，只留公司和分公司两层，看不到单个营业部 */
+const fundCompany: Dataset = {
+  id: 'fund_company', title: '公司合计', desc: '全公司和各分公司的权益、手续费和目标，能打开看板的人看到的都一样', owner: fund.owner, table: fund.table, dateField: fund.dateField, view: 'same', viewBy: '示例用户', viewAt: '2026-03-02',
+  dims: { company: fund.dims.company, client_type: fund.dims.client_type },
+  measures: Object.fromEntries(['equity', 'fee', 'fee_target', 'net_deposit', 'new_clients'].map(k => [k, fund.measures[k]]))
+};
 /** 客户成交明细：人数去重、比率都在底表上算，按哪个维度看、看多长时间都对 */
 export const clients: Dataset = {
   id: 'clients', title: '客户成交', desc: '每个客户每天的成交额和手续费，看成交客户数、户均和费率用它', owner: '零售业务数据组', table: 'demo.dwd_client_trade_d', dateField: 'stat_date',
@@ -166,7 +172,7 @@ const dashboards: BIConfig['dashboards'] = {
       ]
     },
     company: {
-      title: '公司日报', desc: '全公司口径，能打开的人看到的数都一样（用公共账号查）', dataset: 'fund', access: 'menu', controls: ['date', 'client_type'],
+      title: '公司日报', desc: '全公司口径，能打开的人看到的数都一样', dataset: 'fund_company', controls: ['date', 'client_type'],
       widgets: [
         { id: 'kpi', type: 'kpi', title: '公司总体', w: 12, measures: ['equity', 'fee', 'net_deposit', 'new_clients'], style: { note: '权益取期末；其余为期间合计。' } },
         { id: 'fee', type: 'trend', title: '手续费走势', w: 8, measures: ['fee'] },
@@ -185,15 +191,18 @@ const dashboards: BIConfig['dashboards'] = {
     }
 };
 
+/** 每个看板发布给哪些用户角色（people.ts） */
+const TO: Record<string, string[]> = { overview: ['lead', 'area'], region: ['lead', 'area', 'partner'], product: ['lead', 'area'], detail: ['lead', 'area'], company: ['lead', 'area', 'branch'], branch: ['lead', 'branch'], clients: ['lead', 'branch'], live: ['lead', 'branch'] };
+
 export const seedConfig: BIConfig = {
   menu: [
     { id: 'analysis', title: '经营分析', items: ['overview', 'region', 'product'] },
     { id: 'branch', title: '营业部', items: ['company', 'branch', 'clients', 'live'] },
     { id: 'query', title: '明细查询', items: ['detail'] }
   ],
-  datasets: { sales, fund, clients, client_month: clientMonth, trade },
+  datasets: { sales, fund, fund_company: fundCompany, clients, client_month: clientMonth, trade },
   dashboards,
-  published: structuredClone(dashboards),
+  published: Object.fromEntries(Object.entries(structuredClone(dashboards)).map(([id, d]) => [id, { ...d, roles: TO[id] }])),
   // 系统设置：只写和默认值不同的，上线后管理员在界面上改
   settings: {
     controls: ['date', 'area', 'type', 'channel', 'level'],

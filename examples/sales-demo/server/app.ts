@@ -1,30 +1,16 @@
-// 示例服务端：配置库（SQLite 文件）+ 模拟数仓 + 演示用户。开发时由 Vite 挂在 /api 下，生产用 server/main.ts 启动。
-// 生产接入时换掉三处：数据库（mysqlDb）、取数（createStarRocks、数据网关、平台字典，写法见 docs/GETTING-STARTED.md）、认证（从登录态取用户）。
+// 示例服务端：配置库（SQLite 文件）+ 模拟数仓 + 演示用户。开发时由 Vite 挂在 /api 下，打包后用 server/main.ts 启动。
+// 生产接入时换掉四处，写法见 production.ts：数据库、取数（StarRocks、权限表、数据网关、平台字典）、管理控制台、登录。
 // 可配置的环境变量见 .env.example（复制成 .env.local 即可生效）。
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { IncomingMessage } from 'node:http';
-import type { User } from '@anbi/core';
-import { createApi, createAudit, createDataService, createGatewayMeta, createMenuAccess, createMetrics, createRepo, createScopeSource, memoryMenu, openSqlite, type LlmProxy } from '@anbi/server';
+import { createApi, createAudit, createDataService, createGatewayMeta, createMetrics, createRepo, createRoles, createRules, memoryRoles, openSqlite, parseServiceTokens, type LlmProxy } from '@anbi/server';
 import { createMockGateway } from './mock-gateway';
 import { createMockExecute, mockDict } from './mock-warehouse';
-import { seedConfig } from './seed';
+import { ACCOUNTS, MAIN_SPACE, PEOPLE, ROLES, USERS } from './people';
+import { setup } from './setup';
 
-/** 演示用户：请求头 x-anbi-user 选择身份（页面地址加 ?user=viewer 试只读）。生产环境从登录态获取 */
-const USERS: Record<string, User & { edit: boolean }> = {
-  demo: { id: 'demo', name: '示例用户', edit: true },
-  analyst: { id: 'analyst', name: '分析师小王', edit: true },
-  viewer: { id: 'viewer', name: '只读访客', edit: false },
-  /** 只能看华东大区和上海、江苏、浙江三个分公司 */
-  east: { id: 'east', name: '华东负责人', edit: false },
-  /** 还没有分配任何数据范围：查出来是 0 行 */
-  newcomer: { id: 'newcomer', name: '新同事', edit: false },
-  /** 只有一部分看板的菜单权限 */
-  region: { id: 'region', name: '区域运营', edit: true },
-  partner: { id: 'partner', name: '合作方', edit: false }
-};
-/** 按菜单控制能看哪些看板（生产环境来自公司的管理控制台）。没列出的人能看全部 */
-const grants = () => ({ region: ['region'], partner: ['region'] });
+/** 数据平台推表、中台读血缘和访问记录用的令牌。只在演示里写死 */
+export const DEMO_TOKEN = 'demo-platform-token-0123456789abcdef';
 
 /**
  * 从环境变量读模型转发的配置；没有设置 ANBI_LLM_URL 时不启用。
@@ -42,19 +28,22 @@ export function llmFromEnv(env: Record<string, string | undefined> = process.env
 export async function createDemoApp(o: { db?: string; latency?: number; llm?: LlmProxy | null } = {}) {
   const file = o.db ?? ':memory:';
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-  const repo = await createRepo(openSqlite(file));
-  await repo.seed(seedConfig, '示例初始配置');
-  const onError = (e: unknown) => console.error('[anbi]', e), audit = createAudit({ db: repo.db, settings: repo.settings, sharedAccount: 'anbi_public', onError, scope: (u, ds, board) => data.forUser(u).scope(ds, board) }), metrics = createMetrics(), menu = createMenuAccess(repo, memoryMenu(grants()), { onError });
+  const onError = (e: unknown) => console.error('[anbi]', e), repo = await createRepo(openSqlite(file), { space: MAIN_SPACE, onError });
+  await setup(repo);
   const execute = createMockExecute({ latency: o.latency }), meta = createGatewayMeta({ url: 'http://gateway.demo/mcp', token: u => u.id, fetch: createMockGateway() });
-  const data = createDataService(repo, { execute, meta, dict: mockDict, settings: repo.settings, scope: createScopeSource({ execute, meta, settings: repo.settings }), onQuery: q => { audit.onQuery(q); metrics.onQuery(q); } });
-  const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-anbi-user'] ?? '')] ?? USERS.demo;
+  const { settings } = repo, audit = createAudit({ db: repo.db, settings, onError }), metrics = createMetrics();
+  // 发布时会把看板登记到管理控制台。初始内容是直接写进配置库的，这里补登记一次
+  const roles = createRoles(repo, memoryRoles(ROLES, PEOPLE), { onError });
+  await roles.reconcile();
+  const data = createDataService(repo, {
+    execute, meta, dict: mockDict, settings, roles, rules: createRules({ read: sql => execute(sql), onError }),
+    onQuery: q => { audit.onQuery(q); metrics.onQuery(q); }, onAccess: n => { audit.onAccess(n); metrics.onAccess(n); }
+  });
   const api = createApi({
-    repo, data, audit, metrics, visible: menu.visible,
+    repo, data, audit, metrics, accounts: ACCOUNTS, admin: u => u.id === 'demo', services: parseServiceTokens(`platform=${DEMO_TOKEN}@/spaces,/lineage,/access-log`),
     llm: o.llm === null ? undefined : o.llm ?? llmFromEnv(), publicUrl: process.env.ANBI_PUBLIC_URL || undefined,
-    auth: req => { const u = userOf(req); return { id: u.id, name: u.name }; },
-    // 合作方不能导出；其余没有单独规定的按默认：能编辑的人能发布、能设公共账号
-    authorize: (u, action) => (action === 'ai' ? true : action === 'export' ? u.id !== 'partner' : action === 'edit' || action === 'admin' ? USERS[u.id]?.edit !== false : undefined),
+    auth: req => USERS[String(req.headers['x-anbi-user'] ?? '')] ?? USERS.demo,
     onError: (e, req, id) => console.error(`[anbi] ${id ?? ''} ${req?.method ?? ''} ${req?.url ?? ''}`, e)
   });
-  return { api, repo, data, close: async () => { await api.close(); await menu.close(); await audit.close(); await repo.close(); } };
+  return { api, repo, data, close: async () => { await api.close(); roles.close(); await audit.close(); await repo.close(); } };
 }

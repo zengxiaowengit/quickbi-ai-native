@@ -1,6 +1,6 @@
 // 配置化与版本管理：目录、看板、组件、数据集、提示信息都能用命令配置；每次修改有版本，可冲突检测、实时同步、回滚。
 import { describe, expect, test, vi } from 'vitest';
-import { builtinWidgets, clone, createEngine, createMemoryStore, resolveSettings, type BIConfig, type Dataset, type Engine } from '@anbi/core';
+import { builtinWidgets, clone, createEngine, createMemoryStore, resolveSettings, type BIConfig, type Dataset, type Engine, type Role } from '@anbi/core';
 import { sales, seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 
@@ -13,7 +13,7 @@ async function two(live = false) {
   const ea = await createEngine({ store: sa, source, user: A, live }), eb = await createEngine({ store: sb, source, user: B, live });
   return { sa, sb, ea, eb };
 }
-const boot = async (config: BIConfig = seedConfig, o: { canEdit?: boolean } = {}) => createEngine({ store: createMemoryStore(config, { types: builtinWidgets }), source, ...o });
+const boot = async (config: BIConfig = seedConfig, o: { role?: Role } = {}) => createEngine({ store: createMemoryStore(config, { types: builtinWidgets }), source, ...o });
 const saved = async (e: Engine) => { await e.whenSaved(); expect(e.saveState).toBe('idle'); };
 
 describe('多人编辑', () => {
@@ -168,7 +168,7 @@ describe('数据集', () => {
     };
     lookup.set('orders', ds);
     await e.run('save_dataset', { dataset: ds }, 'ai');
-    expect((await e.run('list_datasets', {})).map((d: { id: string }) => d.id)).toEqual(['sales', 'fund', 'clients', 'client_month', 'trade', 'orders']);
+    expect((await e.run('list_datasets', {})).map((d: { id: string }) => d.id)).toEqual([...Object.keys(seedConfig.datasets), 'orders']);
     await e.run('create_dashboard', { title: '简版', dataset: 'orders', widgets: [{ type: 'bar', title: '大区 GMV', w: 12, dims: ['region'], measures: ['gmv'] }] }, 'ai');
     const d = await e.widgetData(e.widget('bar1')), all = await source.query({ dataset: 'sales', range: e.state.range, filters: [], dims: ['area'], measures: ['amount'] });
     expect(new Map(d.rows.map(r => [r.region, r.gmv]))).toEqual(new Map(all.rows.map(r => [r.area, r.amount])));
@@ -194,9 +194,9 @@ describe('空系统和权限', () => {
     await saved(e);
   });
 
-  test('没有编辑权限时，修改类命令被拒绝，查看类照常', async () => {
-    const e = await boot(seedConfig, { canEdit: false });
-    await expect(e.run('update_dashboard', { dashboard: 'overview', title: 'x' })).rejects.toThrow(/权限/);
+  test('看报表的人：修改类命令被拒绝，查看类照常', async () => {
+    const e = await boot(seedConfig, { role: 'viewer' });
+    await expect(e.run('update_dashboard', { dashboard: 'overview', title: 'x' })).rejects.toThrow('空间的成员才能修改看板');
     await expect(e.run('set_layout', { edit: true })).rejects.toThrow(/权限/);
     await e.run('set_query', { filters: [{ field: 'area', values: ['华东'] }] });
     expect(e.state.filters).toHaveLength(1);
@@ -227,7 +227,7 @@ describe('主题', () => {
     expect(again.theme).toBe('dark');
     await expect(ea.run('set_theme', { theme: 'blue' })).rejects.toThrow(/auto、light、dark/);
     // 只读用户也能换主题；换主题不算修改看板，不进撤销
-    const ro = await boot(seedConfig, { canEdit: false });
+    const ro = await boot(seedConfig, { role: 'viewer' });
     await ro.run('set_theme', { theme: 'light' });
     expect([ro.state.theme, ro.undoStack.length]).toEqual(['light', 0]);
   });

@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { checkDataset, derived, evalExpr, NULL_LABEL, periodOf, timeAggOf, type Dataset, type Filter, type QueryRequest, type Row, type TimeAgg } from '@anbi/core';
 import { createDataService, type DataServiceOptions } from '@anbi/server';
-import { openDb, runOn } from '../server/mock-warehouse';
+import { fixedRepo, openDb, ownSpace, runOn } from '../server/mock-warehouse';
 
 const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const r = rng(42), int = (n: number) => Math.floor(r() * n), pick = <T,>(xs: T[]) => xs[int(xs.length)], some = <T,>(xs: T[], n: number) => [...xs].sort(() => r() - 0.5).slice(0, n), chance = (p: number) => r() < p;
@@ -38,8 +38,8 @@ const LIVE: Dataset = checkDataset({ id: 'live', title: '实时', table: 'demo.f
 const MONTH: Dataset = checkDataset({ id: 'month', title: '按月', table: 'demo.fz_month', dateField: 'm', timeGrain: 'month', grain: ['branch'], dims: { area: { label: '大区' }, branch: { label: '营业部' } }, measures: { income: { label: '收入' }, bal: { label: '余额', nature: 'stock' }, rate: { label: '佣金率', nature: 'rate' } } });
 const RAW: Record<string, Row[]> = { day, viasql: day, live, month }, SETS = { day: DAY, viasql: SQLDS, live: LIVE, month: MONTH } as Record<string, Dataset>;
 
-const log: string[] = [];
-const serve = (o: Partial<DataServiceOptions> = {}) => createDataService({ load: async () => ({ config: { menu: [], dashboards: {}, published: {}, datasets: SETS }, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute: async sql => { log.push(sql); return runOn(db, sql); }, mergeMs: 0, ...o }).forUser({ id: 'u', name: 'u' });
+const log: string[] = [], ME = { id: 'u', name: 'u' };
+const serve = (o: Partial<DataServiceOptions> = {}) => createDataService(fixedRepo({ menu: [], dashboards: {}, published: {}, datasets: SETS, space: ownSpace(ME, ['demo.fz_day', 'demo.fz_live', 'demo.fz_month']) }), { execute: async sql => { log.push(sql); return runOn(db, sql); }, mergeMs: 0, ...o }).forUser(ME, { space: 'main' });
 const src = serve();
 
 // ———— 按定义算 ————

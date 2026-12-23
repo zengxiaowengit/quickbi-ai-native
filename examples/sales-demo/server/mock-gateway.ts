@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Column } from '@anbi/core';
 import { CLIENT_TABLE, CONTACT_TABLE, CUSTOMER_TABLE, FUND_TABLE, MONTH_TABLE, TABLE, TABLES, TRADE_TABLE, WECOM_TABLE } from './mock-warehouse';
 
-interface Info { title: string; desc: string; grain: string; owner: string; time?: string; freshness?: string; status?: 'authoritative' | 'deprecated'; words?: string; notes?: { type: string; column?: string; content: string; confirmed: boolean }[]; joins?: { from: string; to: string; on: string; description: string }[]; metrics?: string[] }
+interface Info { title: string; desc: string; grain: string; owner: string; dept?: string; /** 敏感级别，默认 L2 */ level?: string; time?: string; freshness?: string; status?: 'authoritative' | 'deprecated'; words?: string; notes?: { type: string; column?: string; content: string; confirmed: boolean }[]; joins?: { from: string; to: string; on: string; description: string }[]; metrics?: string[] }
 const full = (t: string) => `default_catalog.${t}`, toBranch = (t: string) => ({ from: full(t), to: full('demo.dim_branch'), on: 'branch_id = branch_id', description: '取营业部、分公司的名称' });
 const INFO: Record<string, Info> = {
   [TABLE]: { title: '销售订单日汇总', desc: '每天各城市的订单金额、利润和件数，经营分析用这张表', grain: '每天每个城市每个产品类型一行', owner: '零售业务数据组', status: 'authoritative', words: '销售 订单 区域', freshness: '每天 6 点前更新到昨天' },
@@ -16,9 +16,9 @@ const INFO: Record<string, Info> = {
   },
   [CLIENT_TABLE]: { title: '客户成交明细', desc: '每个客户每天的成交额和手续费，去重人数、户均、费率从这里算', grain: '每天每个客户一行', owner: '零售业务数据组', status: 'authoritative', words: '客户 交易 成交人数', joins: [toBranch(CLIENT_TABLE)], metrics: ['m_clients', 'm_fee_rate'] },
   [MONTH_TABLE]: { title: '营业部客户月汇总', desc: '每月的客户总数、活跃客户数、活跃率、成交额和费率', grain: '每月每个营业部每种客户类型一行', owner: '零售业务数据组', time: 'stat_month', words: '月报 活跃率 费率', joins: [toBranch(MONTH_TABLE)], metrics: ['m_fee_rate'] },
-  [TRADE_TABLE]: { title: '实时成交（分钟）', desc: '全公司逐分钟成交，延迟约 1 分钟', grain: '每分钟每个品种板块一行', owner: '交易数据组', time: 'trade_time', freshness: '实时，延迟约 1 分钟', words: '盘中 实时 板块' },
-  [CONTACT_TABLE]: { title: '客户联系方式', desc: '客户名称和手机号，敏感信息', grain: '每个客户一行', owner: '客户数据组', time: '', words: '手机 电话' },
-  'demo.dim_branch': { title: '营业部维表', desc: '营业部、分公司的编码和名称', grain: '每个营业部一行', owner: '零售业务数据组', time: '', words: '机构 分公司' }
+  [TRADE_TABLE]: { title: '实时成交（分钟）', desc: '全公司逐分钟成交，延迟约 1 分钟', grain: '每分钟每个品种板块一行', owner: '交易数据组', dept: '交易部', level: 'L1', time: 'trade_time', freshness: '实时，延迟约 1 分钟', words: '盘中 实时 板块' },
+  [CONTACT_TABLE]: { title: '客户联系方式', desc: '客户名称和手机号，敏感信息', grain: '每个客户一行', owner: '客户数据组', level: 'L4', time: '', words: '手机 电话' },
+  'demo.dim_branch': { title: '营业部维表', desc: '营业部、分公司的编码和名称', grain: '每个营业部一行', owner: '零售业务数据组', level: 'L1', time: '', words: '机构 分公司' }
 };
 const METRICS: Record<string, { name: string; definition: string; reference_sql: string; unit?: string; consensus: string; table: string }> = {
   m_risk_degree: { name: '风险度', definition: '保证金占用 / 客户权益，取期末', reference_sql: `SELECT SUM(margin) / NULLIF(SUM(equity), 0) FROM ${full(FUND_TABLE)} WHERE stat_date = '{end_date}'`, consensus: 'agreed', table: FUND_TABLE },
@@ -30,7 +30,7 @@ const timeOf = (t: string) => INFO[t].time ?? 'stat_date';
 
 export function createMockGateway(): typeof fetch {
   const sessions = new Set<string>(), requests = new Map<string, string>();
-  const access = (t: string) => (t === CONTACT_TABLE ? 'requestable' : undefined), row = (t: string) => ({ type: 'table', key: full(t), title: INFO[t].title, table: full(t), governance_status: INFO[t].status ?? 'normal', description: INFO[t].desc, grain: INFO[t].grain, time_column: timeOf(t), owner: INFO[t].owner, access: access(t) });
+  const access = (t: string) => (t === CONTACT_TABLE ? 'requestable' : undefined), row = (t: string) => ({ type: 'table', key: full(t), title: INFO[t].title, table: full(t), governance_status: INFO[t].status ?? 'normal', description: INFO[t].desc, grain: INFO[t].grain, time_column: timeOf(t), owner: INFO[t].owner, dept: INFO[t].dept ?? '零售业务部', level: INFO[t].level ?? 'L2', access: access(t) });
   const column = (c: Column) => ({ name: c.name, type: c.type, display_name: c.label, meaning: c.comment, unit: c.unit, enum_values: c.values ?? [], synonyms: [], level: c.masked ? 'L4' : 'L1' });
   const known = (name: unknown) => { const t = String(name).replace(/^default_catalog\./, ''); if (!INFO[t]) throw new Error(`not_found：目录里还没有表 ${t}`); return t; };
   const tools: Record<string, (a: any, user: string) => unknown> = {

@@ -6,12 +6,13 @@
 //   demo.ads_branch_fund_d       营业部资金日汇总：日 × 营业部 × 客户类型。权益、保证金是时点值；活跃客户数是算好的去重数；营业部和客户类型存的是编码
 //   demo.dwd_client_trade_d      客户成交明细（底表）：日 × 客户 × 品种板块，成交额和手续费加起来等于营业部资金表的。去重人数、比率从这张表算
 //   demo.ads_client_month_m      营业部客户月汇总：一月一行。活跃率、费率、活跃客户数是算好的，另带去重用的 BITMAP 列
-//   demo.dim_client_contact      客户联系方式：敏感表，默认没有权限，用来演示申请
+//   demo.dim_client_contact      客户联系方式：敏感表，本人的账号默认没有权限，用来演示申请
 //   demo.rt_trade_1m             实时成交（分钟）：最近两天，当天的数据到当前这一分钟
 //   demo.dim_branch              营业部维表
+//   authz_rule、authz_scope      权限表：哪张表按什么过滤、谁能看哪些值，结构和问数用的一样
 import { DatabaseSync } from 'node:sqlite';
-import { fail, iso, type Column, type DataSource, type Dataset, type Row, type User } from '@anbi/core';
-import { createDataService, QueryError, type DataServiceOptions, type DictSource, type QueryCtx } from '@anbi/server';
+import { fail, iso, type BIConfig, type Column, type DataSource, type Dataset, type Row, type SpaceDoc, type User } from '@anbi/core';
+import { createDataService, QueryError, type DataServiceOptions, type DictSource, type QueryCtx, type Repo } from '@anbi/server';
 
 export const TABLE = 'demo.ads_sales_order_d', WECOM_TABLE = 'demo.ads_wecom_private_d', CUSTOMER_TABLE = 'demo.ads_customer_segment_d', FUND_TABLE = 'demo.ads_branch_fund_d', TRADE_TABLE = 'demo.rt_trade_1m', CLIENT_TABLE = 'demo.dwd_client_trade_d', MONTH_TABLE = 'demo.ads_client_month_m', CONTACT_TABLE = 'demo.dim_client_contact';
 const GEO: Record<string, Record<string, string[]>> = {
@@ -83,9 +84,6 @@ interface MockOptions {
   latency?: number;
 }
 
-/** 这条 SQL 用谁的账号在跑：SQLite 没有用户，身份函数从这里取 */
-let session = { user: 'anbi_public', roles: ['scope_all'] };
-
 /** 一个空的内存库（库名 demo），补上 SQLite 没有的几个 StarRocks 函数。BITMAP、HLL 列存成 JSON 数组 */
 export function openDb(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
@@ -103,8 +101,6 @@ export function openDb(): DatabaseSync {
   for (const name of ['bitmap_count', 'hll_cardinality']) fn(name, v => (v == null ? 0 : JSON.parse(v).length));
   fn('now', () => `${iso(new Date())} 00:00:00`);
   fn('regexp_extract', (s: string, re: string, i: number) => new RegExp(re).exec(s)?.[i] ?? '');
-  db.function('current_user', { varargs: true }, () => `'${session.user}'@'%'`);
-  db.function('is_role_in_session', { varargs: true }, r => +session.roles.includes(String(r)));
   return db;
 }
 
@@ -177,11 +173,12 @@ function warehouse(o: MockOptions): DatabaseSync {
   const month = put(MONTH_TABLE);
   for (const [k, m] of months) { const [mon, ci, bi, ty, n] = k.split('|'); month(mon, ci, bi, ty, +n, m.seen.size, +(m.seen.size / +n).toFixed(4), JSON.stringify([...m.seen]), cent(m.turn), cent(m.fee), +(m.fee / m.turn).toFixed(8)); }
 
-  // ———— 行权限：规则、维度、权限值，表结构和问数的一样 ————
-  db.exec(`CREATE TABLE authz_scope.v_row_policy (table_name TEXT, col_name TEXT, dim TEXT); CREATE TABLE authz_rule.v_row_rule (table_name TEXT, col_name TEXT, dim TEXT); CREATE TABLE authz_rule.v_row_dim (code TEXT, label TEXT, dim_values TEXT); CREATE TABLE authz_scope.user_data_scope (user_key TEXT, dim TEXT, dim_value TEXT, expire_at TEXT)`);
-  for (const [t, c, dim] of ROW_RULES) for (const x of ['authz_scope.v_row_policy', 'authz_rule.v_row_rule']) db.prepare(`INSERT INTO ${x} VALUES (?, ?, ?)`).run(`default_catalog.${t}`, c, dim);
+  // ———— 权限表：过滤规则、过滤字段的中文名、每个人能看的值 ————
+  db.exec(`CREATE TABLE authz_rule.v_row_rule (table_name TEXT, dim TEXT, col_name TEXT, map_table TEXT, map_key_col TEXT, map_dim_col TEXT); CREATE TABLE authz_rule.v_row_dim (code TEXT, label TEXT, dim_values TEXT); CREATE TABLE authz_scope.v_bi_scope (user_key TEXT, dim TEXT, dim_value TEXT, source TEXT, expire_at TEXT)`);
+  const full = (t?: string) => (t ? `default_catalog.${t}` : null), rule = db.prepare('INSERT INTO authz_rule.v_row_rule VALUES (?, ?, ?, ?, ?, ?)'), scope = db.prepare('INSERT INTO authz_scope.v_bi_scope VALUES (?, ?, ?, ?, ?)');
+  for (const r of ROW_RULES) rule.run(full(r.table), r.dim, r.col ?? null, full(r.via), r.via ? 'branch_id' : null, r.via ? 'company_id' : null);
   for (const [code, label, vs] of [['region', '大区', AREAS.map(v => ({ value: v, label: v }))], ['org', '分公司', DICTS.company.map(x => ({ value: x.code, label: x.name }))]] as const) db.prepare('INSERT INTO authz_rule.v_row_dim VALUES (?, ?, ?)').run(code, label, JSON.stringify(vs));
-  for (const [u, dims] of Object.entries(USER_SCOPE)) for (const [d, vs] of Object.entries(dims)) for (const v of vs) db.prepare('INSERT INTO authz_scope.user_data_scope VALUES (?, ?, ?, NULL)').run(u, d, v);
+  for (const [user, gs] of Object.entries(SCOPES)) for (const g of gs) scope.run(user, g.dim, g.value, g.source, g.days == null ? null : `${endOf(g.days)} 00:00:00`);
 
   // ———— 实时成交：今天和昨天，日盘 9:00–15:00、夜盘 21:00–23:00，一分钟一批 ————
   const r5 = rng(20260101), trade = put(TRADE_TABLE), SECTORS: [string, string, number][] = [['黑色', '上期所', 1.4], ['能源化工', '郑商所', 1.2], ['农产品', '大商所', 1], ['有色贵金属', '上期所', 1.5], ['金融期货', '中金所', 1.8], ['新能源', '广期所', 0.8]];
@@ -208,12 +205,37 @@ const translate = (sql: string) => sql
 /** 执行一条 StarRocks 写法的查询 */
 export const runOn = (db: DatabaseSync, sql: string): Row[] => db.prepare(translate(sql)).all().map(r => ({ ...r }));
 
-/** 行权限规则：哪张表按哪一列、哪个维度过滤 */
-const ROW_RULES: [string, string, string][] = [[TABLE, 'area', 'region'], [WECOM_TABLE, 'area', 'region'], [CUSTOMER_TABLE, 'area', 'region'], [FUND_TABLE, 'company_id', 'org'], [CLIENT_TABLE, 'company_id', 'org'], [MONTH_TABLE, 'company_id', 'org']];
-/** 只能看一部分行的演示用户；其他人能看全部（有 scope_all 角色） */
-const USER_SCOPE: Record<string, Record<string, string[]>> = { east: { region: ['华东'], org: ['31', '32', '33'] }, newcomer: {} };
+/** 每张表怎么过滤。open 是登记为不用过滤；via 是表上没有这个字段，经营业部维表换算。企微私域表没有登记，用来演示发布时被拦下来 */
+const ROW_RULES: { table: string; dim: 'region' | 'org' | 'open'; col?: string; via?: string }[] = [
+  ...[TABLE, CUSTOMER_TABLE].map(table => ({ table, dim: 'region' as const, col: 'area' })), ...[FUND_TABLE, CLIENT_TABLE, MONTH_TABLE].map(table => ({ table, dim: 'org' as const, col: 'company_id' })),
+  { table: CONTACT_TABLE, dim: 'org', col: 'branch_id', via: 'demo.dim_branch' }, { table: TRADE_TABLE, dim: 'open' }, { table: 'demo.dim_branch', dim: 'open' }
+];
+/** 演示用户能看哪些值。* 是全部；days 是离到期还有几天，负数是已经到期 */
+const SCOPES: Record<string, { dim: 'region' | 'org'; value: string; source: string; days?: number }[]> = {
+  demo: [{ dim: 'region', value: '*', source: '用户角色：管理层' }, { dim: 'org', value: '*', source: '用户角色：管理层' }],
+  analyst: [{ dim: 'region', value: '*', source: '审批 A-0312' }, ...['31', '32', '33', '44'].map(value => ({ dim: 'org' as const, value, source: '审批 A-0988' }))],
+  viewer: [{ dim: 'region', value: '*', source: '用户角色：管理层' }, { dim: 'org', value: '*', source: '用户角色：管理层' }],
+  east: [{ dim: 'region', value: '华东', source: '用户角色：大区负责人' }, ...['31', '32', '33'].map(value => ({ dim: 'org' as const, value, source: '用户角色：大区负责人' })), { dim: 'org', value: '44', source: '审批 A-1102', days: -10 }],
+  newcomer: [],
+  region: [{ dim: 'region', value: '*', source: '用户角色：零售业务部同事' }],
+  partner: [{ dim: 'region', value: '华南', source: '审批 A-1207', days: 60 }]
+};
+const endOf = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return iso(d); };
+/** 用本人的账号查时，数据库按行策略只给他能看的行。不在名单里的人（测试里随手写的）能看全部 */
+function own(sql: string, user: string): string {
+  const mine = SCOPES[user]?.filter(g => (g.days ?? 1) > 0);
+  if (!mine) return sql;
+  for (const { table: t, dim, col, via } of ROW_RULES) {
+    const vs = mine.filter(g => g.dim === dim).map(g => g.value);
+    if (dim !== 'open' && !via && !vs.includes('*')) sql = sql.replace(new RegExp(`(?<!')\\b${t}\\b`, 'g'), `(SELECT * FROM ${t} WHERE ${col} IN (${vs.map(v => `'${v}'`).join(', ')}))`);
+  }
+  return sql;
+}
 
-/** 在模拟数仓上执行 SQL。出错的种类和真的 StarRocks 一样，页面上看到的说明也一样 */
+/**
+ * 在模拟数仓上执行 SQL。出错的种类和真的 StarRocks 一样，页面上看到的说明也一样。
+ * ctx.as 是 self 时按本人的范围过滤；space、rules 用空间账号，看全部行；不带 ctx 是读权限表的账号
+ */
 export function createMockExecute(o: MockOptions = {}) {
   let db: DatabaseSync | undefined;
   return async (sql: string, ctx?: Pick<QueryCtx, 'user' | 'as'>): Promise<Row[]> => {
@@ -221,12 +243,10 @@ export function createMockExecute(o: MockOptions = {}) {
     if (o.latency) await new Promise(r => setTimeout(r, o.latency! * (0.6 + Math.random() * 0.8)));
     const none = (t: string) => new QueryError('no_table', `示例数仓里没有表 ${t}`, { table: t }), show = /^\s*SHOW FULL COLUMNS FROM ([\w.`]+)/i.exec(sql)?.[1].replace(/`/g, '');
     if (show) { if (!TABLES[show]) throw none(show); return TABLES[show].map(c => ({ Field: c.name, Type: c.type, Comment: c.comment })); }
-    if (sql.includes(CONTACT_TABLE)) throw new QueryError('no_access', `你还没有权限查 ${CONTACT_TABLE}，可以先申请`, { table: CONTACT_TABLE });
-    // 三段表名去掉 catalog。行策略：打开人只能看一部分时，改写表名；公共账号不受限
-    const scope = ctx?.as === 'platform' ? undefined : USER_SCOPE[ctx?.user.id ?? ''];
-    let q = sql.replace(/(?<!')\bdefault_catalog\./g, '');
-    if (scope) for (const [t, c, dim] of ROW_RULES) q = q.replace(new RegExp(`(?<!')\\b${t}\\b`, 'g'), `(SELECT * FROM ${t} WHERE ${c} IN (${(scope[dim] ?? []).map(v => `'${v}'`).join(', ')}))`);
-    session = ctx?.as === 'platform' ? { user: 'anbi_public', roles: ['scope_all'] } : { user: ctx?.user.id ?? '', roles: scope ? [] : ['scope_all'] };
+    const secret = ctx && (/\bauthz_\w+\.\w+/.exec(sql)?.[0] ?? (ctx.as === 'self' && sql.includes(CONTACT_TABLE) ? CONTACT_TABLE : undefined));
+    if (secret) throw new QueryError('no_access', ctx.as === 'self' ? `你的 SR 账号还没有 ${secret} 的权限，可以先申请` : `空间账号没有 ${secret} 的权限`, { table: secret });
+    // 三段表名去掉 catalog
+    const plain = sql.replace(/(?<!')\bdefault_catalog\./g, ''), q = ctx?.as === 'self' ? own(plain, ctx.user.id) : plain;
     try { return runOn(db, q); }
     catch (e) {
       const m = (e as Error).message, t = /no such table: ?(\S+)/.exec(m)?.[1], c = /no such column: ?(\S+)/.exec(m)?.[1].split('.').at(-1);
@@ -235,9 +255,14 @@ export function createMockExecute(o: MockOptions = {}) {
   };
 }
 type Lookup = (id: string) => Dataset | undefined;
-/** 直接给引擎用的取数层（测试、图表画廊）：和服务端同一套代码，只是不经过 HTTP */
+/** 直接给引擎用的取数层（测试、图表画廊）：和服务端同一套代码，只是不经过 HTTP。这个人算空间的搭建人，用自己的账号查 */
 export function createMockSource(datasets: Dataset | Record<string, Dataset> | Lookup, o: MockOptions & Partial<DataServiceOptions> & { user?: User } = {}): Required<DataSource> {
   const map = typeof datasets === 'function' ? new Proxy({}, { get: (_t, k) => datasets(String(k)), getOwnPropertyDescriptor: (_t, k) => { const v = datasets(String(k)); return v && { value: v, enumerable: true, configurable: true }; } }) : 'id' in datasets && typeof datasets.id === 'string' ? { [datasets.id]: datasets as Dataset } : (datasets as Record<string, Dataset>);
-  const config = { menu: [], dashboards: {}, published: {}, datasets: map as Record<string, Dataset> }, execute = createMockExecute(o);
-  return createDataService({ load: async () => ({ config, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, ...o }).forUser(o.user ?? { id: 'demo', name: '示例用户' });
+  const user = o.user ?? { id: 'demo', name: '示例用户' }, tables = Object.keys(TABLES);
+  const config: BIConfig = { menu: [], dashboards: {}, published: {}, datasets: map as Record<string, Dataset>, space: ownSpace(user, tables) };
+  return createDataService(fixedRepo(config), { execute: createMockExecute(o), dict: mockDict, ...o }).forUser(user, { space: 'main' });
 }
+/** 只有一个搭建人的空间，这些表他都能用 */
+export const ownSpace = (user: User, tables: string[]): SpaceDoc => ({ title: '示例空间', kind: 'unified', account: '', on: true, members: [{ user: user.id, name: user.name, role: 'builder', tables }], tables: tables.map(name => ({ name, at: '' })) });
+/** 内容固定的配置库，只够查数用 */
+export const fixedRepo = (config: BIConfig) => ({ in: () => ({ load: async () => ({ config, meta: {}, revision: 1 }) }) }) as unknown as Repo;
