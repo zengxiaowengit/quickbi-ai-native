@@ -3,7 +3,7 @@
 // 会话存在数据库里：这个副本做完一步就存回去，下一步落到哪个副本都能接着做。同一个会话同时只在一个副本上执行（lock_* 是带期限的占用）。
 import {
   BIError, clone, createEngine, Engine,
-  type CommandDef, type DataSource, type DocKey, type Patch, type Settings, type ShareLink, type State, type TrackEvent, type User, type WidgetType
+  type CommandDef, type DataSource, type DocKey, type Patch, type ShareLink, type State, type TrackEvent, type User, type WidgetType
 } from '@anbi/core';
 import { randomUUID } from 'node:crypto';
 import type { DataService } from './data';
@@ -18,7 +18,6 @@ interface SessionOptions {
   data: DataService;
   widgetTypes?: Record<string, WidgetType>;
   commands?: Record<string, CommandDef>;
-  settings?: Partial<Settings>;
   /** 这个人现在能做什么、能看什么。不传表示不限制 */
   rights?(user: User): Rights;
   /** 取数接口，默认不加检查 */
@@ -64,6 +63,7 @@ interface Saved {
 interface Row { user_id: string; body: string; seq: number; lock_id: string | null; lock_until: string | null; expires_at: string }
 /** 本机缓存的引擎；seq 是它对应的库里那一版 */
 interface Live { user: User; session: Session; rights: { now: Rights }; sig: string; seq: number; at: number }
+const ACTIONS = ['edit', 'export', 'publish', 'shared-account', 'admin'] as const;
 const MAX_BODY = 4_000_000, MAX_UNDO = 20, WAIT = 60_000;
 
 export function createSessions(o: SessionOptions) {
@@ -78,7 +78,7 @@ export function createSessions(o: SessionOptions) {
   // ———————————————— 引擎和存下来的状态 ————————————————
 
   async function build(id: string, user: User, now: Rights, oo: OpenOptions, saved: Saved): Promise<Live> {
-    const [canEdit, canExport, canPublish, canSharedAccount] = oo.readonly ? [false, await now.can('export'), false, false] : await Promise.all((['edit', 'export', 'publish', 'shared-account'] as const).map(a => now.can(a)));
+    const [canEdit, canExport, canPublish, canSharedAccount, canAdmin] = oo.readonly ? [false, await now.can('export'), false, false, false] : await Promise.all(ACTIONS.map(a => now.can(a)));
     const l = { user: { ...user }, rights: { now }, sig: await signature(now, oo), seq: 0, at: 0 } as Live, s = { id, user: l.user, shared: [], data: saved.data } as unknown as Session, cur = () => l.rights.now;
     // 新建、恢复会话时会自动打开一个看板，不是他要看的，不记
     let quiet = true;
@@ -86,7 +86,7 @@ export function createSessions(o: SessionOptions) {
     const mine = (): Rights => (oo.readonly ? { ...cur(), view: async () => ({ ...(await cur().view()), edit: false }) } : cur());
     const e = s.engine = await createEngine({
       store: userStore({ repo: o.repo, user: l.user, rights: mine, share: () => s, track: ev => { if (!quiet) o.onTrack?.(l.user, ev); } }), source: o.source?.(l.user, cur) ?? o.data.forUser(l.user), user: l.user,
-      widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings, canEdit, canExport, canPublish, canSharedAccount, draft: canEdit, live: false
+      widgetTypes: o.widgetTypes, commands: o.commands, canEdit, canExport, canPublish, canSharedAccount, canAdmin, draft: canEdit, live: false
     }, saved.view?.dash);
     const v = saved.view;
     if (v && v.dash === e.state.dash) {
@@ -103,7 +103,7 @@ export function createSessions(o: SessionOptions) {
     l.session = s;
     return l;
   }
-  const signature = async (r: Rights, oo: OpenOptions) => JSON.stringify([!!oo.readonly, await Promise.all((['edit', 'export', 'publish', 'shared-account'] as const).map(a => r.can(a))), rangeKey((await r.view()).visible)]);
+  const signature = async (r: Rights, oo: OpenOptions) => JSON.stringify([!!oo.readonly, await Promise.all(ACTIONS.map(a => r.can(a))), rangeKey((await r.view()).visible)]);
   function dump(s: Session): string {
     const e = s.engine, { dash, tab, range, ranges, filters, link, widgets, back } = e.state, undo = e.undoStack.slice(-MAX_UNDO), redo = e.redoStack.slice(-MAX_UNDO);
     const keys = new Set([...undo, ...redo].flatMap(p => Object.keys(p.docs))), body: Saved = { view: { dash, tab, range, ranges, filters, link, widgets, back }, undo, redo, versions: Object.fromEntries([...keys].map(k => [k, e.meta[k]?.version ?? 0])), data: s.data };
@@ -203,8 +203,8 @@ export function createSessions(o: SessionOptions) {
     async end(id: string, user: User) { if ((await db.run('DELETE FROM anbi_ai_session WHERE id = ? AND user_id = ?', [id, user.id])).changes) drop(id); },
     /** 这个人能用的命令。只看权限，不用打开看板 */
     async tools(user: User) {
-      const r = rights(user), [canEdit, canExport] = await Promise.all([r.can('edit'), r.can('export')]);
-      return new Engine({ source: o.data.forUser(user), user, commands: o.commands, widgetTypes: o.widgetTypes, config: { menu: [], dashboards: {}, datasets: {}, published: {} }, canEdit, canExport }).tools({ headless: true });
+      const r = rights(user), [canEdit, canExport, canAdmin] = await Promise.all([r.can('edit'), r.can('export'), r.can('admin')]);
+      return new Engine({ source: o.data.forUser(user), user, commands: o.commands, widgetTypes: o.widgetTypes, config: { menu: [], dashboards: {}, datasets: {}, published: {} }, canEdit, canExport, canAdmin }).tools({ headless: true });
     },
     /** 本机留着多少个会话 */
     size: () => live.size,

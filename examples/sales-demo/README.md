@@ -63,9 +63,8 @@ ANBI 的一个接入示例：自带模拟的 StarRocks 表、数据网关和演�
 | `server/production.ts` | 生产拼装：MySQL、StarRocks、数据网关、平台字典、公司登录、菜单权限，都从环境变量接上 | 就用它，变量见 `deploy/env.example` |
 | `server/main.ts` | 启动，按 `ANBI_MODE` 选演示或生产；`schema mysql` 打印建表语句 | 不用改 |
 | `server/app.ts` | 演示拼装：谁都能换身份 | 不用 |
-| `server/seed.ts` | 演示的数据集和看板 | 不用，从空库开始建 |
+| `server/seed.ts` | 演示的数据集、看板和系统设置 | 不用，从空库开始建 |
 | `server/mock-warehouse.ts` | 模拟的 StarRocks：走和生产一样的 SQL，最后在内存 SQLite 里执行 | StarRocks |
 | `server/mock-gateway.ts` | 模拟的数据网关，说同样的协议 | 数据网关 |
 | `src/main.tsx` | 页面入口：取当前用户，建引擎，选助手 | 去掉 `?user=` |
-| `src/instructions.ts` | 给 AI 的业务口径 | 换成你们的 |
 | `src/demo-agent.ts` | 演示助手 | 配了模型就不会用到 |

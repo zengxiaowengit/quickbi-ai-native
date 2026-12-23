@@ -1,6 +1,6 @@
 // 一个人能做什么、看到什么，以及他眼里的配置库。能编辑的人拿到草稿和已发布的内容；只能看的人只拿到已发布的内容，没发布的看板不出现在目录里。
 import {
-  BIError, parseKey,
+  BIError, isSingle, parseKey,
   type BIConfig, type ConfigEvent, type ConfigSnapshot, type ConfigStore, type DocKey, type DocMeta, type ShareLink, type TrackEvent, type User
 } from '@anbi/core';
 import type { IncomingMessage } from 'node:http';
@@ -40,12 +40,13 @@ function build(s: ConfigSnapshot, o: ViewOptions): ConfigSnapshot {
     menu: c.menu.map(g => ({ ...g, items: g.items.filter(ok) })).filter(g => o.edit || g.items.length),
     dashboards,
     datasets: o.edit ? c.datasets : keep(c.datasets, k => used.has(k)),
-    published: o.edit ? keep(c.published, ok) : {}
+    published: o.edit ? keep(c.published, ok) : {},
+    ...(c.settings && { settings: c.settings })
   };
   const meta: Record<DocKey, DocMeta> = {};
   for (const [k, m] of Object.entries(s.meta)) {
     const { kind, id } = parseKey(k);
-    if (kind === 'menu' || (kind === 'dataset' && Object.hasOwn(config.datasets, id))) meta[k] = m;
+    if (isSingle(kind) || (kind === 'dataset' && Object.hasOwn(config.datasets, id))) meta[k] = m;
     else if (kind === 'dashboard' && ok(id)) meta[k] = o.edit ? m : s.meta[`published:${id}`] ?? m;
     else if (kind === 'published' && o.edit && ok(id)) meta[k] = m;
   }
@@ -68,7 +69,7 @@ export function eventFor(ev: ConfigEvent, o: ViewOptions): ConfigEvent | null {
 // ———————————————— 权限 ————————————————
 
 /**
- * edit 改看板和数据集；ai 用 AI 接口；publish 发布和下线；export 导出数据；admin 看全部访问记录；
+ * edit 改看板和数据集；ai 用 AI 接口；publish 发布和下线；export 导出数据；admin 改系统设置、看全部访问记录；
  * shared-account 把看板设成用公共账号查数（能打开的人看到的都是公共账号能看的数），或发布这样的看板
  */
 export type Action = 'edit' | 'ai' | 'publish' | 'export' | 'admin' | 'shared-account';
@@ -103,11 +104,11 @@ export function rightsOf(o: RightsOptions, user: User, req?: IncomingMessage): R
   return {
     can, view,
     async need(a) { if (!(await can(a))) throw new BIError(DENY[a], 403); },
-    async commit() { const [{ visible }, publish, shared] = await Promise.all([view(), can('publish'), can('shared-account')]); return { visible, publish, shared }; }
+    async commit() { const [{ visible }, publish, shared, admin] = await Promise.all([view(), can('publish'), can('shared-account'), can('admin')]); return { visible, publish, shared, admin }; }
   };
 }
 /** 系统之间的只读调用（服务令牌）：能读的接口由令牌限定，这里不再按人收窄 */
-export const serviceRights: Rights = { can: async a => a === 'edit' || a === 'admin', need: async () => {}, view: async () => ({ edit: true, visible: null }), commit: async () => ({ visible: new Set(), publish: false, shared: false }) };
+export const serviceRights: Rights = { can: async a => a === 'edit' || a === 'admin', need: async () => {}, view: async () => ({ edit: true, visible: null }), commit: async () => ({ visible: new Set(), publish: false, shared: false, admin: false }) };
 
 // ———————————————— 某个用户眼里的配置库 ————————————————
 // 页面的 /config 接口和 AI 会话都用它，过滤和权限只写这一处。

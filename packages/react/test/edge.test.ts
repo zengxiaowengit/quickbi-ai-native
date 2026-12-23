@@ -363,12 +363,12 @@ describe('HTML 组件', () => {
     expect(out).not.toContain('目标 0');
   });
   test('目标完成率：达成的对勾和上涨同色，跟着涨跌配色的设置变', async () => {
-    const e = await engine('normal'), old = e.settings.trendColor;
+    const e = await engine('normal'), color = (trendColor: string) => e.run('update_settings', { trendColor });
     try {
       expect(await html('normal', 'goal', { growth: 0.1 })).toContain('<small class="up" aria-label="达成">');
-      e.settings.trendColor = 'intl';
+      await color('intl');
       expect(await html('normal', 'goal', { growth: 0.1 })).toContain('<small class="down" aria-label="达成">');
-    } finally { e.settings.trendColor = old; }
+    } finally { await color('cn'); }
   });
   test('目标完成率：去年同期为负数或 0 时不设目标，不会出现“负数达成”', async () => {
     const { d } = await load('negative', 'goal');

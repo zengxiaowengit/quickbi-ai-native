@@ -111,11 +111,12 @@ function Boards({ lost }: { lost?: boolean }) {
         })}
         {!shown.length && <p className="sub empty">{k ? `没有叫「${q.trim()}」的看板` : e.canEdit ? '还没有看板' : '还没有你能看的看板，需要的话找管理员开通菜单权限'}</p>}
       </div>
-      {(e.canEdit || ui.connect) && <div className="side-foot" role="group" aria-label="配置">
+      {(e.canEdit || e.canAdmin || ui.connect) && <div className="side-foot" role="group" aria-label="配置">
         <h3>配置</h3>
         {e.canEdit && <button onClick={() => ui.panel({ kind: 'datasets', id: e.hasBoard() ? e.board().dataset : undefined })}><Icon.data />数据集<span className="n">{Object.keys(conf.datasets).length}</span></button>}
         {e.canEdit && <button onClick={() => ui.panel({ kind: 'history' })}><Icon.history />历史版本</button>}
         {ui.connect && <button onClick={() => ui.panel({ kind: 'connect' })}><Icon.spark />AI 接入</button>}
+        {e.canAdmin && <button onClick={() => ui.panel({ kind: 'settings' })}><Icon.gear />系统设置</button>}
       </div>}
     </>
   );

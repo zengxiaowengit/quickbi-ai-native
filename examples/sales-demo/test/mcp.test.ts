@@ -92,7 +92,7 @@ test('resources：数据集说明、看板定义、组件写法；分页的游�
 });
 
 test('协议版本：认识的按客户端要的，不认识的回最新的；后续请求头写错版本时拒绝', async () => {
-  expect((await rpc('initialize', { protocolVersion: '2025-03-26' })).result).toMatchObject({ protocolVersion: '2025-03-26', serverInfo: { title: '星图' }, capabilities: { tools: { listChanged: true }, prompts: {}, resources: {} } });
+  expect((await rpc('initialize', { protocolVersion: '2025-03-26' })).result).toMatchObject({ protocolVersion: '2025-03-26', serverInfo: { title: 'ANBI' }, capabilities: { tools: { listChanged: true }, prompts: {}, resources: {} } });
   expect((await rpc('initialize', { protocolVersion: '2020-01-01' })).result.protocolVersion).toBe('2025-11-25');
   expect((await post({ id: 1, method: 'ping' }, { 'mcp-protocol-version': '2020-01-01' })).status).toBe(400);
   expect((await post({ id: 1, method: 'ping' }, { 'mcp-protocol-version': '2025-06-18' })).status).toBe(200);

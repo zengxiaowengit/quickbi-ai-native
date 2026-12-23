@@ -186,7 +186,7 @@ describe('HTTP 接口', () => {
   async function browser(user: string) {
     const headers = () => ({ 'x-anbi-user': user });
     const me = (await call('GET', '/me', undefined, user)).body;
-    const e = await createEngine({ store: createHttpStore({ baseUrl: base, headers }), source: createHttpSource({ baseUrl: `${base}/data`, headers }), user: me.user, canEdit: me.canEdit, settings: me.settings });
+    const e = await createEngine({ store: createHttpStore({ baseUrl: base, headers }), source: createHttpSource({ baseUrl: `${base}/data`, headers }), user: me.user, canEdit: me.canEdit });
     engines.push(e);
     return e;
   }
@@ -198,7 +198,7 @@ describe('HTTP 接口', () => {
   test('健康检查、当前用户、错误码', async () => {
     expect((await call('GET', '/health')).body).toMatchObject({ ok: true, revision: 1 });
     expect((await call('GET', '/me', undefined, 'viewer')).body).toMatchObject({ user: { id: 'viewer' }, canEdit: false, canAi: true });
-    expect((await call('GET', '/me', undefined, 'analyst')).body).toMatchObject({ canEdit: true, settings: { trendColor: 'cn' } });
+    expect((await call('GET', '/me', undefined, 'analyst')).body).toMatchObject({ canEdit: true, canAdmin: true });
     expect(await call('POST', '/config/commit', '{bad', 'demo')).toMatchObject({ status: 400, body: { message: /JSON/ } });
     expect((await call('GET', '/nope')).status).toBe(404);
     expect((await call('POST', '/config/commit', { changes: [{ kind: 'dashboard', id: 'x', body: null, base: 0 }] }, 'viewer')).status).toBe(403);
@@ -511,7 +511,7 @@ test('服务端问数（MCP 的 ask）：我们的 AI 查数、生成结果页�
     });
   });
   await new Promise<void>(r => upstream.listen(0, '127.0.0.1', r));
-  const app = await createDemoApp({ latency: 0, llm: { protocol: 'openai', upstream: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/v1`, apiKey: 'sk-server', model: 'qwen-plus', instructions: '销售额指 amount' } });
+  const app = await createDemoApp({ latency: 0, llm: { protocol: 'openai', upstream: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/v1`, apiKey: 'sk-server', model: 'qwen-plus' } });
   const server = createServer((req, res) => void app.api(req, res, (req.url ?? '/').slice(4)));
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
@@ -540,7 +540,7 @@ test('服务端问数（MCP 的 ask）：我们的 AI 查数、生成结果页�
     expect(first.auth).toBe('Bearer sk-server');
     expect(first.body.model).toBe('qwen-plus');
     expect(first.body.messages[0].content).toContain('你在回答手机或其他系统里用户的数据问题');
-    expect(first.body.messages[0].content).toContain('销售额指 amount');
+    expect(first.body.messages[0].content).toContain('“销售额”指订单金额（amount）');
     const names = first.body.tools.map((t: any) => t.function.name);
     expect(names).toEqual(expect.arrayContaining(['query_data', 'share', 'describe_data']));
     expect(names).not.toContain('add_widget');

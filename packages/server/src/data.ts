@@ -3,9 +3,9 @@
 // 用谁的账号查由看板的权限方式决定：默认是打开人自己的账号，行列权限在 StarRocks 里生效；“只按菜单”的看板用公共账号。
 import { randomUUID } from 'node:crypto';
 import {
-  addDays, BIError, blockedReason, checkDataset, checkSql, clone, derived, expandMeasures, fail, isActive, iso, isTime, needsDates, NULL_LABEL, TABLE_RE, tablesOf, toColumnsSql, toCountSql, toDatesSql, toDetailSql, toFirstDateSql, toLastDateSql, toPreviewSql, toSql, toTreeSql, toValuesSql,
+  addDays, BIError, blockedReason, checkDataset, checkSql, clone, DEFAULT_SETTINGS, derived, expandMeasures, fail, isActive, iso, isTime, needsDates, NULL_LABEL, TABLE_RE, tablesOf, toColumnsSql, toCountSql, toDatesSql, toDetailSql, toFirstDateSql, toLastDateSql, toPreviewSql, toSql, toTreeSql, toValuesSql,
   validateDetail, validateFilter, validateQuery,
-  type AccessRequest, type AccessResult, type BIConfig, type Column, type DataSource, type Dataset, type DateInfo, type QueryRequest, type Row, type ScopeInfo, type TableInfo, type TableMeta, type User
+  type AccessRequest, type AccessResult, type BIConfig, type Column, type DataSource, type Dataset, type DateInfo, type QueryRequest, type Row, type ScopeInfo, type Settings, type TableInfo, type TableMeta, type User
 } from '@anbi/core';
 import { accountOf } from './access';
 import { codecOf, type DictSource } from './dict';
@@ -49,8 +49,8 @@ export interface DataServiceOptions {
   exposeSql?: boolean;
   /** 聚合查询的行数上限，默认 5000 */
   maxRows?: number;
-  /** 查询结果的缓存时间（毫秒），默认 5 分钟；实时数据集 10 秒 */
-  cacheTtl?: number;
+  /** 现在生效的系统设置（repo.settings）。每次用时取，管理员改了马上生效 */
+  settings?(): Settings;
   /** 同一时刻发来的查询，只有指标不同时合并成一条（毫秒，默认 5，0 不合并） */
   mergeMs?: number;
 }
@@ -64,8 +64,10 @@ const NUMERIC = /^(tinyint|smallint|int|integer|bigint|largeint|decimal|numeric|
 
 /** 按用户提供 DataSource：服务端会话（AI 接口）和 HTTP 查询接口都用它 */
 export function createDataService(repo: Conf, o: DataServiceOptions) {
-  const ttl = o.cacheTtl ?? 300_000, maxRows = o.maxRows ?? 5000, mergeMs = o.mergeMs ?? 5, cache = new Map<string, Hit>(), batches = new Map<string, Job[]>(), blanks = new Map<string, Set<string>>();
+  const maxRows = o.maxRows ?? 5000, mergeMs = o.mergeMs ?? 5, cache = new Map<string, Hit>(), batches = new Map<string, Job[]>(), blanks = new Map<string, Set<string>>();
   let conf: Promise<BIConfig> | null = null, cells = 0;
+  /** 查询结果留多久（毫秒）。设成不保留时也留 1 秒：一个看板里几张图查的是同一份数 */
+  const ttl = () => (o.settings?.() ?? DEFAULT_SETTINGS).cacheMinutes * 60_000 || 1000;
   repo.subscribe(() => { conf = null; });
   const config = () => (conf ??= repo.load().then(s => s.config, e => { conf = null; throw e; }));
   async function dataset(id: unknown): Promise<Dataset> {
@@ -76,7 +78,7 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
 
   // ———————————————— 缓存：同样的查询同时只发一次；所有等的人都走了才取消 ————————————————
   const drop = (key: string) => { const h = cache.get(key); if (h) { cells -= h.cells; cache.delete(key); } };
-  function cached<T>(key: string, fn: (signal: AbortSignal) => Promise<T>, max = ttl, signal?: AbortSignal): Promise<T> {
+  function cached<T>(key: string, fn: (signal: AbortSignal) => Promise<T>, max = ttl(), signal?: AbortSignal): Promise<T> {
     if (signal?.aborted) return Promise.reject(new QueryError('cancelled', '查询已取消'));
     let hit = cache.get(key);
     if (!hit || Date.now() - hit.at >= max || hit.ctrl.signal.aborted) {
@@ -124,7 +126,7 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
   const sqlOut = (sql: string) => (o.exposeSql === false ? {} : { sql });
   /** 数据库驱动可能把 DECIMAL / BIGINT 返回成字符串：指标统一转数字 */
   const numeric = (rows: Row[], measures: string[]) => rows.map(r => { const x = { ...r }; for (const m of measures) if (x[m] != null && typeof x[m] !== 'number') x[m] = Number(x[m]); return x; });
-  const life = (ds: Dataset, maxAge?: number) => Math.min(ds.realtime ? Math.min(ttl, 10_000) : ttl, maxAge ?? Infinity);
+  const life = (ds: Dataset, maxAge?: number) => Math.min(ds.realtime ? Math.min(ttl(), 10_000) : ttl(), maxAge ?? Infinity);
   const who = (c: Pick<QueryCtx, 'as' | 'user'>) => (c.as === 'platform' ? '*' : c.user.id), src0 = (ds: Dataset) => [ds.id, ds.table ?? ds.sql, ds.dateField, ds.timeField];
 
   /** 补上从数据里才知道的两件事：去重列是不是 BITMAP / HLL；哪些维度里有空字符串 */
@@ -188,7 +190,7 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
     async function range(ds: Dataset, as: As, maxAge?: number, sig = signal, board?: string): Promise<DateInfo> {
       const ctx = { user, as, purpose: 'dates' as const, board }, id = [as === 'platform' ? '*' : user.id, ...src0(ds)];
       const [first, last] = await Promise.all([
-        cached(JSON.stringify(['first', ...id]), async s => (await run(toFirstDateSql(ds), { ...ctx, signal: s }, ds))[0]?.d ?? null, Math.min(86_400_000, ttl * 288), sig),
+        cached(JSON.stringify(['first', ...id]), async s => (await run(toFirstDateSql(ds), { ...ctx, signal: s }, ds))[0]?.d ?? null, Math.min(86_400_000, ttl() * 288), sig),
         cached(JSON.stringify(['last', ...id]), async s => {
           const read = async (since?: string) => (await run(toLastDateSql(ds, since), { ...ctx, signal: s }, ds))[0];
           const r = await read(addDays(iso(new Date()), ds.timeGrain === 'month' ? -400 : -62));
@@ -214,7 +216,7 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
           const codec = await codecOf(ds, used, o.dict);
           const rows = await run(toValuesSql(ds, field, { range: await recent(ds, as, s, board), filters: codec.filters(fs) }), { user, as, purpose: 'values', board, signal: s }, ds);
           return codec.values(field, rows.map(x => (x.v == null || x.v === '' ? NULL_LABEL : String(x.v))));
-        }, ttl, signal);
+        }, ttl(), signal);
       },
       async tree(id, levels, board) {
         const ds = await dataset(id);
@@ -225,7 +227,7 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
           const rows = codec.rows(await run(toTreeSql(ds, levels, { range: await recent(ds, as, s, board) }), { user, as, purpose: 'values', board, signal: s }, ds), levels), seen = new Set<string>();
           return rows.map(x => levels.map(l => String(x[l]))).filter(p => { const k = p.join('\u0001'); return !seen.has(k) && !!seen.add(k); })
             .sort((a, b) => { for (let i = 0; i < levels.length; i++) { const d = (orders[i].get(a[i]) ?? 1e9) - (orders[i].get(b[i]) ?? 1e9) || a[i].localeCompare(b[i], 'zh'); if (d) return d; } return 0; });
-        }, ttl, signal);
+        }, ttl(), signal);
       },
       async query(req, sig = signal) {
         const ds = await dataset(req?.dataset), { maxAge, board, widget, ...q } = validateQuery(ds, req, maxRows), used = [...q.filters, ...(q.having?.filters ?? [])];
@@ -295,12 +297,12 @@ export function createDataService(repo: Conf, o: DataServiceOptions) {
       async scope(id, board) {
         const ds = await dataset(id), as = await account(board, ds);
         if (!o.scope) return { by: as, account: as === 'self' ? '你的账号' : '公共账号', rules: [], error: '当前环境没有接数据权限说明' };
-        return cached(JSON.stringify(['scope', as === 'platform' ? '*' : user.id, ds]), () => o.scope!({ user, as, dataset: ds, tables: tablesOf(ds) }), Math.min(ttl, 60_000), signal);
+        return cached(JSON.stringify(['scope', as === 'platform' ? '*' : user.id, ds]), () => o.scope!({ user, as, dataset: ds, tables: tablesOf(ds) }), Math.min(ttl(), 60_000), signal);
       }
     };
     /** “查看 SQL”里显示的语句 */
     async function sqlOf(ds: Dataset, x: QueryRequest, ctx: Omit<QueryCtx, 'qid'>): Promise<string> {
-      const fine = await tune(ds, x.measures, ctx), dates = needsDates(fine, x) ? await cached(JSON.stringify(['dates', who(ctx), ...src0(ds), x.range]), async s => (await run(toDatesSql(ds, x.range), { ...ctx, purpose: 'dates', signal: s }, ds)).map(r => String(r.d)), Math.max(ttl, 60_000), ctx.signal) : undefined;
+      const fine = await tune(ds, x.measures, ctx), dates = needsDates(fine, x) ? await cached(JSON.stringify(['dates', who(ctx), ...src0(ds), x.range]), async s => (await run(toDatesSql(ds, x.range), { ...ctx, purpose: 'dates', signal: s }, ds)).map(r => String(r.d)), Math.max(ttl(), 60_000), ctx.signal) : undefined;
       return toSql(fine, x, dates);
     }
     return src;

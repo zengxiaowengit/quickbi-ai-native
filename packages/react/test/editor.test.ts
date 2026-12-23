@@ -1,7 +1,8 @@
 // 组件编辑器的计算：换图、换数据集、放字段后，配置仍然有效，能留的设置都留着。
-import { builtinWidgets, checkWidget, type BIConfig, type Dashboard, type Dataset, type WidgetDef } from '@anbi/core';
+import { builtinWidgets, CHART_COLORS, checkWidget, type BIConfig, type Dashboard, type Dataset, type WidgetDef } from '@anbi/core';
 import { describe, expect, test } from 'vitest';
 import { boardFields, matchFields, fieldsIn } from '../src/edit/match';
+import { putColor, settingProblem } from '../src/edit/SettingsPanel';
 import { tabCommands } from '../src/edit/tabs';
 import { batchItems } from '../src/edit/widget/batch';
 import { addField, autoTitle, fitDataset, fitType, restore, setSlot, toType, withStyle } from '../src/edit/widget/model';
@@ -91,4 +92,15 @@ test('换看板的数据集：图和查询条件用到的字段都要对应，�
   const d = { title: 'd', dataset: 'a', controls: ['date', 'kind', { id: 'x', kind: 'tree', levels: ['area', 'branch'] }], tabs: [{ id: 't', title: 't', controls: ['city'] }], widgets: [{ id: 'x', type: 'bar', title: '', w: 6, dims: ['area'], measures: ['fee'] }, { id: 'y', type: 'bar', title: '', w: 6, dataset: 'b', dims: ['region'], measures: ['cnt'] }] } as Dashboard;
   expect(boardFields(d, ds).sort()).toEqual(['area', 'branch', 'city', 'fee', 'kind']);
   expect(boardFields(d, other).sort()).toEqual(['cnt', 'region']);
+});
+
+describe('系统设置', () => {
+  test('改一个颜色，其余 7 个不动；改回去等于没改', () => {
+    const a = putColor([], 1, '#C8102E');
+    expect(a).toEqual(['#2563eb', '#c8102e', ...CHART_COLORS.slice(2)]);
+    expect(putColor(a, 1, '#eea536')).toEqual([]);
+  });
+  test('不对的值当场说原因，不重复这一项的名称', () => {
+    expect([settingProblem('brand', ''), settingProblem('embedHosts', ['oa example']), settingProblem('exportLimit', 1), settingProblem('accent', '#c8102e')]).toEqual(['需要 1–20 字', expect.stringMatching(/^“oa example”不是域名/), '应在 100–50000', '']);
+  });
 });

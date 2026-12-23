@@ -1,25 +1,28 @@
-// 配置 ⇄ 文档：配置按文档存储、加锁和留历史。目录是一个文档（menu:main），每个看板的草稿（dashboard:id）、已发布内容（published:id）、每个数据集各是一个文档。
-import type { BIConfig, DocKey, DocKind, MenuGroup } from './types';
+// 配置 ⇄ 文档：配置按文档存储、加锁和留历史。目录（menu:main）、系统设置（settings:main）各是一个文档，每个看板的草稿（dashboard:id）、已发布内容（published:id）、每个数据集各是一个文档。
+import type { BIConfig, DocKey, DocKind, MenuGroup, Settings } from './types';
 import { clone, fail } from './util';
 
-export const MENU_KEY = 'menu:main';
-export const DOC_KINDS: readonly DocKind[] = ['menu', 'dashboard', 'dataset', 'published'];
-export const DOC_NAMES: Record<DocKind, string> = { menu: '目录', dashboard: '看板', dataset: '数据集', published: '已发布的看板' };
+export const MENU_KEY = 'menu:main', SETTINGS_KEY = 'settings:main';
+export const DOC_KINDS: readonly DocKind[] = ['menu', 'dashboard', 'dataset', 'published', 'settings'];
+export const DOC_NAMES: Record<DocKind, string> = { menu: '目录', dashboard: '看板', dataset: '数据集', published: '已发布的看板', settings: '系统设置' };
 
 const TABLE = { dashboard: 'dashboards', dataset: 'datasets', published: 'published' } as const;
 
 export const docKey = (kind: DocKind, id: string): DocKey => `${kind}:${id}`;
 export function parseKey(key: DocKey): { kind: DocKind; id: string } {
   const i = key.indexOf(':'), kind = key.slice(0, i) as DocKind, id = key.slice(i + 1);
-  if (i < 1 || !DOC_KINDS.includes(kind) || !id) fail(`文档键 ${key} 不正确，应为 menu:main、dashboard:<id>、published:<id> 或 dataset:<id>`);
+  if (i < 1 || !DOC_KINDS.includes(kind) || !id) fail(`文档键 ${key} 不正确，应为 menu:main、settings:main、dashboard:<id>、published:<id> 或 dataset:<id>`);
   return { kind, id };
 }
+/** 只有一份的文档：目录和系统设置 */
+export const isSingle = (kind: DocKind): kind is 'menu' | 'settings' => kind === 'menu' || kind === 'settings';
 
 const emptyConfig = (): BIConfig => ({ menu: [], dashboards: {}, datasets: {}, published: {} });
 
 /** 拆成文档：DocKey → 内容 */
 export function docsOf(c: BIConfig): Map<DocKey, unknown> {
   const m = new Map<DocKey, unknown>([[MENU_KEY, c.menu]]);
+  if (c.settings) m.set(SETTINGS_KEY, c.settings);
   for (const [id, d] of Object.entries(c.dashboards)) m.set(docKey('dashboard', id), d);
   for (const [id, d] of Object.entries(c.datasets)) m.set(docKey('dataset', id), d);
   for (const [id, d] of Object.entries(c.published ?? {})) m.set(docKey('published', id), d);
@@ -27,13 +30,14 @@ export function docsOf(c: BIConfig): Map<DocKey, unknown> {
 }
 export function docOf(c: BIConfig, key: DocKey): unknown | null {
   const { kind, id } = parseKey(key);
-  return kind === 'menu' ? c.menu : (c[TABLE[kind]]?.[id] as unknown) ?? null;
+  return kind === 'menu' ? c.menu : kind === 'settings' ? c.settings ?? null : (c[TABLE[kind]]?.[id] as unknown) ?? null;
 }
 
 /** 把文档写回配置（原地修改）：body 为 null 表示删除 */
 export function putDoc(c: BIConfig, key: DocKey, body: unknown | null) {
   const { kind, id } = parseKey(key), v = body == null ? null : clone(body);
   if (kind === 'menu') c.menu = (v as MenuGroup[] | null) ?? [];
+  else if (kind === 'settings') v ? (c.settings = v as Partial<Settings>) : delete c.settings;
   else {
     const t = (c[TABLE[kind]] ??= {}) as Record<string, unknown>;
     v ? (t[id] = v) : delete t[id];
@@ -55,7 +59,7 @@ export function changedKeys(a: BIConfig, b: BIConfig): DocKey[] {
 /** 文档的显示名称，用在历史、冲突和回收站里 */
 export function docTitle(key: DocKey, body: unknown): string {
   const { kind, id } = parseKey(key);
-  if (kind === 'menu') return '目录';
+  if (isSingle(kind)) return DOC_NAMES[kind];
   const t = (body as { title?: string } | null)?.title;
   return `${kind === 'published' ? '看板' : DOC_NAMES[kind]}「${t ?? id}」${kind === 'published' ? '的发布' : ''}`;
 }

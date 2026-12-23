@@ -50,7 +50,7 @@ describe('Claude 适配器', () => {
     expect(answer).toBe('华东最高。');
     expect(streamed).toBe('我查一下。华东最高。');
     expect(steps.map(s => [s.name, s.ok])).toEqual([['query_data', true], ['no_such_tool', false], ['set_query', true]]);
-    expect(e.state.filters).toEqual([{ field: 'area', values: ['华东'] }]);
+    expect(e.state.filters).toMatchObject([{ field: 'area', values: ['华东'] }]);
     expect(e.log.filter(l => l.by === 'ai').map(l => l.name)).toEqual(['query_data', 'set_query']);
 
     const first = calls[0];
@@ -120,6 +120,18 @@ const call = (index: number, id: string | undefined, name: string | undefined, a
 const finish = (finish_reason: string): Chunk => ({ choices: [{ index: 0, delta: {}, finish_reason }] });
 
 describe('OpenAI 兼容适配器（通义、DeepSeek、GLM 等）', () => {
+  test('系统设置里的模型和业务说明优先；中途换了，下一句就用新的，之前的对话以文字带过去', async () => {
+    const e = await boot(), { fetch, calls } = fakeOpenAI([[say('一。', 'stop')], [say('二。', 'stop')], [say('三。', 'stop')]]);
+    const agent = createOpenAIAgent(e, { baseURL: '/api/llm', model: 'qwen-plus', fetch });
+    await agent.send('第一问'); await agent.send('第二问');
+    await e.run('update_settings', { aiModel: 'glm-4.6', aiNotes: '毛利指利润金额' });
+    expect(agent.label).toBe('glm-4.6');
+    await agent.send('第三问');
+    expect(calls.map(c => c.body.model)).toEqual(['qwen-plus', 'qwen-plus', 'glm-4.6']);
+    expect(calls[2].body.messages[0].content).toMatch(/业务说明\n毛利指利润金额$/);
+    const text = JSON.stringify(calls[2].body.messages.slice(1));
+    expect([calls[1].body.messages.length, calls[2].body.messages.length, text.includes('第一问'), text.includes('二。')]).toEqual([4, 2, true, true]);
+  });
   test('工具循环：参数分片拼接、按顺序执行、错误回传、思考内容原样带回', async () => {
     const e = await boot(), steps: AgentStep[] = [];
     let streamed = '';
@@ -138,7 +150,7 @@ describe('OpenAI 兼容适配器（通义、DeepSeek、GLM 等）', () => {
     expect(streamed).toBe('我查一下。华东最高。');
     expect(steps.map(s => [s.name, s.ok])).toEqual([['query_data', true], ['no_such_tool', false], ['set_query', true], ['refresh', false]]);
     expect(steps[3].error).toMatch(/不是 JSON 对象/);
-    expect(e.state.filters).toEqual([{ field: 'area', values: ['华东'] }]);
+    expect(e.state.filters).toMatchObject([{ field: 'area', values: ['华东'] }]);
     expect(e.log.filter(l => l.by === 'ai').map(l => l.name)).toEqual(['query_data', 'set_query']);
 
     const first = calls[0];
@@ -236,7 +248,7 @@ describe('演示助手', () => {
   test('筛选、切换粒度、新建看板、撤销', async () => {
     const e = await boot('overview'), agent = createDemoAgent(e, { pace: 0 });
     await agent.send('只看华东的线上商城');
-    expect(e.state.filters).toEqual([{ field: 'area', values: ['华东'] }, { field: 'channel', values: ['线上商城'] }]);
+    expect(e.state.filters).toMatchObject([{ field: 'area', values: ['华东'] }, { field: 'channel', values: ['线上商城'] }]);
     await agent.send('按月看趋势');
     expect(e.vs('trend').grain).toBe('month');
 

@@ -2,13 +2,13 @@
 // 通义千问、DeepSeek、智谱 GLM、Kimi、豆包、vLLM、Ollama 以及大多数公司模型网关都提供这个格式，接哪家只换地址和模型名。
 // 不依赖任何 SDK，只用 fetch。部署同 Claude 适配器：浏览器不保存 Key，baseURL 指向本服务的 /llm 转发或公司网关。
 import type { Engine } from '@anbi/core';
-import { engineToolset, MAX_HISTORY, recap, SYSTEM_PROMPT, tooLong, turnContext, type Agent, type Memory, type SendOptions, type Turn } from './agent';
+import { brainOf, engineToolset, MAX_HISTORY, recap, tooLong, turnContext, type Agent, type Memory, type SendOptions, type Turn } from './agent';
 
 export interface OpenAIAgentOptions {
   /** 接口地址，请求发到 <baseURL>/chat/completions。如 ./api/llm、https://dashscope.aliyuncs.com/compatible-mode/v1 */
   baseURL: string;
-  /** 模型名，如 qwen-plus、deepseek-chat、glm-4.6 */
-  model: string;
+  /** 默认的模型名，如 qwen-plus、deepseek-chat、glm-4.6。系统设置里填了的优先 */
+  model?: string;
   /** 以 Authorization: Bearer 发送。走本服务转发或网关时不填，不要在生产前端里放真实 Key */
   apiKey?: string;
   headers?: Record<string, string>;
@@ -16,8 +16,6 @@ export interface OpenAIAgentOptions {
   maxSteps?: number;
   /** 原样并进请求体的参数，放各家特有的开关，如 { enable_thinking: false }、{ max_tokens: 8000 } */
   extraBody?: Record<string, unknown>;
-  /** 追加到系统提示词后面的业务说明（如口径约定） */
-  instructions?: string;
   /** 替换默认的系统提示词（页面助手用的 SYSTEM_PROMPT），如服务端问数用 ASK_PROMPT */
   system?: string;
   /** 服务端用：去掉只在界面上有意义的命令 */
@@ -43,16 +41,15 @@ class LlmError extends Error { constructor(readonly status: number, message: str
 export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent {
   const url = `${o.baseURL.replace(/\/+$/, '')}/chat/completions`, doFetch = o.fetch ?? globalThis.fetch.bind(globalThis);
   const toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
-  const system = (o.system ?? SYSTEM_PROMPT) + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
-  let history = (o.memory?.messages ?? []) as Message[], turns: Turn[] = [...(o.memory?.turns ?? [])];
+  let history = (o.memory?.messages ?? []) as Message[], turns: Turn[] = [...(o.memory?.turns ?? [])], by = o.memory?.by;
 
   /** 调一次模型：流式读回文字和工具调用 */
-  async function complete(messages: Message[], ev: SendOptions) {
+  async function complete(model: string, messages: Message[], ev: SendOptions) {
     const tools = toolset.tools().map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
     const r = await doFetch(url, {
       method: 'POST', signal: ev.signal,
       headers: { 'content-type': 'application/json', ...(o.apiKey && { authorization: `Bearer ${o.apiKey}` }), ...o.headers },
-      body: JSON.stringify({ model: o.model, messages, tools, stream: true, ...o.extraBody })
+      body: JSON.stringify({ model, messages, tools, stream: true, ...o.extraBody })
     });
     if (!r.ok || !r.body) throw new LlmError(r.status, errorText(await r.text().catch(() => '')) || r.statusText);
     let text = '', reasoning = '', finish = '';
@@ -82,11 +79,14 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
   }
 
   return {
-    label: o.model,
+    get label() { return brainOf(engine, 'openai', o).model ?? '还没有选模型'; },
     reset() { history = []; turns = []; },
-    memory: () => ({ messages: history, turns: turns.slice(-20) }),
+    memory: () => ({ messages: history, turns: turns.slice(-20), by }),
     async send(text: string, ev: SendOptions = {}) {
-      if (JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
+      const { model, system, by: now } = brainOf(engine, 'openai', o);
+      if (!model) throw new Error('还没有选模型，请管理员在系统设置里填写模型名');
+      if ((by && by !== now) || JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
+      by = now;
       const before = history, ask = () => ({ role: 'user' as const, content: `${history.length ? '' : recap(turns)}${turnContext(engine)}\n\n${text}` });
       // 本轮出错或中止时退回到本轮开始前，保证历史只追加、始终合法
       const rollback = () => { history = before; };
@@ -96,7 +96,7 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
         for (let step = 0; step < maxSteps; step++) {
           let m: Awaited<ReturnType<typeof complete>>;
           try {
-            m = await complete([{ role: 'system', content: system }, ...history], ev);
+            m = await complete(model, [{ role: 'system', content: system }, ...history], ev);
             retries = 0;
           } catch (err) {
             // 之前的对话太长放不下：只带文字摘要，从头开始这一轮

@@ -20,9 +20,9 @@ if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
 const { env } = process, production = env.ANBI_MODE === 'production';
 if (env.ANBI_MODE && !production && env.ANBI_MODE !== 'demo') { console.error(`ANBI_MODE 只能是 production 或 demo，现在是 ${env.ANBI_MODE}`); process.exit(1); }
-const app = await (production ? createProductionApp(env) : createDemoApp({ db: env.ANBI_DB ?? '.data/anbi.db' }).then(a => ({ ...a, base: '/', embedHosts: [] }))).catch((e: Error) => { console.error(e.message); process.exit(1); });
+const app = await (production ? createProductionApp(env) : createDemoApp({ db: env.ANBI_DB ?? '.data/anbi.db' }).then(a => ({ ...a, base: '/' }))).catch((e: Error) => { console.error(e.message); process.exit(1); });
 const http = await serve({
-  api: app.api, port: Number(env.PORT ?? 8080), base: app.base, embedHosts: app.embedHosts, frame: (env.ANBI_FRAME ?? '').split(/\s+/).filter(Boolean), drain: Number(env.ANBI_DRAIN_MS ?? (production ? 5000 : 0)),
+  api: app.api, port: Number(env.PORT ?? 8080), base: app.base, settings: app.repo.settings, drain: Number(env.ANBI_DRAIN_MS ?? (production ? 5000 : 0)),
   // 页面默认取 dist-server 旁边的 dist，从哪个目录启动都一样
   root: resolve(env.ANBI_STATIC ?? fileURLToPath(new URL('../dist', import.meta.url)))
 }).catch((e: Error) => { console.error(`启动失败：${e.message}`); process.exit(1); });

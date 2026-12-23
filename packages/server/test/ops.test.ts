@@ -1,5 +1,6 @@
 // 访问记录、导出管控、服务令牌、限流、来源检查、错误信息、健康检查、指标。
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
+import { resolveSettings } from '@anbi/core';
 import { createAudit, createHealth, openSqlite, createRepo, parseServiceTokens } from '../src';
 import { admin, board, cleanTemp, execute, query, replica } from './fixtures';
 
@@ -53,7 +54,7 @@ describe('访问记录', () => {
   });
   test('库断开时留着，恢复后补写；过期的按天清理', async () => {
     const repo = await createRepo(openSqlite(':memory:'), { poll: 0 }), run = repo.db.run, errors: unknown[] = [];
-    const audit = createAudit({ db: repo.db, flushMs: 10, keepDays: 30, onError: e => errors.push(e) });
+    const audit = createAudit({ db: repo.db, flushMs: 10, settings: () => resolveSettings({ logDays: 30 }), onError: e => errors.push(e) });
     closers.push(async () => { await audit.close(); await repo.close(); });
     repo.db.run = () => Promise.reject(new Error('断了'));
     for (let i = 0; i < 250; i++) audit.track(admin, { type: 'open', board: `b${i}` }, 'self');
@@ -72,8 +73,8 @@ describe('访问记录', () => {
 describe('导出', () => {
   const rows = (offset: number, limit: number) => ({ ...query('a', { board: 'one' }), offset, limit });
   test('没有导出权限的人只能小批量看；行数上限服务端也拦，写进 SQL', async () => {
-    const sqls: string[] = [], a = await open({ exportLimit: 1000, execute: s => { sqls.push(s); return execute(s); }, authorize: (u, x) => (x === 'export' ? u.id !== 'wang' : x !== 'admin') });
-    expect((await a.call('wang', 'GET', '/me')).body).toMatchObject({ canExport: false, exportLimit: 1000, settings: { exportLimit: 1000 } });
+    const sqls: string[] = [], a = await open({ settings: { exportLimit: 1000 }, execute: s => { sqls.push(s); return execute(s); }, authorize: (u, x) => (x === 'export' ? u.id !== 'wang' : x !== 'admin') });
+    expect((await a.call('wang', 'GET', '/me')).body).toMatchObject({ canExport: false });
     expect((await a.call('wang', 'POST', '/data/detail', rows(0, 200))).status).toBe(200);
     expect((await a.call('wang', 'POST', '/data/detail', rows(0, 201))).body.message).toBe('你没有导出权限，一次最多看 200 行明细');
     sqls.length = 0;
@@ -120,9 +121,8 @@ describe('服务令牌', () => {
 
 describe('防护', () => {
   test('每人每分钟的请求数有上限，各算各的；探针不受限', async () => {
-    const a = await open({ rateLimit: 5 }), codes: number[] = [];
-    for (let i = 0; i < 7; i++) codes.push((await a.call('li', 'GET', '/prefs')).status);
-    expect(codes).toEqual([200, 200, 200, 200, 200, 429, 429]);
+    const a = await open({ settings: { rateLimit: 100 } }), codes = await Promise.all(Array.from({ length: 102 }, async () => (await a.call('li', 'GET', '/prefs')).status));
+    expect([codes.filter(x => x === 200).length, codes.filter(x => x === 429).length]).toEqual([100, 2]);
     const no = await a.call('li', 'GET', '/prefs');
     expect([Number(no.headers.get('retry-after')) > 0, no.body.message]).toEqual([true, expect.stringMatching(/请求太频繁，请 \d+ 秒后再试/)]);
     expect((await a.call('wang', 'GET', '/prefs')).status).toBe(200);

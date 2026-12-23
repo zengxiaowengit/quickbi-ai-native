@@ -3,6 +3,7 @@
 import { expandControl, inScope, type PlacedControl } from './controls';
 import { defaultWidth, MAX_H, MIN_H } from './layout';
 import { additive, additiveOverTime, derived, NATURE_NAME, refsOf, TIME_AGG_NAME } from './measure';
+import { checkSettings } from './settings';
 import { checkSql } from './sql-check';
 import type { BIConfig, CalcFn, Control, Dashboard, Dataset, Filter, Grain, MeasureDef, MenuGroup, TimeAgg, WidgetDef } from './types';
 import { clone, fail, isDate, list, PRESETS } from './util';
@@ -419,4 +420,5 @@ export function checkConfig(conf: BIConfig, types: Record<string, WidgetType>, h
     try { checkDashboard(id, d, cat); } catch (e) { fail(`已发布的版本不能用了，请先改好并重新发布，或换一种改法：${(e as Error).message}`); }
   }
   checkMenu(conf.menu, conf);
+  if (conf.settings != null) checkSettings(conf.settings);
 }

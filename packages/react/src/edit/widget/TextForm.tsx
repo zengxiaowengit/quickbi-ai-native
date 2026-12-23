@@ -42,11 +42,11 @@ export function TextForm({ w, ds, set, onDataset }: { w: WidgetDef; ds: Dataset;
 }
 
 export function WebForm({ w, set }: { w: WidgetDef; set: Set }) {
-  const e = useEngine(), hosts = e.settings.embedHosts ?? [], url = w.url ?? '', ok = !url || hostAllowed(url, hosts);
+  const e = useEngine(), hosts = e.settings.embedHosts, url = w.url ?? '', ok = !url || hostAllowed(url, hosts);
   return (
     <Section title="网页">
       <Field label="网页地址" hint="在看板里直接显示这个网页。"><TextBox mono label="网页地址" placeholder="https://" value={url} onChange={v => set({ ...w, url: v.trim() })} /></Field>
-      {!hosts.length ? <Notice tone="warn">系统还没有登记可以嵌入的网站，网页显示不出来。请管理员在系统设置里登记网站域名。</Notice>
+      {!hosts.length ? <Notice tone="warn">系统还没有登记可以嵌入的网站，网页显示不出来。请管理员在「系统设置 → 链接和嵌入」里登记。</Notice>
         : !ok ? <Notice tone="bad">这个网站没有登记，显示不出来。可以用的网站：{hosts.join('、')}</Notice>
         : <Notice>可以嵌入的网站：{hosts.join('、')}。有的网站自己不允许被嵌入，这时会显示一个打开链接。</Notice>}
     </Section>

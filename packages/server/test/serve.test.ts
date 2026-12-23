@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { request } from 'node:http';
+import { resolveSettings } from '@anbi/core';
 import { createApi, createDataService, createHealth, createRepo, openSqlite, serve } from '../src';
 import { cleanTemp, conf, execute, query, roles, tempDb } from './fixtures';
 
@@ -49,7 +50,7 @@ describe('页面文件', () => {
     for (const p of ['/../secret.txt', '/%2e%2e/secret.txt', '/assets/..%2f..%2fsecret.txt', '/..%2fsecret.txt']) expect([403, 404]).toContain(await raw(s.port, p));
   });
   test('安全头：脚本只认自己的，能嵌的外部网页和能嵌本页的站点按配置来', async () => {
-    const s = await start({ embedHosts: ['wiki.example.com'], frame: ['https://oa.example.com'] }), csp = (await s.get('/')).headers.get('content-security-policy')!;
+    const s = await start({ settings: () => resolveSettings({ embedHosts: ['wiki.example.com'], frameHosts: ['oa.example.com'] }) }), csp = (await s.get('/')).headers.get('content-security-policy')!;
     expect(csp).toContain("script-src 'self';");
     expect(csp).toContain("frame-src 'self' blob: https://wiki.example.com http://wiki.example.com;");
     expect(csp).toContain("frame-ancestors 'self' https://oa.example.com");

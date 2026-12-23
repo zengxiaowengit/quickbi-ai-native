@@ -1,14 +1,16 @@
 // 修改类命令：改目录、看板、组件、数据集。改的都是草稿，发布后看的人才能看到；都能撤销，每一步都有历史版本。
-import { checkBoard, RULES, type Problem } from '../check';
+import { checkBoard, type Problem } from '../check';
+import { RULES } from '../check-rules';
 import { expandControl } from '../controls';
-import { docKey, DOC_NAMES, MENU_KEY, parseKey } from '../docs';
+import { docKey, DOC_NAMES, isSingle, MENU_KEY, parseKey, putDoc } from '../docs';
 import type { Engine } from '../engine';
 import { areaWidgets, autoLayout, defaultHeight, fitGap, layoutHeight, layoutRects, moveRects, type Rect } from '../layout';
 import { patchWidget } from '../patch';
 import { changeDefault, swapDataset } from '../remap';
 import { A, I, N, O, S, type Schema } from '../schema';
+import { changeSettings, SETTING_KEYS, settingNotes, SETTINGS, settingsDiff } from '../settings';
 import { fromTemplate, TEMPLATES, type TemplateId } from '../templates';
-import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, WidgetDef } from '../types';
+import type { BIConfig, BoardTab, Control, Dashboard, Dataset, DocKey, DocKind, Settings, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, ID_RE, MAX_WIDGETS } from '../validate';
 import { boardDiff, boardsUsing, CONTROL, CONTROLS, DATASET, DID, FID, fieldNames, folder, ftitle, keyOf, KIND, layoutOf, needSharedAccount, newId, putInMenu, randomId, reconcileMenu, removeFromMenu, TAB, title, WID, WIDGET, WIDGETS, WIDS, type CommandDef } from './shared';
@@ -543,21 +545,32 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
 
+  // ———————————————— 系统设置 ————————————————
+  update_settings: {
+    kind: 'edit', rare: true, admin: true, level: 'danger', board: false, title: '改系统设置',
+    desc: '改全公司生效的设置，马上对所有人生效。只传要改的项；列表整体替换，checks 只改传了的规则。用户明确要求时才用，能用 undo 退回。',
+    params: O({ ...Object.fromEntries(SETTING_KEYS.map(k => [k, SETTINGS[k].schema])), reset: A(S('设置项', { enum: SETTING_KEYS }), '这些项恢复默认') }),
+    say: (a, e) => settingsDiff(e.conf.settings, changed(e, a)).join('；'),
+    run(a: SettingsArgs, e) {
+      const next = changed(e, a), diff = settingsDiff(e.conf.settings, next);
+      e.edit(c => { c.settings = next; });
+      return { page: 1, changed: diff, ...(settingNotes(e.settings).length && { notes: settingNotes(e.settings) }) };
+    }
+  },
+
   // ———————————————— 版本 ————————————————
   restore_version: {
     kind: 'edit', board: false, title: '恢复历史版本',
-    desc: '把看板草稿、数据集、目录恢复到某个历史版本；published 直接换回以前发布的内容。version 不写时取最近一个没删除的版本（从回收站找回）。',
+    desc: '把看板草稿、数据集、目录、系统设置恢复到某个历史版本；published 直接换回以前发布的内容。version 不写时取最近一个没删除的版本（从回收站找回）。',
     params: O({ kind: KIND, id: S('看板或数据集 id；目录省略'), version: I('版本号', 1), folder: FID }),
-    say: (a, e) => `${a.kind === 'menu' ? '目录' : a.kind === 'dataset' ? e.conf.datasets[a.id]?.title ?? a.id : title(e, a.id ?? e.state.dash)}${a.kind === 'published' ? '的线上内容' : ''}${a.version ? ` 到版本 ${a.version}` : ''}`,
+    say: (a, e) => `${a.kind && isSingle(a.kind) ? DOC_NAMES[a.kind as DocKind] : a.kind === 'dataset' ? e.conf.datasets[a.id]?.title ?? a.id : title(e, a.id ?? e.state.dash)}${a.kind === 'published' ? '的线上内容' : ''}${a.version ? ` 到版本 ${a.version}` : ''}`,
     async run(a: { kind?: DocKind; id?: string; version?: number; folder?: string }, e) {
       const k = keyOf(a.kind ?? 'dashboard', a.id, e), { kind, id } = parseKey(k);
       if (kind === 'published' && !e.canPublish) fail('当前用户没有发布权限');
       const v = a.version ?? (await e.store.history(k, 100)).find(x => !x.deleted)?.version ?? fail(`${DOC_NAMES[kind]} ${id} 没有可恢复的版本`);
       const body = await e.store.version(k, v) ?? fail(`版本 ${v} 是删除记录，请选一个更早的版本`);
       e.edit(c => {
-        if (kind === 'menu') c.menu = clone(body) as BIConfig['menu'];
-        else if (kind === 'dataset') c.datasets[id] = clone(body) as Dataset;
-        else c[kind === 'dashboard' ? 'dashboards' : 'published'][id] = clone(body) as Dashboard;
+        putDoc(c, k, body);
         reconcileMenu(c, a.folder);
       });
       if (kind === 'dataset') e.forget(id);
@@ -576,7 +589,7 @@ export const editCommands: Record<string, CommandDef> = {
     }
   },
   restore_release: {
-    kind: 'edit', rare: true, level: 'danger', board: false, title: '回到快照', desc: '把全部看板、数据集、目录回到某个快照时的样子，之后新建的进回收站。用户明确要求时才用。', params: O({ release: I('快照编号，见 list_releases', 1) }, ['release']),
+    kind: 'edit', rare: true, level: 'danger', board: false, title: '回到快照', desc: '把全部看板、数据集、目录回到某个快照时的样子，之后新建的进回收站，系统设置不变。用户明确要求时才用。', params: O({ release: I('快照编号，见 list_releases', 1) }, ['release']),
     say: a => `#${a.release}`,
     async run(a: { release: number }, e) {
       if (!e.canPublish) fail('当前用户没有发布权限');
@@ -600,6 +613,8 @@ export const editCommands: Record<string, CommandDef> = {
   }
 };
 
+type SettingsArgs = Partial<Settings> & { reset?: string[] };
+const changed = (e: Engine, { reset, ...set }: SettingsArgs) => changeSettings(e.conf.settings, set, reset);
 async function travel(e: Engine, back: boolean) {
   const p = e.travel(back) ?? fail(back ? '没有可撤销的修改' : '没有可重做的修改');
   Object.assign(e.state, { link: null, widgets: {}, dialog: null });

@@ -17,7 +17,11 @@ export interface AgentStep {
 /** 一问一答，只留文字 */
 export interface Turn { q: string; a: string }
 /** 对话记录。messages 是和模型往来的原文，只有同一种适配器认识；turns 是每轮的文字，换了适配器或原文太长时用它 */
-export interface Memory { messages: unknown[]; turns: Turn[] }
+export interface Memory {
+  messages: unknown[]; turns: Turn[];
+  /** 这些消息是和谁聊的：接口、模型、业务说明。换了以后只接得上文字 */
+  by?: string;
+}
 
 export interface SendOptions {
   /** 模型输出的文字增量 */
@@ -45,6 +49,14 @@ export interface Agent {
  * 每一步都要把整段历史发给模型，太长会又慢又贵，小模型还会放不下。历史只追加、不改写中间的内容，缓存和思考内容才一直有效。
  */
 export const MAX_HISTORY = 100_000;
+/**
+ * 这一轮用哪个模型、带什么业务说明：系统设置里的优先，管理员改了从下一句开始生效。
+ * by 变了说明换过，之前的消息不能原样接着发，和对话太长时一样换新的一段。
+ */
+export function brainOf(engine: Engine, api: string, o: { model?: string; system?: string }): { model: string | undefined; system: string; by: string } {
+  const { aiModel, aiNotes } = engine.settings, model = aiModel || o.model;
+  return { model, system: (o.system ?? SYSTEM_PROMPT) + (aiNotes && `\n\n业务说明\n${aiNotes}`), by: JSON.stringify([api, model, aiNotes]) };
+}
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 /** 之前的对话写成一段文字，放在新的一段开头 */
 export const recap = (turns: Turn[]) => (turns.length ? `<earlier_conversation>\n${turns.slice(-12).map(t => `用户：${cut(t.q, 500)}\n你：${cut(t.a, 1500)}`).join('\n')}\n</earlier_conversation>\n\n` : '');

@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
-import type { Engine } from '@anbi/core';
+import type { DocKey, Engine, SettingGroup } from '@anbi/core';
 import type { Colors } from './theme';
 
 export const EngineContext = createContext<Engine | null>(null);
@@ -31,11 +31,12 @@ export type Panel =
   | { kind: 'folder'; id?: string }
   | { kind: 'deleteFolder'; id: string }
   | { kind: 'datasets'; id?: string }
-  | { kind: 'history'; tab?: 'versions' | 'published' | 'deleted' | 'releases' }
+  | { kind: 'history'; tab?: 'versions' | 'published' | 'deleted' | 'releases'; /** 一打开就看哪一个的历史，不写时是当前看板 */ doc?: DocKey }
   | { kind: 'check' }
   | { kind: 'publish' }
   | { kind: 'access'; dataset: string }
   | { kind: 'connect' }
+  | { kind: 'settings'; group?: SettingGroup }
   | { kind: 'share'; widget?: string };
 
 /** 分享页：打开分享链接时传给 <Anbi share>。只有一个只读看板，不显示目录、编辑、收藏和助手 */

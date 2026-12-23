@@ -31,7 +31,7 @@ export function ActForm({ w, ds, t, set }: { w: WidgetDef; ds: Dataset; t: Widge
       {go === 'href' && <>
         <textarea ref={box} className="inp k-mono" rows={3} aria-label="网页地址" placeholder="https://crm.example.com/customer?id={cust_id}" value={w.href} onChange={ev => p({ href: ev.target.value })} />
         <div className="we-ins"><span>插入点中的取值</span>{used.map(k => <button key={k} type="button" onClick={() => insert(k)}>{fieldName(ds, k)}</button>)}</div>
-        {bad ? <Notice tone="bad">{bad}</Notice> : w.href && w.href.length > 8 && !hostAllowed(w.href.replace(/\{[^}]*\}/g, 'x'), e.settings.embedHosts) && <Notice tone="warn">这个网站没有登记，点了打不开。{e.settings.embedHosts?.length ? `可以用的网站：${e.settings.embedHosts.join('、')}` : '请管理员在系统设置里登记网站域名。'}</Notice>}
+        {bad ? <Notice tone="bad">{bad}</Notice> : w.href && w.href.length > 8 && !hostAllowed(w.href.replace(/\{[^}]*\}/g, 'x'), e.settings.embedHosts) && <Notice tone="warn">这个网站没有登记，点了打不开。{e.settings.embedHosts.length ? `可以用的网站：${e.settings.embedHosts.join('、')}` : '请管理员在「系统设置 → 链接和嵌入」里登记。'}</Notice>}
         <p className="we-n">在新窗口打开。{'{字段}'}会换成点中的那一项。</p>
       </>}
     </Section>

@@ -6,16 +6,17 @@
 // - 撤销记录的是“文档改动前后的内容”，撤销本身也是一次提交，配置库里每一步都有历史版本。
 // - 别人（或 AI 服务）提交后，配置库推送变更，引擎重新载入，并丢掉涉及这些文档的撤销记录。
 import { builtinCommands, levelOf, type CommandDef, type ToolLevel } from './commands';
-import { changedKeys, docKey, docOf, docsOf, MENU_KEY, parseKey, putDoc, docTitle } from './docs';
+import { changedKeys, docKey, docOf, docsOf, MENU_KEY, parseKey, putDoc, docTitle, SETTINGS_KEY } from './docs';
 import { boardControls, controlLabel, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 import { areaWidgets, layoutRects, type Rects } from './layout';
 import { additive, derived, expandMeasures, fillDerived, sumRows } from './measure';
 import { check, compact, type Schema } from './schema';
+import { resolveSettings } from './settings';
 import { SHARE_PREFIX } from './share';
 import { createMemoryStore } from './memory-store';
 import type {
   Actor, BIConfig, Col, CommitMeta, ConfigEvent, ConfigSnapshot, ConfigStore, Dashboard, DataSource, Dataset, DateInfo, DocChange, DocKey, DocMeta,
-  EngineEvent, Filter, Grain, Host, Layout, Listener, LogEntry, NumFormat, PresetKey, QueryRequest, Range, Row, Rule, Settings, SortSpec, State, TrackEvent, User, ViewState, WidgetData, WidgetDef
+  EngineEvent, Filter, Grain, Host, Layout, Listener, LogEntry, NumFormat, PresetKey, QueryRequest, Range, Row, Rule, Settings, SortSpec, State, ThemeMode, TrackEvent, User, ViewState, WidgetData, WidgetDef
 } from './types';
 import { isActive } from './sql';
 import { addDays, addMonths, addYears, BIError, clone, ConflictError, fail, iso, list, num, pct, periods, presetRange, short, spanDays } from './util';
@@ -35,7 +36,6 @@ export interface EngineOptions {
   config?: BIConfig;
   source: DataSource;
   user?: User;
-  settings?: Partial<Settings>;
   layout?: Partial<Layout>;
   /** 扩展或覆盖组件类型。配置服务校验时要用同一份 */
   widgetTypes?: Record<string, WidgetType>;
@@ -52,6 +52,8 @@ export interface EngineOptions {
   canPublish?: boolean;
   /** 能不能把看板设成用公共账号查数（能打开的人看到的数都一样），或发布这样的看板。默认和 canEdit 一样 */
   canSharedAccount?: boolean;
+  /** 能不能改系统设置，默认和 canEdit 一样 */
+  canAdmin?: boolean;
   /** 一直读写草稿（没有界面的 AI 会话）。界面上由编辑模式决定：编辑时看草稿，平时看已发布的内容 */
   draft?: boolean;
 }
@@ -85,13 +87,13 @@ export class Engine {
   readonly source: DataSource;
   readonly store: ConfigStore;
   readonly user: User;
-  readonly settings: Settings;
   readonly types: Record<string, WidgetType>;
   readonly commands: Record<string, CommandDef>;
   readonly canEdit: boolean;
   readonly canExport: boolean;
   readonly canPublish: boolean;
   readonly canSharedAccount: boolean;
+  readonly canAdmin: boolean;
   readonly draft: boolean;
   readonly log: LogEntry[] = [];
   readonly undoStack: Patch[] = [];
@@ -113,6 +115,7 @@ export class Engine {
   /** 每次状态变化加一，供 React useSyncExternalStore 使用 */
   version = 0;
   private maxUndo: number;
+  private effective: { from: BIConfig['settings']; now: Settings } | null = null;
   private live: boolean;
   private subs = new Set<Listener>();
   private dates: Record<string, DateInfo & { error?: string }> = {};
@@ -142,18 +145,18 @@ export class Engine {
     this.types = { ...builtinWidgets, ...o.widgetTypes };
     this.store = o.store ?? createMemoryStore(o.config, { types: this.types, user: o.user });
     this.user = o.user ?? { id: 'anonymous', name: '访客' };
-    this.settings = { trendColor: 'cn', defaultRange: 'year', controls: ['date'], exportLimit: 50_000, watermark: true, ...o.settings };
     this.commands = { ...builtinCommands, ...o.commands };
     this.maxUndo = o.maxUndo ?? 50;
     this.canEdit = o.canEdit ?? true;
     this.canExport = o.canExport ?? true;
     this.canPublish = this.canEdit && (o.canPublish ?? true);
     this.canSharedAccount = this.canEdit && (o.canSharedAccount ?? true);
+    this.canAdmin = this.canEdit && (o.canAdmin ?? true);
     this.draft = o.draft ?? false;
     this.live = o.live ?? true;
     this.state = {
       dash: '', tab: '', range: { from: '', to: '' }, ranges: {}, filters: [], link: null, widgets: {}, back: null, dialog: null, selected: [],
-      layout: { sidebar: true, assistant: false, fullscreen: false, edit: false, preview: false, ...o.layout }, favorites: [], theme: 'auto', nonce: 0
+      layout: { sidebar: true, assistant: false, fullscreen: false, edit: false, preview: false, ...o.layout }, favorites: [], nonce: 0
     };
   }
 
@@ -164,7 +167,7 @@ export class Engine {
     try { this.checkConfig(); }
     catch (e) { this.emit('error', `配置里有和当前版本不兼容的内容：${(e as Error).message}`); }
     this.state.favorites = prefs?.favorites ?? [];
-    this.state.theme = prefs?.theme ?? 'auto';
+    this.state.theme = prefs?.theme;
     const id = dashboard && Object.hasOwn(this.conf.dashboards, dashboard) ? dashboard : this.firstDashboard();
     if (id) await this.openBoard(id);
     if (this.live && this.store.subscribe) this.unsub = this.store.subscribe(ev => { void this.onRemote(ev); });
@@ -183,6 +186,14 @@ export class Engine {
   // ———————————————————— 读取 ————————————————————
 
   get datasets(): Record<string, Dataset> { return this.conf.datasets; }
+  /** 现在生效的系统设置。管理员改了，打开着的页面同步到配置后就是新的 */
+  get settings(): Settings {
+    const from = this.conf.settings;
+    if (!this.effective || this.effective.from !== from) this.effective = { from, now: resolveSettings(from) };
+    return this.effective.now;
+  }
+  /** 现在用的主题：自己选过的，没选过时用系统设置里的默认主题 */
+  get theme(): ThemeMode { return this.state.theme ?? this.settings.theme; }
   /** 目录里的第一个看板；一个看板都没有时返回空字符串 */
   firstDashboard(conf = this.conf): string { return conf.menu.find(g => g.items.length)?.items[0] ?? Object.keys(conf.dashboards)[0] ?? ''; }
   hasBoard() { return !!this.state.dash && Object.hasOwn(this.conf.dashboards, this.state.dash); }
@@ -632,6 +643,7 @@ export class Engine {
     if (!this.canEdit) throw new BIError('当前用户没有修改看板的权限', 403);
     const next = clone(this.conf), out = fn(next), keys = changedKeys(this.conf, next);
     if (!keys.length) return out;
+    if (keys.includes(SETTINGS_KEY)) this.needAdmin();
     this.checkConfig(next);
     const meta = this.current ?? { by: 'user', command: 'edit', text: '修改配置' };
     this.pushUndo(this.undoStack, { text: meta.text, docs: Object.fromEntries(keys.map(k => [k, { before: docOf(this.conf, k), after: docOf(next, k) }])) });
@@ -644,6 +656,7 @@ export class Engine {
     this.queueSave(meta);
     return out;
   }
+  private needAdmin() { if (!this.canAdmin) throw new BIError('只有管理员能改系统设置', 403); }
   /** 把 fn 里的几次修改合成一条撤销记录：一次撤销全部退回 */
   async asOne<T>(text: string, fn: () => Promise<T>): Promise<T> {
     const top = this.undoStack.at(-1);
@@ -826,6 +839,7 @@ export class Engine {
     try {
       check(c.params, args, '参数');
       if (c.kind === 'edit' && !this.canEdit) throw new BIError('当前用户没有修改看板的权限', 403);
+      if (c.admin) this.needAdmin();
       if (c.board !== false && !this.hasBoard()) fail('还没有看板，请先用 create_folder 建目录、create_dashboard 新建看板');
       this.current = { by, command: name, text: entry.text };
       const edits = this.edits;
@@ -857,8 +871,8 @@ export class Engine {
   }
   /** 标准工具定义（name / description / inputSchema），可直接用于函数调用或 MCP Server。headless 为 true 时去掉只在界面上有意义的命令 */
   tools(o: { headless?: boolean } = {}): Tool[] {
-    // 无界面时去掉只对界面有意义的命令；没有编辑、导出权限时不给对应的命令，AI 不会白白尝试
-    return Object.entries(this.commands).filter(([k, c]) => !(o.headless && c.ui) && (this.canEdit || c.kind !== 'edit') && (this.canExport || !k.startsWith('export_'))).map(([name, c]) => ({ name, title: c.title, description: c.desc, inputSchema: compact(c.params), level: levelOf(c), ...(c.rare && { rare: true }) }));
+    // 无界面时去掉只对界面有意义的命令；没有编辑、导出、管理权限时不给对应的命令，AI 不会白白尝试
+    return Object.entries(this.commands).filter(([k, c]) => !(o.headless && c.ui) && (this.canEdit || c.kind !== 'edit') && (this.canAdmin || !c.admin) && (this.canExport || !k.startsWith('export_'))).map(([name, c]) => ({ name, title: c.title, description: c.desc, inputSchema: compact(c.params), level: levelOf(c), ...(c.rare && { rare: true }) }));
   }
 
   /** 当前看板的完整描述，给 AI 用 */

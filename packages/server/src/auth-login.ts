@@ -5,7 +5,7 @@
 // 会话存在数据库里，哪个副本都认。Cookie 里是随机的会话号，库里只存它的哈希 —— 拿到库也伪造不出登录。
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { User } from '@anbi/core';
+import { DEFAULT_SETTINGS, type Settings, type User } from '@anbi/core';
 import { AuthError, displayNameOf, jwksKeys, tokenOf, usernameOf, verifyJwt, withToken } from './auth-token';
 import { isDown, type SqlDb } from './db';
 import { every, sha256 } from './util';
@@ -21,8 +21,8 @@ const setCookie = (name: string, value: string, maxAge: number, c: CookieOptions
 interface LoginSessionOptions {
   db: SqlDb;
   cookie: CookieOptions;
-  /** 登录后多久要重新登录，默认 12 小时 */
-  ttl?: number;
+  /** 现在生效的系统设置（repo.settings）。每次用时取，管理员改了马上生效 */
+  settings?(): Settings;
   onError?(e: unknown): void;
 }
 const SESSION_COOKIE = 'anbi_sid';
@@ -30,7 +30,7 @@ const SESSION_COOKIE = 'anbi_sid';
 const RECHECK = 60_000;
 
 export function createLoginSessions(o: LoginSessionOptions) {
-  const { db } = o, ttl = o.ttl ?? 12 * 3_600_000, cache = new Map<string, { user: User; expires: number; at: number }>();
+  const { db } = o, ttl = () => (o.settings?.() ?? DEFAULT_SETTINGS).sessionHours * 3_600_000, cache = new Map<string, { user: User; expires: number; at: number }>();
   const stop = every(600_000, async () => {
     const now = Date.now();
     for (const [k, v] of cache) if (v.expires < now || now - v.at > 10 * RECHECK) cache.delete(k);
@@ -44,13 +44,12 @@ export function createLoginSessions(o: LoginSessionOptions) {
   function unseal(sid: string, text: string) { const b = Buffer.from(text, 'base64'), d = createDecipheriv('aes-256-gcm', keyOf(sid), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); }
 
   return {
-    ttl,
     /** 新建会话，返回要写进浏览器的 Cookie。每次登录都换新的会话号 */
     async create(user: User): Promise<string> {
-      const sid = randomBytes(32).toString('base64url'), id = sha256(sid), now = Date.now(), t = tokenOf(user);
-      await db.run('INSERT INTO anbi_session (id, user_id, user_name, token, at, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [id, user.id, user.name, t ? seal(sid, t) : null, new Date(now).toISOString(), new Date(now + ttl).toISOString()]);
-      cache.set(id, { user, expires: now + ttl, at: now });
-      return setCookie(SESSION_COOKIE, sid, Math.floor(ttl / 1000), o.cookie);
+      const sid = randomBytes(32).toString('base64url'), id = sha256(sid), now = Date.now(), life = ttl(), t = tokenOf(user);
+      await db.run('INSERT INTO anbi_session (id, user_id, user_name, token, at, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [id, user.id, user.name, t ? seal(sid, t) : null, new Date(now).toISOString(), new Date(now + life).toISOString()]);
+      cache.set(id, { user, expires: now + life, at: now });
+      return setCookie(SESSION_COOKIE, sid, Math.floor(life / 1000), o.cookie);
     },
     /** 请求是谁发的；没登录、会话过期或已退出返回 null */
     async user(req: IncomingMessage): Promise<User | null> {

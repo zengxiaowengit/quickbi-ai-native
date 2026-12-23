@@ -46,11 +46,11 @@ export function Library() {
 }
 
 function WebForm({ onAdd, onClose }: { onAdd(url: string): void; onClose(): void }) {
-  const e = useEngine(), [url, setUrl] = useState('https://'), hosts = e.settings.embedHosts ?? [];
+  const e = useEngine(), [url, setUrl] = useState('https://'), ui = useUI(), hosts = e.settings.embedHosts;
   return (
     <form className="lib-web" onSubmit={ev => { ev.preventDefault(); onAdd(url.trim()); }}>
       <input autoFocus type="url" required aria-label="网页地址" value={url} onChange={ev => setUrl(ev.target.value)} />
-      <p className="sub">{hosts.length ? `只能放这些网站：${hosts.join('、')}` : '管理员还没有设置允许嵌入的网站。'}</p>
+      <p className="sub">{hosts.length ? `只能放这些网站：${hosts.join('、')}` : '管理员还没有设置允许嵌入的网站。'}{e.canAdmin && <button type="button" className="link" onClick={() => ui.panel({ kind: 'settings', group: 'link' })}>去设置</button>}</p>
       <p className="row"><button className="btn pri" disabled={!hosts.length}>添加</button><button type="button" className="btn" onClick={onClose}>取消</button></p>
     </form>
   );

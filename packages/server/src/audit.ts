@@ -1,7 +1,7 @@
 // 访问记录：谁、什么时候、打开 / 导出 / 查询了什么、用谁的账号查的、多少行、成不成功。写进 anbi_access_log。
 // 先放在内存里，每秒或攒够 200 条批量写一次，不拖慢查询；数据库连不上时留着下次再写，留不下的丢弃并报告条数。
 import { randomBytes } from 'node:crypto';
-import type { ScopeInfo, TrackEvent, User } from '@anbi/core';
+import { DEFAULT_SETTINGS, type ScopeInfo, type Settings, type TrackEvent, type User } from '@anbi/core';
 import type { QueryRecord } from './data';
 import type { SqlDb, SqlValue } from './db';
 import type { AccessNote } from './guard';
@@ -30,8 +30,8 @@ interface AuditOptions {
   account?(user: User): string | null | undefined;
   /** 数据范围：写记录前异步取，取不到不影响记录 */
   scope?(user: User, dataset: string, board?: string): Promise<ScopeInfo>;
-  /** 留多少天，默认 180；0 表示不清理 */
-  keepDays?: number;
+  /** 现在生效的系统设置（repo.settings）。每次用时取，管理员改了马上生效 */
+  settings?(): Settings;
   /** 记下执行的 SQL，默认记 */
   keepSql?: boolean;
   /** 攒多久写一次（毫秒），默认 1000 */
@@ -48,10 +48,10 @@ const idAt = (t: number, tail = '') => t.toString(36).padStart(9, '0') + tail;
 const scopeText = (s: ScopeInfo & { summary?: string }) => s.summary ?? (s.rules.map(r => `${r.label}：${r.values === 'all' ? '全部' : r.values.length ? r.values.slice(0, 20).join('、') + (r.values.length > 20 ? ` 等 ${r.values.length} 个` : '') : '无'}`).join('；') || s.error || '没有行范围限制');
 
 export function createAudit(o: AuditOptions) {
-  const { db } = o, keep = o.keepDays ?? 180, scopes = new Map<string, { at: number; v: Promise<string | null> }>();
+  const { db } = o, scopes = new Map<string, { at: number; v: Promise<string | null> }>();
   type Item = { e: AccessEntry; who?: User };
   let queue: Item[] = [], n = 0, dropped = 0, writing: Promise<void> | null = null;
-  const stop = every(o.flushMs ?? 1000, flush, o.onError), stopPurge = keep ? every(3_600_000, purge, o.onError) : () => {};
+  const stop = every(o.flushMs ?? 1000, flush, o.onError), stopPurge = every(3_600_000, purge, o.onError);
 
   function push(p: Partial<AccessEntry> & Pick<AccessEntry, 'kind'>, user: User, ok = true) {
     if (queue.length >= MAX_QUEUE) { dropped++; return; }
@@ -90,7 +90,8 @@ export function createAudit(o: AuditOptions) {
   }
   /** 清理过期的记录：一批最多 5000 条，不长时间占着表 */
   async function purge() {
-    const cut = idAt(Date.now() - keep * DAY);
+    const keep = (o.settings?.() ?? DEFAULT_SETTINGS).logDays, cut = idAt(Date.now() - keep * DAY);
+    if (!keep) return;
     for (;;) {
       const [r] = await db.all<{ id: string }>('SELECT id FROM anbi_access_log WHERE id < ? ORDER BY id LIMIT 1 OFFSET 4999', [cut]);
       await db.run('DELETE FROM anbi_access_log WHERE id <= ?', [r?.id ?? cut]);

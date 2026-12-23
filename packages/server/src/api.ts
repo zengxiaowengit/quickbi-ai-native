@@ -2,7 +2,7 @@
 // 挂在 /api 下时的路由：
 //   GET  /health、/ready、/metrics              免登录：进程活着、依赖是否正常、运行指标（后两项经过外部代理时要服务令牌或只给结论）
 //   GET  /auth/login|callback、/auth/logout     登录和退出（配置了 login 时）
-//   GET  /me                                   当前用户、能做什么、全局设置
+//   GET  /me                                   当前用户、能做什么
 //   GET  /config                               配置快照           POST /config/commit      提交改动（乐观锁，冲突 409）
 //   GET  /config/history?key=                  文档历史           GET  /config/version?key=&v=  某个版本
 //   GET  /config/deleted?kind=                 回收站             GET|POST /config/releases   快照
@@ -21,12 +21,12 @@
 //   POST /llm/chat/completions | /llm/v1/messages  页面助手的模型转发（配置了 llm 时，按上游格式二选一），Key 只在服务端
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AI_GUIDE, BIError, builtinCommands, ConflictError, DOC_KINDS, lineage, resolveShare, SHARE_PREFIX, type CommandDef, type DocKind, type Settings, type TrackEvent, type User, type WidgetType } from '@anbi/core';
+import { BIError, builtinCommands, ConflictError, DOC_KINDS, lineage, resolveShare, SHARE_PREFIX, type CommandDef, type DocKind, type TrackEvent, type User, type WidgetType } from '@anbi/core';
 import type { Audit } from './audit';
 import type { DataService } from './data';
 import { ASK_TOOL, createAsk } from './ask';
 import { createGuard } from './guard';
-import { createMcpStreams, handleMcp, MCP_VERSIONS } from './mcp';
+import { createMcpStreams, guideOf, handleMcp, MCP_VERSIONS } from './mcp';
 import { createHealth, type Health, type Metrics } from './ops';
 import { clientIp, createLimiter, serviceOf, trustedOrigin, type ServiceToken } from './protect';
 import { NO_BOARD, type Repo } from './repo';
@@ -46,7 +46,6 @@ export interface ApiOptions {
   visible?: RightsOptions['visible'];
   widgetTypes?: Record<string, WidgetType>;
   commands?: Record<string, CommandDef>;
-  settings?: Partial<Settings>;
   /** 允许跨域调用 MCP 的来源（浏览器发起时校验 Origin，防 DNS 重绑定）。默认只允许同源 */
   allowedOrigins?: string[];
   /** 页面助手的模型转发：浏览器请求 /llm/...，服务端转发给公司模型网关或模型厂商。配置后页面自动启用模型助手 */
@@ -65,10 +64,6 @@ export interface ApiOptions {
   health?: Health;
   /** 公司其他系统只读几个接口用的令牌 */
   services?: ServiceToken[];
-  /** 明细最多看、最多导出多少行，默认 5 万 */
-  exportLimit?: number;
-  /** 每人每分钟最多多少个请求，默认 600；0 不限 */
-  rateLimit?: number;
   /** 前面有反向代理：来源地址从 X-Forwarded-For 里取 */
   trustProxy?: boolean;
   /** 页面上打开看板、导出数据时调用 */
@@ -88,14 +83,12 @@ export interface LlmProxy {
   upstream: string;
   /** 上游要的 Key（openai 以 Authorization: Bearer 发送，anthropic 以 x-api-key 发送）。网关自己注入 Key 时不填 */
   apiKey?: string;
-  /** 页面助手用的模型。openai 必填（各家模型名不同）；anthropic 不填用适配器的默认模型 */
+  /** 默认用哪个模型，系统设置里填了的优先。openai 必填（各家模型名不同）；anthropic 不填用适配器的默认模型 */
   model?: string;
   /** 只对 anthropic：上游不支持 beta 参数（服务端自动换模型）时设为 false */
   fallbacks?: boolean;
   /** 附加请求头：网关要识别用户时，从这里传身份或转发登录 Cookie */
   headers?(user: User, req: IncomingMessage): Record<string, string>;
-  /** 服务端问数（MCP 的 ask）追加到系统提示词后面的业务说明，如口径约定 */
-  instructions?: string;
 }
 
 class HttpError extends BIError { constructor(status: number, message: string) { super(message, status); } }
@@ -150,13 +143,13 @@ function toolFormat(tools: ToolDef[], format: string | null) {
 }
 const ERR = { description: '出错：message 说明原因和可用的取值', content: { 'application/json': { schema: { type: 'object', properties: { message: { type: 'string' } } } } } };
 /** 同一批命令的 OpenAPI 文档：每条命令一个 POST /tools/<命令>，请求体就是命令参数 */
-function openapi(tools: ToolDef[], titles: Record<string, { kind: string; title: string }>, url: string, version: string) {
+function openapi(tools: ToolDef[], titles: Record<string, { kind: string; title: string }>, url: string, version: string, guide: string) {
   return {
     openapi: '3.0.3',
     info: {
       title: 'ANBI 命令接口', version,
       // 规则说明和 MCP 的 instructions 是同一份：Agent 平台把它当作系统提示词即可
-      description: `查数、看板浏览和编辑、数据集、版本回滚。和界面上的按钮是同一批命令，走同一套校验，修改实时出现在所有打开的页面上。同一个会话（请求头 x-anbi-session）保留当前看板和查询条件。\n\n${AI_GUIDE}`
+      description: `查数、看板浏览和编辑、数据集、版本回滚。和界面上的按钮是同一批命令，走同一套校验，修改实时出现在所有打开的页面上。同一个会话（请求头 x-anbi-session）保留当前看板和查询条件。\n\n${guide}`
     },
     servers: [{ url }],
     paths: Object.fromEntries(tools.map(t => [`/tools/${t.name}`, {
@@ -184,20 +177,20 @@ const KNOWN = /^\/(health|ready|metrics|auth\/\w+|me|config(\/\w+)?|prefs|track|
 export function createApi(o: ApiOptions) {
   const limit = o.maxBody ?? 2 * 1024 * 1024, version = o.version ?? '0.1.0', llmLimit = Math.max(limit, 16 * 1024 * 1024);
   const commands = { ...builtinCommands, ...o.commands }, titles: Record<string, { kind: string; title: string }> = Object.fromEntries(Object.entries(commands).map(([k, c]) => [k, { kind: c.kind, title: c.title }]));
-  const guard = createGuard({ repo: o.repo, data: o.data, exportLimit: o.exportLimit, ...((o.audit || o.metrics) && { onAccess: n => { o.audit?.onAccess(n); o.metrics?.onAccess(n); } }) });
+  const guard = createGuard({ repo: o.repo, data: o.data, ...((o.audit || o.metrics) && { onAccess: n => { o.audit?.onAccess(n); o.metrics?.onAccess(n); } }) });
   const track = (user: User, e: TrackEvent) => {
     // 打开的是公共账号的看板时，执行账号记公共账号
     void o.repo.load().then(s => o.audit?.track(user, e, s.config.published[e.board]?.access === 'menu' ? 'platform' : 'self')).catch(() => {});
     o.onTrack?.(user, e);
   };
   const oops = (e: unknown, req?: IncomingMessage) => { const id = randomUUID().slice(0, 8); o.metrics?.error(); o.onError?.(e, req, id); return id; };
-  const sessions = createSessions({ repo: o.repo, data: o.data, widgetTypes: o.widgetTypes, commands: o.commands, settings: o.settings, rights: u => rightsOf(o, u), source: guard.source, onTrack: track, onError: oops });
+  const sessions = createSessions({ repo: o.repo, data: o.data, widgetTypes: o.widgetTypes, commands: o.commands, rights: u => rightsOf(o, u), source: guard.source, onTrack: track, onError: oops });
   // 服务端问数：配置了模型才提供 ask 工具
   const asker = o.llm ? createAsk({ llm: o.llm, sessions }) : null;
   if (asker) titles.ask = { kind: 'read', title: ASK_TOOL.title };
   const toolsFor = async (user: User) => [...(await sessions.tools(user)), ...(asker ? [{ name: ASK_TOOL.name, description: ASK_TOOL.description, inputSchema: ASK_TOOL.inputSchema }] : [])];
   const pageOf = (req: IncomingMessage, path: string) => o.pageUrl ?? pageFrom(o.publicUrl ?? publicBase(req, path));
-  const health = o.health ?? createHealth({ checks: [{ id: 'db', title: '配置库', run: () => o.repo.ping() }], onError: e => o.onError?.(e) }), limiter = createLimiter(o.rateLimit ?? 600);
+  const health = o.health ?? createHealth({ checks: [{ id: 'db', title: '配置库', run: () => o.repo.ping() }], onError: e => o.onError?.(e) }), limiter = createLimiter(() => o.repo.settings().rateLimit);
   // 变更推送。每 25 秒发一次心跳，顺便看看登录还在不在：退出登录后不能继续收
   const clients = new Map<ServerResponse, { req: IncomingMessage; off(): void }>(), streams = createMcpStreams({ repo: o.repo, sessions });
   const hold = (req: IncomingMessage, res: ServerResponse, off: () => void) => { clients.set(res, { req, off }); res.on('close', () => { off(); clients.delete(res); }); };
@@ -218,9 +211,9 @@ export function createApi(o: ApiOptions) {
     const store = userStore({ repo: o.repo, user, rights: () => rights, share: () => ({ page: pageOf(req, path) }) });
     switch (`${m} ${path}`) {
       case 'GET /me': {
-        const [canEdit, canAi, canPublish, canExport, canSharedAccount, canAdmin] = await Promise.all((['edit', 'ai', 'publish', 'export', 'shared-account', 'admin'] as const).map(can)), { exportLimit } = guard;
+        const [canEdit, canAi, canPublish, canExport, canSharedAccount, canAdmin] = await Promise.all((['edit', 'ai', 'publish', 'export', 'shared-account', 'admin'] as const).map(can));
         // assistant 不为空表示服务端配置了模型转发，页面据此启用模型助手（不需要重新打包前端）
-        return send(res, 200, { user, canEdit, canAi, canPublish, canExport, canSharedAccount, canAdmin, exportLimit, settings: { ...o.settings, exportLimit }, logout: o.login ? '/auth/logout' : null, assistant: o.llm && canAi ? { protocol: o.llm.protocol, path: '/llm', model: o.llm.model ?? null, fallbacks: o.llm.protocol === 'anthropic' && o.llm.fallbacks !== false } : null });
+        return send(res, 200, { user, canEdit, canAi, canPublish, canExport, canSharedAccount, canAdmin, logout: o.login ? '/auth/logout' : null, assistant: o.llm && canAi ? { protocol: o.llm.protocol, path: '/llm', model: o.llm.model ?? null, fallbacks: o.llm.protocol === 'anthropic' && o.llm.fallbacks !== false } : null });
       }
       case 'GET /config': return send(res, 200, await store.load());
       case 'POST /config/commit': { await need('edit'); const b = await body(); return send(res, 200, await store.commit(b.changes, b.meta ?? {})); }
@@ -269,8 +262,8 @@ export function createApi(o: ApiOptions) {
         return send(res, 200, await store.createShare(b.body, b.expiresDays ?? null));
       }
       // guide 是给 AI 的规则说明（和 MCP 的 instructions 同一份），放进自己 Agent 的系统提示词
-      case 'GET /tools': await need('ai'); return send(res, 200, { tools: toolFormat(await toolsFor(user), q.get('format')), guide: AI_GUIDE });
-      case 'GET /openapi.json': await need('ai'); return send(res, 200, openapi(await toolsFor(user), titles, o.publicUrl ?? publicBase(req, path), version));
+      case 'GET /tools': await need('ai'); return send(res, 200, { tools: toolFormat(await toolsFor(user), q.get('format')), guide: guideOf(o.repo.settings()) });
+      case 'GET /openapi.json': await need('ai'); return send(res, 200, openapi(await toolsFor(user), titles, o.publicUrl ?? publicBase(req, path), version, guideOf(o.repo.settings())));
       case 'POST /llm/v1/messages': await need('ai'); return llm(req, res, user, q, 'anthropic');
       case 'POST /llm/chat/completions': await need('ai'); return llm(req, res, user, q, 'openai');
       case 'POST /mcp': return mcp(req, res, user, await body(), rights);
@@ -345,7 +338,7 @@ export function createApi(o: ApiOptions) {
     const sid = init ? randomUUID() : typeof given === 'string' && given ? given : `mcp:${user.id}`;
     const asked = req.headers['mcp-protocol-version'];
     if (!init && typeof asked === 'string' && !MCP_VERSIONS.includes(asked)) throw new HttpError(400, `不支持 MCP 协议版本 ${asked}，支持：${MCP_VERSIONS.join('、')}`);
-    const page = pageOf(req, '/mcp'), ctx = { user, session: sid, sessions, titles, version, page, signal: goneOf(res), ...(asker && { ask: { tool: ASK_TOOL, run: (args: Record<string, unknown>, signal: AbortSignal) => asker.ask(user, args, { req, page, signal }) } }) };
+    const page = pageOf(req, '/mcp'), ctx = { user, settings: o.repo.settings(), session: sid, sessions, titles, version, page, signal: goneOf(res), ...(asker && { ask: { tool: ASK_TOOL, run: (args: Record<string, unknown>, signal: AbortSignal) => asker.ask(user, args, { req, page, signal }) } }) };
     const out = Array.isArray(msg) ? (await Promise.all(msg.map(x => handleMcp(x, ctx)))).filter(Boolean) : await handleMcp(msg, ctx);
     const headers = init ? { 'mcp-session-id': sid } : ({} as Record<string, string>);
     if (out == null || (Array.isArray(out) && !out.length)) { res.writeHead(202, headers); res.end(); return; }

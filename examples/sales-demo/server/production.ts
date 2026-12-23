@@ -1,11 +1,12 @@
 // 生产拼装：从环境变量接上 MySQL、StarRocks、数据网关、平台字典、公司 IAM、菜单、模型网关。变量说明见 deploy/env.example。
+// 环境变量里只有地址、账号、密钥和部署方式；超时、上限、品牌、AI 说明这些在配置库的系统设置里，管理员随时能改，不用重启。
 import { join } from 'node:path';
 import type { Settings, User } from '@anbi/core';
 import {
   bearerAuth, combineAuth, createApi, createAudit, createDataService, createGatewayMeta, createHealth, createLoginSessions, createMenuAccess, createMetrics, createHttpDict, createOidc, createRepo, createScopeSource, createStarRocks, fileCopy, httpMenu, jwksKeys, mysqlDb, parseServiceTokens, pemKey, tokenOf,
   type Action, type DataServiceOptions, type MysqlPoolLike, type StarRocksConnection
 } from '@anbi/server';
-import { llmFromEnv, settings as base } from './app';
+import { llmFromEnv } from './app';
 
 type Env = Record<string, string | undefined>;
 /** mysql2 只在生产镜像里安装，所以按名字动态加载。StarRocks 和配置库都用它连 */
@@ -44,15 +45,14 @@ export function rolesFrom(r: Reader) {
 
 /** 取数：StarRocks、数据网关、平台字典。先读环境变量，全部变量都对了再调用返回的函数去建 */
 export function warehouse(r: Reader, connect: Mysql2['createConnection']) {
-  const fe = r.must('ANBI_SR_HOST', 'StarRocks 全部 FE 的地址，如 fe1.example.com:9030,fe2.example.com:9030').split(/[\s,，]+/), shared = r.get('ANBI_SR_PUBLIC_USER'), applyUrl = r.get('ANBI_APPLY_URL'), roles = r.list('ANBI_SR_ROLES');
+  const fe = r.must('ANBI_SR_HOST', 'StarRocks 全部 FE 的地址，如 fe1.example.com:9030,fe2.example.com:9030').split(/[\s,，]+/), shared = r.get('ANBI_SR_PUBLIC_USER'), roles = r.list('ANBI_SR_ROLES');
   const service = { user: r.must('ANBI_SR_SERVICE_USER', '用来切换到登录人身份的服务账号'), password: r.must('ANBI_SR_SERVICE_PASSWORD', '服务账号的密码') };
-  const limits = { timeout: r.num('ANBI_SR_TIMEOUT', 60), concurrency: r.num('ANBI_SR_CONCURRENCY', 16), perUser: r.num('ANBI_SR_PER_USER', 4) };
   const gateway = r.get('ANBI_GATEWAY_URL'), own = r.get('ANBI_GATEWAY_TOKEN'), dictUrl = r.get('ANBI_DICT_URL'), dictKey = dictUrl && { appCode: r.must('ANBI_DICT_APP_CODE', '调平台字典用的应用编号'), secret: r.must('ANBI_DICT_SECRET', '调平台字典的签名密钥') }, dir = r.get('ANBI_COPY_DIR') ?? '.data/copy';
-  return (onError: (e: unknown) => void) => {
-    const sr = createStarRocks({ fe, connect, service, ...(shared && { platform: { user: shared, password: r.get('ANBI_SR_PUBLIC_PASSWORD') } }), ...(roles.length && { roles }), ...limits, applyUrl });
+  return (settings: () => Settings, onError: (e: unknown) => void) => {
+    const sr = createStarRocks({ fe, connect, service, ...(shared && { platform: { user: shared, password: r.get('ANBI_SR_PUBLIC_PASSWORD') } }), ...(roles.length && { roles }), settings });
     const meta = gateway ? createGatewayMeta({ url: gateway, ...(own ? { as: 'service', token: () => own } : { token: tokenOf }), copy: fileCopy(join(dir, 'gateway')), onError }) : undefined;
     const dict = dictKey ? createHttpDict({ url: dictUrl!, ...dictKey, copy: fileCopy(join(dir, 'dict')), onError }) : undefined;
-    return { sr, sharedAccount: shared, source: { execute: sr.execute, meta, dict, scope: createScopeSource({ execute: sr.execute, meta, applyUrl }) } satisfies DataServiceOptions };
+    return { sr, sharedAccount: shared, source: { execute: sr.execute, meta, dict, settings, scope: createScopeSource({ execute: sr.execute, meta, settings }) } satisfies DataServiceOptions };
   };
 }
 
@@ -64,13 +64,12 @@ export async function createProductionApp(env: Env = process.env, driver?: Mysql
   if (!r.get('ANBI_ADMIN_USERS')) r.missing.push('ANBI_ADMIN_USERS：管理员的用户名，用逗号隔开');
   if (jwt && !jwt.audience.length) r.missing.push('ANBI_JWT_AUDIENCE：接受发给谁的令牌');
   if (jwt && !r.get('ANBI_JWT_PUBLIC_KEY') && !r.get('ANBI_JWT_JWKS_URL')) r.missing.push('ANBI_JWT_PUBLIC_KEY 或 ANBI_JWT_JWKS_URL：校验令牌用的公钥');
-  const keepDays = r.num('ANBI_LOG_DAYS', 180), exportLimit = r.num('ANBI_EXPORT_LIMIT', 50_000), rateLimit = r.num('ANBI_RATE_LIMIT', 600), hours = r.num('ANBI_SESSION_HOURS', 12);
   if (r.missing.length) throw new Error(`启动需要的环境变量不全或不对：\n${r.missing.map(x => `  ${x}`).join('\n')}\n每一项的说明见 deploy/env.example`);
 
   const log = (e: unknown, id = '', where = '') => console.error(JSON.stringify({ at: new Date().toISOString(), level: 'error', id, where, message: (e as Error)?.message, stack: (e as Error)?.stack })), onError = (e: unknown) => log(e);
   const repo = await createRepo(mysqlDb(mysql.createPool({ ...db, charset: 'utf8mb4', connectionLimit: 10, connectTimeout: 5000, enableKeepAlive: true })), { migrate: env.ANBI_MIGRATE !== 'off', onError });
-  const wh = openWarehouse(onError), metrics = createMetrics(), settings: Partial<Settings> = { ...base, embedHosts: r.list('ANBI_EMBED_HOSTS') };
-  const audit = createAudit({ db: repo.db, keepDays, sharedAccount: wh.sharedAccount, onError, scope: (u, ds, board) => data.forUser(u).scope(ds, board) });
+  const { settings } = repo, wh = openWarehouse(settings, onError), metrics = createMetrics();
+  const audit = createAudit({ db: repo.db, settings, sharedAccount: wh.sharedAccount, onError, scope: (u, ds, board) => data.forUser(u).scope(ds, board) });
   const data = createDataService(repo, { ...wh.source, onQuery: q => { audit.onQuery(q); metrics.onQuery(q); } });
   metrics.gauge('anbi_starrocks_running', '正在 StarRocks 上执行的查询数', () => wh.sr.stats().running);
   metrics.gauge('anbi_starrocks_waiting', '排队等着执行的查询数', () => wh.sr.stats().waiting);
@@ -79,7 +78,7 @@ export async function createProductionApp(env: Env = process.env, driver?: Mysql
   if (!menuKey) console.warn('没有配置菜单服务（ANBI_MENU_URL）：登录的人都能看到全部已发布的看板');
   const menu = menuKey && createMenuAccess(repo, httpMenu({ url: menuUrl!, ...menuKey }), { all: roles.admin, onError });
   if (menu) metrics.gauge('anbi_menu_pending', '等着登记到菜单的看板数', menu.pending);
-  const cookie = { secure: url.page.startsWith('https:'), path: url.path }, sessions = createLoginSessions({ db: repo.db, cookie, ttl: hours * 3_600_000, onError });
+  const cookie = { secure: url.page.startsWith('https:'), path: url.path }, sessions = createLoginSessions({ db: repo.db, cookie, settings, onError });
   const login = createOidc({ db: repo.db, sessions, cookie, ...iam, clientSecret: r.get('ANBI_IAM_CLIENT_SECRET'), pageUrl: url.page, apiUrl: url.api, username: r.get('ANBI_IAM_USERNAME_TEMPLATE'), logoutUrl: r.get('ANBI_IAM_LOGOUT_URL'), onLogin: audit.login, onError });
   const bearer = jwt && bearerAuth({ ...jwt, keys: r.get('ANBI_JWT_PUBLIC_KEY') ? pemKey(r.get('ANBI_JWT_PUBLIC_KEY')!) : jwksKeys({ url: r.get('ANBI_JWT_JWKS_URL')!, onError }), username: r.get('ANBI_JWT_USERNAME_TEMPLATE'), onError });
   const health = createHealth({
@@ -91,9 +90,9 @@ export async function createProductionApp(env: Env = process.env, driver?: Mysql
     ]
   });
   const api = createApi({
-    repo, data, settings, audit, metrics, health, login, exportLimit, rateLimit, trustProxy: true, services: parseServiceTokens(r.get('ANBI_SERVICE_TOKENS')),
+    repo, data, audit, metrics, health, login, trustProxy: true, services: parseServiceTokens(r.get('ANBI_SERVICE_TOKENS')),
     llm: llmFromEnv(env), publicUrl: url.api, pageUrl: url.page, auth: combineAuth(...(bearer ? [bearer] : []), sessions.user), authorize: roles.authorize, ...(menu && { visible: menu.visible }),
     onError: (e, req, id) => log(e, id, req ? `${req.method} ${req.url?.split('?')[0]}` : '')
   });
-  return { api, repo, base: url.path, embedHosts: settings.embedHosts!, async close() { sessions.close(); await api.close(); await menu?.close(); await audit.close(); await repo.close(); } };
+  return { api, repo, base: url.path, async close() { sessions.close(); await api.close(); await menu?.close(); await audit.close(); await repo.close(); } };
 }

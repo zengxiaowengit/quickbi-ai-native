@@ -47,8 +47,8 @@ const ds: Dataset = {
 };
 const FACTS: Fact[] = ['2025-06-05', '2026-06-05', '2026-07-06'].flatMap((day, i) => ['华东', '=cmd|calc', '华北'].flatMap((region, r) => ['门店', '线上'].map((channel, c) => ({ day, region, channel, amt: 1234567.891 * (r + 1) + i * 1000 + c, cnt: 10 * (r + 1), profit: 100000 * (r - 1) }))));
 async function boot(widgets: WidgetDef[], o: { facts?: Fact[]; settings?: Partial<Settings>; board?: Partial<Dashboard> } = {}) {
-  const config: BIConfig = { menu: [{ id: 'm', title: 'M', items: ['b'] }], datasets: { x: ds }, dashboards: { b: { title: '六月/复盘', dataset: 'x', widgets, ...o.board } }, published: {} };
-  return createEngine({ config, source: createScenarioSource([{ id: 'x', title: 'x', desc: '', facts: o.facts ?? FACTS }]), user: { id: 'u1', name: '测试员' }, settings: o.settings }, 'b');
+  const config: BIConfig = { menu: [{ id: 'm', title: 'M', items: ['b'] }], datasets: { x: ds }, dashboards: { b: { title: '六月/复盘', dataset: 'x', widgets, ...o.board } }, published: {}, settings: o.settings };
+  return createEngine({ config, source: createScenarioSource([{ id: 'x', title: 'x', desc: '', facts: o.facts ?? FACTS }]), user: { id: 'u1', name: '测试员' } }, 'b');
 }
 const quiet = (signal = new AbortController().signal): Job => ({ signal, step() {} });
 /** 收下“下载”的文件 */

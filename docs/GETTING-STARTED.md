@@ -40,22 +40,24 @@ import mysql from 'mysql2/promise';
 
 // ① 配置库：单机用 SQLite 文件；多副本用 MySQL
 const repo = await createRepo(openSqlite('/data/anbi.db'));   // 或 createRepo(mysqlDb(pool))
+const { settings } = repo;                                     // 系统设置：超时、并发、缓存这些，管理员在界面上改
 
 // ② 取数：以打开人自己的 StarRocks 账号查，行列权限由 StarRocks 生效。密码、令牌都从环境变量来
 const sr = createStarRocks({
   fe: ['fe1:9030', 'fe2:9030'], connect: mysql.createConnection,
   service: { user, password },                        // 只用来登录和切换身份（要有 IMPERSONATE 权限）
   platform: { user: 'anbi_public' },                  // 公共账号：“只按菜单”的看板用它查
-  account: u => u.id                                  // 登录人对应的 StarRocks 账号，默认同名
+  account: u => u.id,                                 // 登录人对应的 StarRocks 账号，默认同名
+  settings
 });
 // 下面三个可以先不接：没有网关时填表名读表结构，没有字典时用数据集里写的枚举
 const meta = createGatewayMeta({ url: gatewayUrl, token: u => tokenOf(u), copy: fileCopy('/data/gateway') });
 const dict = createHttpDict({ url: dictUrl, appCode, secret, copy: fileCopy('/data/dict') });
-const data = createDataService(repo, { execute: sr.execute, meta, dict, scope: createScopeSource({ execute: sr.execute, meta }) });
+const data = createDataService(repo, { execute: sr.execute, meta, dict, settings, scope: createScopeSource({ execute: sr.execute, meta, settings }) });
 
 // ③ 当前用户：沿用你们现有的登录态，从请求里拿到用户即可
 const api = createApi({
-  repo, data, settings,
+  repo, data,
   auth: req => userFromSession(req),                 // 返回 null → 401
   authorize: (user, action) => action === 'ai' || isEditor(user)   // edit：能不能改配置；ai：能不能用 AI 接口
 });
@@ -107,7 +109,7 @@ ANBI_LLM_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 ANBI_LLM_MODEL=qw
 
 原理：浏览器把请求发到本系统的 `/api/llm/...`（OpenAI 兼容是 `/api/llm/chat/completions`，Anthropic 是 `/api/llm/v1/messages`），服务端加上 Key 转发给上游，流式结果原样返回。只有能用 AI 接口的用户能调用，别的网站发来的请求会被拒绝。页面启动时读 `/api/me` 里的 `assistant`，按其中的 `protocol` 选适配器，自动换成模型助手（助手标题旁显示模型名）。
 
-自己写服务端时，对应的是 `createApi({ llm: { protocol, upstream, apiKey, model } })`。页面上用 `@anbi/ai/openai` 的 `createOpenAIAgent` 或 `@anbi/ai/claude` 的 `createClaudeAgent`；业务口径（如“毛利指利润金额”）写在它们的 `instructions` 里，见 `examples/sales-demo/src/main.tsx`。别的接口格式：实现 `Agent` 接口（`send` / `reset` / `label`），工具执行用 `engineToolset(engine).run`。
+自己写服务端时，对应的是 `createApi({ llm: { protocol, upstream, apiKey, model } })`。页面上用 `@anbi/ai/openai` 的 `createOpenAIAgent` 或 `@anbi/ai/claude` 的 `createClaudeAgent`，见 `examples/sales-demo/src/main.tsx`。业务口径（如“毛利指利润金额”）由管理员写在「系统设置 → AI」里，要换模型也在那里。别的接口格式：实现 `Agent` 接口（`send` / `reset` / `label`），工具执行用 `engineToolset(engine).run`。
 
 ## 5. 让外部 AI 操作 BI（MCP）
 
@@ -182,7 +184,7 @@ loop:
   MCP 调用时，`text` 在 `content` 里，整个对象在 `structuredContent` 里。
 - 追问（“那华南呢”）时把 `conversation` 传回来，上下文还在，一天内都能接着问。
 - `expires_days` 设结果页链接的有效天数，不传为永久有效。
-- 问数会话是只读的，改不了看板；数据按提问人的身份查，StarRocks 权限照常生效。业务口径写在 `createApi({ llm: { instructions } })`。
+- 问数会话是只读的，改不了看板；数据按提问人的身份查，StarRocks 权限照常生效。业务口径写在「系统设置 → AI」里。
 
 **2. 显示结果页**（下游自己选）
 
@@ -191,7 +193,7 @@ loop:
 | 链接 | 用浏览器或 App 的 WebView 打开 `url` | 最快接入、原生 App、发到群里 |
 | iframe 嵌入 | 把 `embed` 放进页面。嵌入模式不显示顶栏；内容高度变化时向宿主发 `{ type: 'anbi:height', height }`，宿主据此调整 iframe 高度 | 自己的 H5 问数界面，图和对话排在一起 |
 
-结果页在手机上自动是手机布局；能筛选、联动、下钻、看数据。地址加 `theme=dark` 或 `theme=light` 固定主题。打开链接的人要能登录本系统（嵌进别的网站时把那个站点加进 `ANBI_FRAME`），看到的数据按打开人自己的权限实时查，不是截图。
+结果页在手机上自动是手机布局；能筛选、联动、下钻、看数据。地址加 `theme=dark` 或 `theme=light` 固定主题。打开链接的人要能登录本系统（嵌进别的网站时，先在「系统设置 → 链接和嵌入」里加上那个网站），看到的数据按打开人自己的权限实时查，不是截图。
 
 ```js
 // 宿主页面：按嵌入页的内容调整 iframe 高度
@@ -206,7 +208,7 @@ addEventListener('message', e => {
 
 **整个系统嵌进别的系统**
 
-- iframe：地址是 `https://<部署地址>/#<看板 id>`。默认只允许同源页面嵌入，要嵌进别的网站时设置 `ANBI_FRAME`（允许嵌入的站点，空格分隔）。
+- iframe：地址是 `https://<部署地址>/#<看板 id>`。默认只允许同源页面嵌入，要嵌进别的网站时，管理员在「系统设置 → 链接和嵌入」里加上它的域名。
 - React 组件：自己就是 React 的系统直接用 `<Anbi engine={engine} theme="light" hash={false} />`，写法见 `examples/sales-demo/src/main.tsx`。
 
 ## 8. 上线
@@ -227,6 +229,7 @@ docker run --env-file anbi.env -p 8080:8080 --stop-timeout 45 <仓库>/anbi:<版
 2. 在公司 IAM 登记回调地址：`<页面地址>api/auth/callback`。
 3. 数据库账号没有建表权限时，先让 DBA 执行 `docker run --rm <镜像> node dist-server/main.js schema mysql` 打印的语句，并设 `ANBI_MIGRATE=off`。
 4. 探针：存活 `/health`，就绪 `/ready`。可以直接开多个副本，不用粘住会话。
+5. 管理员登录后打开目录底部的“系统设置”：产品名、配色、水印、能嵌入的网站、给 AI 的业务说明。以后要改也在这里，马上生效，不用重启。
 
 演示模式能用的变量见 `examples/sales-demo/.env.example`。登录、权限、多副本、退出过程的细节见 [架构文档](ARCHITECTURE.md#部署)。
 
@@ -245,7 +248,7 @@ docker run --env-file anbi.env -p 8080:8080 --stop-timeout 45 <仓库>/anbi:<版
 | Agent 平台导入 OpenAPI 后地址不对 | 反向代理没有传转发头，设置 `ANBI_PUBLIC_URL` |
 | 分享链接的地址不对（内网地址、少了路径） | 同上，设置 `ANBI_PUBLIC_URL`；页面不在接口的上一级时，自己写服务端用 `createApi({ pageUrl })` |
 | 分享链接打开提示“链接已过期” | 分享时设了有效期，请分享人重新分享 |
-| 嵌入的 iframe 显示空白或拒绝连接 | 嵌入方的站点没有加进 `ANBI_FRAME` |
+| 嵌入的 iframe 显示空白或拒绝连接 | 嵌入方的网站没有加到「系统设置 → 链接和嵌入」，或加了以后没刷新页面 |
 | 图上显示“在……上还没有任何取值，所以查出来是 0 行” | 数据权限里没有给这个人分配范围，不是表里没数据。去申请数据权限 |
 | 指标显示“—” | 这个指标是表里算好的比率或去重数，不能把多行合成一行。按说明换维度，或者改成公式、在底表上去重 |
 | 提示“StarRocks 账号”“公共账号”相关的错误 | 登录人没有对应的 StarRocks 账号，或者没有配公共账号。检查 `createStarRocks` 的 `account`、`platform` |

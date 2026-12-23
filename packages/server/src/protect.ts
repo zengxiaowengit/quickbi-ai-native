@@ -7,11 +7,12 @@ import { sha256 } from './util';
  * 每人（没登录的按来源地址）每分钟的请求数上限。令牌桶：平时攒着，突然打开一个组件很多的看板不会被挡。
  * 只在本机计数：有几个副本，总上限就是几倍，用来挡失控的脚本足够了。
  */
-export function createLimiter(perMinute: number) {
-  const m = new Map<string, { left: number; at: number }>(), rate = perMinute / 60_000;
+export function createLimiter(limit: () => number) {
+  const m = new Map<string, { left: number; at: number }>();
   return {
     /** 放行返回 0；超过上限返回要等多少秒 */
     take(key: string, now = Date.now()): number {
+      const perMinute = limit(), rate = perMinute / 60_000;
       if (!perMinute) return 0;
       // 攒满了的不用再记
       if (m.size > 20_000) for (const [k, b] of m) if (b.left + (now - b.at) * rate >= perMinute) m.delete(k);

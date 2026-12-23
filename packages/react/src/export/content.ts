@@ -22,11 +22,8 @@ export const stamp = (t: Date) => `${t.getFullYear()}-${pad(t.getMonth() + 1)}-$
 export const fileName = (title: string, ext: string, t = new Date()) => `${title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 80).trim() || '导出'}-${stamp(t).slice(0, 10).replace(/-/g, '')}.${ext}`;
 export const count = (n: number) => n.toLocaleString('zh-CN');
 
-/** 水印文字；关掉时为空 */
-export function watermarkText(e: Engine, t: Date): string {
-  const m = e.settings.watermark;
-  return !m ? '' : (m === true ? '{user} {time}' : m).replace(/\{user\}/g, e.user.name).replace(/\{time\}/g, stamp(t));
-}
+/** 水印文字，系统设置里留空就不加 */
+export const watermarkText = (e: Engine, t: Date) => e.settings.watermark.replace(/\{user\}/g, e.user.name).replace(/\{time\}/g, stamp(t));
 
 // ———————————————————— 条件的说法 ————————————————————
 

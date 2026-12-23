@@ -24,7 +24,7 @@ export function TopBar({ brand, tag, assistant, extra, fixedTheme, lost }: { bra
         </>}
         <button className={`ai-btn${l.edit ? ' done' : ''}`} aria-pressed={l.edit} title={l.edit ? '回到看的人看到的样子' : '新建、修改、移动、删除看板和组件'} onClick={() => ui.act('set_layout', { edit: !l.edit })}>{l.edit ? <Icon.check /> : <Icon.edit />}<span>{l.edit ? '完成编辑' : '编辑'}</span></button>
       </>}
-      {!fixedTheme && <button className="icon" aria-label="主题" title={`主题：${THEMES.find(t => t[0] === e.state.theme)?.[1]}`} onClick={ev => ui.menu(ev.currentTarget, [{ caption: '主题' }, ...THEMES.map(([theme, label]) => ({ label, checked: e.state.theme === theme, run: () => void ui.act('set_theme', { theme }) }))])}><Icon.theme /></button>}
+      {!fixedTheme && <button className="icon" aria-label="主题" title={`主题：${THEMES.find(t => t[0] === e.theme)?.[1]}`} onClick={ev => ui.menu(ev.currentTarget, [{ caption: '主题' }, ...THEMES.map(([theme, label]) => ({ label, checked: e.theme === theme, run: () => void ui.act('set_theme', { theme }) }))])}><Icon.theme /></button>}
       {assistant && <button className="ai-btn" aria-pressed={l.assistant} title={l.assistant ? '收起 AI 助手' : '打开 AI 助手'} onClick={() => ui.act('set_layout', { assistant: !l.assistant })}><Icon.spark /><span>AI 助手</span></button>}
       <span className="user" title={e.user.name}><i aria-hidden="true">{e.user.name.slice(0, 1)}</i><span>{e.user.name}</span></span>
     </header>

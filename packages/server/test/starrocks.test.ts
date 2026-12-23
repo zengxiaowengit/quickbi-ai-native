@@ -1,5 +1,6 @@
 // StarRocks 执行层：用假的 FE 连接测顺序、换 FE、排队、取消、错误翻译，以及绝不用错身份。
 import { describe, expect, test } from 'vitest';
+import { resolveSettings } from '@anbi/core';
 import { sqlTag } from '../src/starrocks';
 import { createStarRocks, QueryError, type StarRocksConnectOptions, type StarRocksOptions } from '../src';
 
@@ -114,24 +115,25 @@ describe('换 FE', () => {
 });
 
 describe('排队和取消', () => {
+  const one = () => resolveSettings({ queryConcurrency: 1 });
   test('总数和每人都有上限；一个人占满自己的名额，不挡别人', async () => {
-    const c = cluster({ ms: 15 }), sr = c.make({ concurrency: 3, perUser: 2 }), done: string[] = [];
+    const c = cluster({ ms: 15 }), sr = c.make({ settings: () => resolveSettings({ queryConcurrency: 3, queryPerUser: 2 }) }), done: string[] = [];
     await Promise.all([...Array(4).fill('a'), 'b'].map((id, i) => sr.execute(`SELECT ${i}`, { user: { id, name: id }, as: 'self' }).then(() => done.push(id))));
     expect(c.peak()).toBeLessThanOrEqual(3);
     expect(done.indexOf('b')).toBeLessThan(3);
     expect(sr.stats()).toMatchObject({ running: 0, waiting: 0 });
   });
   test('排队满了、排太久：给出“过一会儿再试”；出错后后面的继续', async () => {
-    const c = cluster({ ms: 60 }), sr = c.make({ concurrency: 1, maxQueue: 1, queueTimeout: 20 }), a = sr.execute('SELECT 1', { user: U, as: 'self' }), b = kind(sr.execute('SELECT 2', { user: U, as: 'self' })), d = kind(sr.execute('SELECT 3', { user: U, as: 'self' }));
+    const c = cluster({ ms: 60 }), sr = c.make({ settings: one, maxQueue: 1, queueTimeout: 20 }), a = sr.execute('SELECT 1', { user: U, as: 'self' }), b = kind(sr.execute('SELECT 2', { user: U, as: 'self' })), d = kind(sr.execute('SELECT 3', { user: U, as: 'self' }));
     expect(await d).toBe('busy'); expect(await b).toBe('busy'); await a;
     let i = 0;
-    const e = cluster({ on: s => (s.startsWith('/*') && i++ % 2 ? err('坏了') : undefined) }), sr2 = e.make({ concurrency: 1 });
+    const e = cluster({ on: s => (s.startsWith('/*') && i++ % 2 ? err('坏了') : undefined) }), sr2 = e.make({ settings: one });
     const r = await Promise.allSettled([1, 2, 3, 4].map(n => sr2.execute(`SELECT ${n}`, { user: U, as: 'self' })));
     expect(r.filter(x => x.status === 'fulfilled')).toHaveLength(2);
     expect(e.open()).toBe(0);
   });
   test('取消：排队的直接走，执行中的另开连接停掉，名额还回来', async () => {
-    const c = cluster({ ms: 200 }), sr = c.make({ concurrency: 1 }), x = new AbortController(), y = new AbortController();
+    const c = cluster({ ms: 200 }), sr = c.make({ settings: one }), x = new AbortController(), y = new AbortController();
     const a = kind(sr.execute('SELECT 1', { user: U, as: 'self', signal: x.signal })), b = kind(sr.execute('SELECT 2', { user: U, as: 'self', signal: y.signal }));
     await wait(30); y.abort(); expect(await b).toBe('cancelled');
     x.abort(); expect(await a).toBe('cancelled');
@@ -147,7 +149,7 @@ describe('排队和取消', () => {
 });
 
 test('报错换成人话：说清哪张表、去哪申请，不透出内部角色名', async () => {
-  const say = async (e: Error) => { const c = cluster({ on: s => (s.endsWith('SELECT 1') ? e : undefined) }); return c.make({ applyUrl: 'http://apply' }).execute('SELECT 1', { user: U, as: 'self' }).then(() => null, (x: QueryError) => x); };
+  const say = async (e: Error) => { const c = cluster({ on: s => (s.endsWith('SELECT 1') ? e : undefined) }); return c.make({ settings: () => resolveSettings({ applyUrl: 'http://apply' }) }).execute('SELECT 1', { user: U, as: 'self' }).then(() => null, (x: QueryError) => x); };
   const a = (await say(err("Access denied; you need (at least one of) the SELECT privilege(s) on TABLE ads_fund_d for this operation. Please ask the admin to grant permission(s) or try activating existing roles using <set [default] role>. Current role(s): secret_role.", { errno: 5203 })))!;
   expect(a).toMatchObject({ kind: 'no_access', status: 403, at: { table: 'ads_fund_d' } });
   expect(a.message).toContain('你的账号没有查看表 ads_fund_d 的权限'); expect(a.message).toContain('http://apply'); expect(a.message).not.toContain('secret_role');

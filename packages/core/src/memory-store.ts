@@ -1,6 +1,7 @@
 // 内存配置库：和数据库版（@anbi/server）同样的语义——按文档加锁、留历史、回收站、快照、推送变更。
 // 用于测试、离线演示，以及接入方还没有配置服务时先跑起来。
-import { docKey, docsOf, docTitle, fromDocs, parseKey, putDoc } from './docs';
+import { docKey, docsOf, docTitle, fromDocs, parseKey, putDoc, SETTINGS_KEY } from './docs';
+import { resolveSettings, shareDaysOf } from './settings';
 import { checkShare, resolveShare } from './share';
 import type { Actor, BIConfig, CommitMeta, ConfigEvent, ConfigStore, DocKey, DocKind, DocMeta, OpenedShare, Prefs, Release, Share, User, VersionInfo } from './types';
 import { BIError, clone, ConflictError, fail } from './util';
@@ -46,7 +47,8 @@ export function createMemoryStore(seed?: BIConfig | null, o: MemoryStoreOptions 
         if (s.expiresAt && s.expiresAt <= now()) throw new BIError('分享链接已过期', 410);
         return resolveShare(clone(s), config());
       },
-      async createShare(body, days) {
+      async createShare(body, want) {
+        const days = shareDaysOf(resolveSettings(config().settings), want);
         const b = o.types ? checkShare(body, config(), o.types) : clone(body), id = `s${st.shares.size + 1}`;
         const expiresAt = days ? new Date(Date.parse(now()) + days * 86_400_000).toISOString() : null;
         st.shares.set(id, { ...b, id, by: user.name, at: now(), expiresAt });
@@ -94,7 +96,7 @@ export function createMemoryStore(seed?: BIConfig | null, o: MemoryStoreOptions 
       async releases() { return clone(st.releases).reverse(); },
       async createRelease(name, note) {
         if (!name?.trim() || name.length > 40) fail('快照需要 1–40 字的名称');
-        const r: Release = { id: st.releases.length + 1, name: name.trim(), note: note ?? '', by: user.name, at: now(), docs: Object.fromEntries([...st.docs].map(([k, rs]) => [k, rs.at(-1)!.version])) };
+        const r: Release = { id: st.releases.length + 1, name: name.trim(), note: note ?? '', by: user.name, at: now(), docs: Object.fromEntries([...st.docs].filter(([k]) => k !== SETTINGS_KEY).map(([k, rs]) => [k, rs.at(-1)!.version])) };
         st.releases.push(r);
         return clone(r);
       },

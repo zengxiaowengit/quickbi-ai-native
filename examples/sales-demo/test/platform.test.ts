@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { createEngine, draftDataset, type BIConfig, type User } from '@anbi/core';
+import { createEngine, draftDataset, resolveSettings, type BIConfig, type User } from '@anbi/core';
 import { createDataService, createGatewayMeta, createHttpDict, createScopeSource, fileCopy, QueryError, type DataServiceOptions, type GatewayOptions } from '@anbi/server';
 import { createMockGateway } from '../server/mock-gateway';
 import { CLIENT_TABLE, CONTACT_TABLE, createMockExecute, FUND_TABLE, mockDict, MONTH_TABLE } from '../server/mock-warehouse';
@@ -114,7 +114,7 @@ describe('平台字典', () => {
   });
 });
 
-const service = (o: Partial<DataServiceOptions> = {}, conf: BIConfig = seedConfig) => { const execute = o.execute ?? createMockExecute(); return createDataService({ load: async () => ({ config: conf, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, scope: createScopeSource({ execute, meta: createGatewayMeta({ url: 'http://x', token: u => u.id, fetch: createMockGateway() }), applyUrl: 'https://apply.example.com' }), ...o }); };
+const service = (o: Partial<DataServiceOptions> = {}, conf: BIConfig = seedConfig) => { const execute = o.execute ?? createMockExecute(); return createDataService({ load: async () => ({ config: conf, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, scope: createScopeSource({ execute, meta: createGatewayMeta({ url: 'http://x', token: u => u.id, fetch: createMockGateway() }), settings: () => resolveSettings({ applyUrl: 'https://apply.example.com' }) }), ...o }); };
 
 describe('数据范围', () => {
   test('说清按什么过滤、能看哪些；能看全部的写全部；公共账号看到的都一样', async () => {

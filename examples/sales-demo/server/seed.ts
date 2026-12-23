@@ -193,5 +193,10 @@ export const seedConfig: BIConfig = {
   ],
   datasets: { sales, fund, clients, client_month: clientMonth, trade },
   dashboards,
-  published: structuredClone(dashboards)
+  published: structuredClone(dashboards),
+  // 系统设置：只写和默认值不同的，上线后管理员在界面上改
+  settings: {
+    controls: ['date', 'area', 'type', 'channel', 'level'],
+    aiNotes: '“销售额”指订单金额（amount），“毛利”指利润金额（profit），“毛利率”指利润率（rate）。'
+  }
 };

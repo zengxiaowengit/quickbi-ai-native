@@ -4,12 +4,11 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { IncomingMessage } from 'node:http';
-import type { Settings, User } from '@anbi/core';
+import type { User } from '@anbi/core';
 import { createApi, createAudit, createDataService, createGatewayMeta, createMenuAccess, createMetrics, createRepo, createScopeSource, memoryMenu, openSqlite, type LlmProxy } from '@anbi/server';
 import { createMockGateway } from './mock-gateway';
 import { createMockExecute, mockDict } from './mock-warehouse';
 import { seedConfig } from './seed';
-import { INSTRUCTIONS } from '../src/instructions';
 
 /** 演示用户：请求头 x-anbi-user 选择身份（页面地址加 ?user=viewer 试只读）。生产环境从登录态获取 */
 const USERS: Record<string, User & { edit: boolean }> = {
@@ -26,7 +25,6 @@ const USERS: Record<string, User & { edit: boolean }> = {
 };
 /** 按菜单控制能看哪些看板（生产环境来自公司的管理控制台）。没列出的人能看全部 */
 const grants = () => ({ region: ['region'], partner: ['region'] });
-export const settings: Partial<Settings> = { controls: ['date', 'area', 'type', 'channel', 'level'], trendColor: 'cn', defaultRange: 'year' };
 
 /**
  * 从环境变量读模型转发的配置；没有设置 ANBI_LLM_URL 时不启用。
@@ -38,7 +36,7 @@ export function llmFromEnv(env: Record<string, string | undefined> = process.env
   if (p && p !== 'openai' && p !== 'anthropic') throw new Error(`ANBI_LLM_PROTOCOL 只能是 openai 或 anthropic，现在是 ${p}`);
   const protocol: LlmProxy['protocol'] = p === 'openai' || p === 'anthropic' ? p : /anthropic\.com/.test(url) ? 'anthropic' : 'openai';
   if (protocol === 'openai' && !model) throw new Error('OpenAI 兼容接口要写模型名：设置 ANBI_LLM_MODEL，如 qwen-plus、deepseek-chat、glm-4.6');
-  return { protocol, upstream: url, apiKey: env.ANBI_LLM_KEY || undefined, model, fallbacks: env.ANBI_LLM_FALLBACKS !== 'off', instructions: INSTRUCTIONS };
+  return { protocol, upstream: url, apiKey: env.ANBI_LLM_KEY || undefined, model, fallbacks: env.ANBI_LLM_FALLBACKS !== 'off' };
 }
 
 export async function createDemoApp(o: { db?: string; latency?: number; llm?: LlmProxy | null } = {}) {
@@ -46,12 +44,12 @@ export async function createDemoApp(o: { db?: string; latency?: number; llm?: Ll
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const repo = await createRepo(openSqlite(file));
   await repo.seed(seedConfig, '示例初始配置');
-  const onError = (e: unknown) => console.error('[anbi]', e), audit = createAudit({ db: repo.db, sharedAccount: 'anbi_public', onError, scope: (u, ds, board) => data.forUser(u).scope(ds, board) }), metrics = createMetrics(), menu = createMenuAccess(repo, memoryMenu(grants()), { onError });
+  const onError = (e: unknown) => console.error('[anbi]', e), audit = createAudit({ db: repo.db, settings: repo.settings, sharedAccount: 'anbi_public', onError, scope: (u, ds, board) => data.forUser(u).scope(ds, board) }), metrics = createMetrics(), menu = createMenuAccess(repo, memoryMenu(grants()), { onError });
   const execute = createMockExecute({ latency: o.latency }), meta = createGatewayMeta({ url: 'http://gateway.demo/mcp', token: u => u.id, fetch: createMockGateway() });
-  const data = createDataService(repo, { execute, meta, dict: mockDict, scope: createScopeSource({ execute, meta }), onQuery: q => { audit.onQuery(q); metrics.onQuery(q); } });
+  const data = createDataService(repo, { execute, meta, dict: mockDict, settings: repo.settings, scope: createScopeSource({ execute, meta, settings: repo.settings }), onQuery: q => { audit.onQuery(q); metrics.onQuery(q); } });
   const userOf = (req: IncomingMessage) => USERS[String(req.headers['x-anbi-user'] ?? '')] ?? USERS.demo;
   const api = createApi({
-    repo, data, settings, audit, metrics, visible: menu.visible,
+    repo, data, audit, metrics, visible: menu.visible,
     llm: o.llm === null ? undefined : o.llm ?? llmFromEnv(), publicUrl: process.env.ANBI_PUBLIC_URL || undefined,
     auth: req => { const u = userOf(req); return { id: u.id, name: u.name }; },
     // 合作方不能导出；其余没有单独规定的按默认：能编辑的人能发布、能设公共账号

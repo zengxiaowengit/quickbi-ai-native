@@ -6,12 +6,13 @@ import { useEngine, useUI } from '../context';
 import { Field, Modal, Select } from './kit';
 import { fmtTime } from '../Share';
 
-const EXPIRES = [['1', '1 天'], ['7', '7 天'], ['30', '30 天'], ['90', '90 天']] as const;
+/** 可以选的有效期。系统设置了上限时，超过的不列，最长的就是上限 */
+const expires = (max: number) => [...[1, 7, 30, 90].filter(d => !max || d < max), ...(max ? [max] : [])].map(d => [String(d), `${d} 天`] as const);
 type Link = { url: string; embed: string; expires_at: string | null; title: string };
 
 export function SharePanel({ widget, onClose }: { widget?: string; onClose(): void }) {
-  const e = useEngine(), ui = useUI(), d = e.board(), w = widget ? d.widgets.find(x => x.id === widget) : undefined;
-  const [title, setTitle] = useState(w?.title ?? d.title), [days, setDays] = useState<(typeof EXPIRES)[number][0] | ''>(''), [busy, setBusy] = useState(false), [link, setLink] = useState<Link | null>(null);
+  const e = useEngine(), ui = useUI(), d = e.board(), w = widget ? d.widgets.find(x => x.id === widget) : undefined, max = e.settings.shareDays;
+  const [title, setTitle] = useState(w?.title ?? d.title), [days, setDays] = useState(max ? String(max) : ''), [busy, setBusy] = useState(false), [link, setLink] = useState<Link | null>(null);
   const create = async () => {
     setBusy(true);
     const r: Link | null = await ui.act('share', { title: title.trim() || undefined, ...(widget && { widget }), ...(days && { expires_days: Number(days) }) });
@@ -25,7 +26,7 @@ export function SharePanel({ widget, onClose }: { widget?: string; onClose(): vo
         {!link ? <>
           <p className="note">手机、电脑都能打开，也能嵌进别的系统。带上当前的时间和筛选条件；打开时按打开人的权限实时查数，不是截图。</p>
           <Field label="标题"><input className="inp" value={title} maxLength={30} onChange={ev => setTitle(ev.target.value)} /></Field>
-          <Field label="有效期"><Select label="有效期" value={days} options={EXPIRES} empty="永久有效" onChange={v => setDays(v)} /></Field>
+          <Field label="有效期"><Select label="有效期" value={days} options={expires(max)} empty={max ? undefined : '永久有效'} onChange={setDays} /></Field>
         </> : <>
           <p className="note">{link.expires_at ? `${fmtTime(link.expires_at)} 前有效。` : '永久有效。'}打开链接的人需要能登录本系统，看到的数据由他自己的权限决定。</p>
           <section aria-label="链接">

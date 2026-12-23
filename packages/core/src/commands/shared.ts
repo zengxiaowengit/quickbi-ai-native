@@ -1,5 +1,5 @@
 // 命令共用的部分：命令的定义、参数说明（同时给模型看）、把条件和改动说成人话的小函数。
-import { docKey, MENU_KEY } from '../docs';
+import { docKey, isSingle } from '../docs';
 import type { Engine } from '../engine';
 import { areaWidgets, layoutRects } from '../layout';
 import { TIME_AGG_NAME } from '../measure';
@@ -28,6 +28,8 @@ export interface CommandDef<Args = any> {
   undoable?: boolean;
   /** 给 AI 的标注，不写时按 kind：edit 为 edit，其余为 read。danger 是会删东西、影响看的人的操作，外部 AI 平台据此先问人 */
   level?: ToolLevel;
+  /** 只有管理员能用 */
+  admin?: boolean;
   /** 用得少的命令：MCP 不直接列成工具，通过 run_command 按名调用，工具清单短一些 */
   rare?: boolean;
   /** 一句话描述这次调用，用于日志、撤销提示 */
@@ -57,7 +59,7 @@ export const RANGE: Schema = {
   brief: { type: 'object', description: '时间：preset，或 from、to（YYYY-MM-DD）', properties: { preset: { type: 'string', enum: Object.keys(PRESETS) }, from: { type: 'string' }, to: { type: 'string' } } }
 };
 export const RANGE_REF: Schema = { ...RANGE, brief: { type: 'object', description: '写法同 query_data 的 range' } };
-export const KIND = S('dashboard 看板草稿（默认）、published 发布记录、dataset 数据集、menu 目录', { enum: ['dashboard', 'published', 'dataset', 'menu'] });
+export const KIND = S('dashboard 看板草稿（默认）、published 发布记录、dataset 数据集、menu 目录、settings 系统设置', { enum: ['dashboard', 'published', 'dataset', 'menu', 'settings'] });
 export const WIDS = A(S('组件 id'), '组件 id');
 export const GRAIN_ENUM = ['minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'] as const;
 const TIME_AGG = Object.keys(TIME_AGG_NAME);
@@ -175,7 +177,7 @@ export function reconcileMenu(c: BIConfig, fallback?: string) {
   if (!c.menu.length) c.menu.push({ id: 'f1', title: '我的看板', items: [] });
   (c.menu.find(g => g.id === fallback) ?? c.menu[0]).items.push(...lost);
 }
-export const keyOf = (kind: DocKind, id: string | undefined, e: Engine): DocKey => kind === 'menu' ? MENU_KEY : docKey(kind, id ?? (kind === 'dashboard' || kind === 'published' ? e.state.dash : fail('缺少参数 id')));
+export const keyOf = (kind: DocKind, id: string | undefined, e: Engine): DocKey => isSingle(kind) ? docKey(kind, 'main') : docKey(kind, id ?? (kind === 'dashboard' || kind === 'published' ? e.state.dash : fail('缺少参数 id')));
 /** 两个看板版本的差别，给人和 AI 看 */
 export function boardDiff(a: Dashboard | null, b: Dashboard | null) {
   if (!a || !b) return a ? '看板已删除' : '新建的看板';

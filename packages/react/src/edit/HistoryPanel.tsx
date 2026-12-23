@@ -1,37 +1,37 @@
 // 历史：草稿每次修改（谁、人还是 AI、改了什么，能对比、能恢复）、线上的发布记录、回收站、给全部配置打的标签。
 import { useState } from 'react';
-import { docKey, parseKey, type DeletedDoc, type DocKey, type DocKind, type Release, type VersionInfo } from '@anbi/core';
+import { docKey, isSingle, parseKey, SETTINGS_KEY, type DeletedDoc, type DocKey, type DocKind, type Release, type VersionInfo } from '@anbi/core';
 import { useEngine, useUI } from '../context';
 import { datasetDiff } from './dataset/model';
 import { Combo, Modal, Notice, Seg, Tabs, TextBox, useRead, useRun, when, Who, type Opt } from './kit';
 
 type Tab = 'versions' | 'published' | 'deleted' | 'releases';
-export function HistoryPanel({ onClose, tab: tab0 = 'versions' }: { onClose(): void; tab?: Tab }) {
+export function HistoryPanel({ onClose, tab: tab0 = 'versions', doc }: { onClose(): void; tab?: Tab; doc?: DocKey }) {
   const [tab, setTab] = useState<Tab>(tab0);
   return (
     <Modal title="历史版本" onClose={onClose}>
       <Tabs label="历史版本" items={[['versions', '每次修改'], ['published', '发布记录'], ['deleted', '回收站'], ['releases', '全部快照']] as const} cur={tab} onPick={setTab} />
       <div className="hs" role="tabpanel" key={tab}>
-        {tab === 'deleted' ? <Deleted /> : tab === 'releases' ? <Releases /> : <Versions live={tab === 'published'} />}
+        {tab === 'deleted' ? <Deleted /> : tab === 'releases' ? <Releases /> : <Versions live={tab === 'published'} doc={doc} />}
       </div>
     </Modal>
   );
 }
 
-/** live：看线上内容的发布记录；否则看草稿、数据集和目录的每次修改 */
-function Versions({ live }: { live: boolean }) {
+/** live：看线上内容的发布记录；否则看草稿、数据集、目录和系统设置的每次修改 */
+function Versions({ live, doc }: { live: boolean; doc?: DocKey }) {
   const e = useEngine(), ui = useUI(), boards = Object.entries(e.conf.dashboards).filter(([k]) => !live || e.conf.published[k]), main: DocKind = live ? 'published' : 'dashboard';
-  const [key, setKey] = useState<DocKey>(() => (boards.some(([k]) => k === e.state.dash) ? docKey(main, e.state.dash) : live ? (boards[0] ? docKey(main, boards[0][0]) : '') : 'menu:main')), { kind, id } = key ? parseKey(key) : { kind: main, id: '' }, args = { kind, ...(kind !== 'menu' && { id }) };
+  const [key, setKey] = useState<DocKey>(() => (doc && !live ? doc : boards.some(([k]) => k === e.state.dash) ? docKey(main, e.state.dash) : live ? (boards[0] ? docKey(main, boards[0][0]) : '') : 'menu:main')), { kind, id } = key ? parseKey(key) : { kind: main, id: '' }, args = { kind, ...(!isSingle(kind) && { id }) };
   const list = useRead<{ items: VersionInfo[] }>('list_versions', { ...args, limit: 50 }, [key, e.meta[key]?.version]), { run, busy, err } = useRun(), [diff, setDiff] = useState<Record<number, string>>({});
   if (!key) return <Notice>还没有发布过看板。</Notice>;
-  const opts: Opt[] = [...boards.map(([k, d]) => ({ value: docKey(main, k), label: d.title, group: '看板' })), ...(live ? [] : [...Object.values(e.conf.datasets).map(d => ({ value: docKey('dataset', d.id), label: d.title, group: '数据集' })), { value: 'menu:main', label: '目录', group: '其他' }])];
+  const opts: Opt[] = [...boards.map(([k, d]) => ({ value: docKey(main, k), label: d.title, group: '看板' })), ...(live ? [] : [...Object.values(e.conf.datasets).map(d => ({ value: docKey('dataset', d.id), label: d.title, group: '数据集' })), { value: 'menu:main', label: '目录', group: '其他' }, ...(e.canAdmin ? [{ value: SETTINGS_KEY, label: '系统设置', group: '其他' }] : [])])];
   const show = async (v: number) => {
     if (diff[v] != null) return setDiff(({ [v]: _, ...rest }) => rest);
     const r = await run<{ diff?: string; body: unknown }>('get_version', { ...args, version: v });
     if (r) setDiff(d => ({ ...d, [v]: r.diff ?? (kind === 'dataset' && r.body && e.conf.datasets[id] ? datasetDiff(r.body as (typeof e.conf.datasets)[string], e.conf.datasets[id]) : '目录的名称、顺序或里面的看板不一样') }));
   };
   const restore = async (v: number) => {
-    if (await ui.confirm({ title: live ? `把线上换回第 ${v} 版` : `恢复到第 ${v} 版`, text: live ? '看的人马上看到这一版，草稿不受影响。之后还能再换回来。' : '会生成一个新版本，之后还能撤销，也能再恢复回来。', ok: live ? '换回这一版' : '恢复' }) && await run('restore_version', { ...args, version: v })) { setDiff({}); list.reload(); }
+    if (await ui.confirm({ title: live ? `把线上换回第 ${v} 版` : `恢复到第 ${v} 版`, text: live ? '看的人马上看到这一版，草稿不受影响。之后还能再换回来。' : kind === 'settings' ? '马上对所有人生效。之后还能撤销，也能再恢复回来。' : '会生成一个新版本，之后还能撤销，也能再恢复回来。', ok: live ? '换回这一版' : '恢复' }) && await run('restore_version', { ...args, version: v })) { setDiff({}); list.reload(); }
   };
   return <>
     <div className="hs-bar"><Combo label="看哪一个的历史" value={key} options={opts} onChange={v => { setKey(v); setDiff({}); }} />{live && <span className="sub">看的人看到的是最新一版。</span>}</div>

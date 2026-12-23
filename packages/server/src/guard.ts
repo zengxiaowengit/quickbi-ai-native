@@ -9,15 +9,12 @@ import { rangeKey, type Rights } from './view';
 
 /** 一次取的明细超过这么多行，就算导出 */
 const BROWSE_ROWS = 200;
-const EXPORT_LIMIT = 50_000;
 
 /** 没有真的查库的取数：用了缓存，或者被拦下来了 */
 export interface AccessNote { user: User; purpose: 'query' | 'detail'; board?: string; widget?: string; dataset?: string; account: 'self' | 'platform'; rows: number; ms: number; error?: string }
 interface GuardOptions {
   repo: Repo;
   data: DataService;
-  /** 明细最多看、最多导出多少行，默认 5 万 */
-  exportLimit?: number;
   /** 用了缓存或被拦下来时调用，记进访问记录（真的查了库的由 onQuery 记） */
   onAccess?(n: AccessNote): void;
 }
@@ -26,7 +23,7 @@ const datasetsOf = (d: Pick<Dashboard, 'dataset' | 'widgets'>) => [d.dataset, ..
 const deny = (m: string): never => { throw new BIError(m, 403); };
 
 export function createGuard(o: GuardOptions) {
-  const max = Math.min(o.exportLimit ?? EXPORT_LIMIT, EXPORT_LIMIT), shares = new Map<string, { at: number; v: Promise<Share | null> }>(), used = new WeakMap<BIConfig, Map<string, Set<string>>>();
+  const shares = new Map<string, { at: number; v: Promise<Share | null> }>(), used = new WeakMap<BIConfig, Map<string, Set<string>>>();
   /** 问数结果页的内容，半分钟内不重复读库 */
   function share(id: string) {
     let hit = shares.get(id);
@@ -80,7 +77,7 @@ export function createGuard(o: GuardOptions) {
       async scope(...a) { await allow(rights(), a[0], a[1]); return src.scope(...a); },
       query: (...a) => look('query', a[0], false, async () => { await allow(rights(), a[0]?.dataset, a[0]?.board); return src.query(...a); }),
       detail(q, ...rest) {
-        const { limit, offset } = q ?? {}, many = Number(limit) > BROWSE_ROWS;
+        const { limit, offset } = q ?? {}, max = o.repo.settings().exportLimit, many = Number(limit) > BROWSE_ROWS;
         return look('detail', q, many, async () => {
           const r = rights();
           await allow(r, q?.dataset, q?.board);
@@ -94,5 +91,5 @@ export function createGuard(o: GuardOptions) {
       async preview(...a) { await editor(); return src.preview(...a); }
     };
   }
-  return { source, exportLimit: max };
+  return { source };
 }

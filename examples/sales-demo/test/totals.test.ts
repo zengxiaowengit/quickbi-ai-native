@@ -6,7 +6,7 @@ import { seedConfig } from '../server/seed';
 import { createMockExecute, createMockSource, FUND_TABLE, TABLE } from '../server/mock-warehouse';
 
 const end = new Date(2026, 3, 18), run = createMockExecute({ end }), one = async (sql: string) => (await run(sql))[0]?.v as number;
-const boot = () => createEngine({ config: seedConfig, source: createMockSource(seedConfig.datasets, { end }), settings: { controls: ['date'] } }, 'overview');
+const boot = () => createEngine({ config: { ...seedConfig, settings: {} }, source: createMockSource(seedConfig.datasets, { end }) }, 'overview');
 const near = (a: number | null, b: number | null, at = '') => { if (a == null || b == null) expect(a ?? null, at).toBe(b ?? null); else expect(Math.abs(a - b), `${at}：${a}，应为 ${b}`).toBeLessThanOrEqual(Math.max(1, Math.abs(b)) * 1e-9); };
 const amt = (from: string, to: string, more = '') => one(`SELECT SUM(amount) AS v FROM ${TABLE} WHERE stat_date BETWEEN '${from}' AND '${to}'${more}`);
 const w = (x: Partial<WidgetDef>): WidgetDef => ({ id: 'x', type: 'bar', title: 't', w: 6, dims: ['month'], measures: ['amount'], ...x });
@@ -111,7 +111,7 @@ describe('查询服务', () => {
     expect((await y.user().query(ask(['x'], { dims: ['a'], limit: 1 }))).notes).toBeUndefined();
   });
   test('数据截至取日期列的最大值：先只看最近的分区，没有才看全表；最早一天不重复查', async () => {
-    const x = service(async sql => (sql.includes('MIN(dt)') ? [{ d: '2020-01-01' }] : sql.includes('WHERE') ? [{ d: null }] : [{ d: '2021-05-06' }]), { cacheTtl: 1 });
+    const x = service(async sql => (sql.includes('MIN(dt)') ? [{ d: '2020-01-01' }] : sql.includes('WHERE') ? [{ d: null }] : [{ d: '2021-05-06' }]));
     expect(await x.user().dateRange('t')).toEqual({ from: '2020-01-01', to: '2021-05-06' });
     expect(x.log.filter(s => s.includes('MAX(dt)')).map(s => s.includes('WHERE dt >='))).toEqual([true, false]);
     await expect(service(async () => []).user().dateRange('t')).rejects.toThrow('没有查到数据，或者你没有权限看');

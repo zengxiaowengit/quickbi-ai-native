@@ -86,14 +86,14 @@ export function resolveShare(s: Share, conf: BIConfig): OpenedShare {
   d.widgets = d.widgets.map(({ jump: _j, ...w }) => w);
   const datasets: Record<string, Dataset> = {};
   for (const id of new Set([d.dataset, ...d.widgets.map(w => w.dataset ?? d.dataset)])) datasets[id] = Object.hasOwn(conf.datasets, id) ? conf.datasets[id] : gone('分享用到的数据集已经被删除');
-  return { share: s, dashboard: d, datasets };
+  return { share: s, dashboard: d, datasets, ...(conf.settings && { settings: conf.settings }) };
 }
 const gone = (msg: string): never => { throw new BIError(msg, 404); };
 
 /** 分享页的配置：只有一个看板和它的数据集。看板用原来的 id，服务端才知道是哪个看板、该用谁的账号查 */
 export function shareConfig(o: OpenedShare): BIConfig {
   const id = o.share.board ?? SHARE_PREFIX + o.share.id;
-  return { menu: [{ id: SHARE_BOARD, title: o.share.title, items: [id] }], dashboards: { [id]: o.dashboard }, datasets: o.datasets, published: {} };
+  return { menu: [{ id: SHARE_BOARD, title: o.share.title, items: [id] }], dashboards: { [id]: o.dashboard }, datasets: o.datasets, published: {}, ...(o.settings && { settings: o.settings }) };
 }
 
 /** 浏览器读取分享内容：GET <baseUrl>/shares/<id>。不存在返回 404，过期返回 410 */

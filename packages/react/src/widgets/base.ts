@@ -124,7 +124,7 @@ const flat = (v: number) => Math.abs(v) < 0.0005;
 export const diffText = (ds: Dataset, v: number | null | undefined, m: string) =>
   v == null || !isFinite(v) ? '—' : `${flat(v) ? '' : v > 0 ? '▲' : '▼'}${Math.abs(v * 100).toFixed(1)}${isPct(ds, m) ? 'pp' : '%'}`;
 /** 涨跌的颜色类名：红涨绿跌，settings.trendColor = intl 时反过来 */
-export const trendCls = (e: Engine, v: number | null | undefined) => (v == null || !isFinite(v) || flat(v) ? '' : v > 0 === (e.settings.trendColor !== 'intl') ? 'up' : 'down');
+export const trendCls = (e: Engine, v: number | null | undefined) => (v == null || !isFinite(v) || flat(v) ? '' : v > 0 === (e.settings.trendColor === 'cn') ? 'up' : 'down');
 
 /** 数据标签默认显示的图表类型（散点图点多时默认不显示名称，热力图格子放不下时自动隐藏） */
 export const DEFAULT_LABELS = new Set(['pie', 'scatter', 'heat', 'treemap', 'funnel', 'waterfall']);

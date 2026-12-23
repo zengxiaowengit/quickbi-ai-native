@@ -1,6 +1,6 @@
 // 画布操作：几个组件一起移动、拖到别的页签、粘贴、复制的落点；看明细和外部链接。
 import { describe, expect, test } from 'vitest';
-import { builtinWidgets, createEngine, createMemoryStore, fitGap, layoutRects, moveRects, overlaps, type BIConfig, type Dashboard, type Dataset, type DataSource, type Rects, type WidgetDef } from '../src';
+import { builtinWidgets, createEngine, createMemoryStore, fitGap, layoutRects, moveRects, overlaps, type BIConfig, type Dashboard, type Dataset, type DataSource, type Rects, type Settings, type WidgetDef } from '../src';
 
 const A: Dataset = {
   id: 'a', title: '甲', table: 'dw.a', dateField: 'dt', dims: { area: { label: '区域', values: ['华东', '华南'] }, cust: { label: '客户' } },
@@ -11,8 +11,8 @@ const source: DataSource = {
   async dateRange() { return { from: '2025-01-01', to: '2026-03-31' }; }, async values(_d, f) { return f === 'area' ? ['华东', '华南'] : ['10 23', '10024']; },
   async query() { return { rows: [] }; }, async detail() { return { rows: [{ day: '2026-03-01', area: '华东', fee: 1 }], total: 1 }; }
 };
-const boot = (d: Dashboard, o: object = {}) => {
-  const conf: BIConfig = { menu: [{ id: 'm', title: '目录', items: ['d', 'x'] }], dashboards: { d, x: { title: '另一个', dataset: 'a', widgets: [] } }, datasets: { a: A }, published: {} };
+const boot = (d: Dashboard, o: object = {}, settings?: Partial<Settings>) => {
+  const conf: BIConfig = { menu: [{ id: 'm', title: '目录', items: ['d', 'x'] }], dashboards: { d, x: { title: '另一个', dataset: 'a', widgets: [] } }, datasets: { a: A }, published: {}, settings };
   return createEngine({ store: createMemoryStore(conf, { types: builtinWidgets }), source, ...o });
 };
 const clean = (rs: Rects) => { const all = [...rs.values()]; return all.every((a, i) => all.every((b, j) => i >= j || !overlaps(a, b))); };
@@ -110,7 +110,7 @@ describe('外部链接', () => {
   const d = (o: Partial<WidgetDef> = {}): Dashboard => ({ title: 'x', dataset: 'a', widgets: [W('a', { filters: [{ field: 'cust', values: ['10024'] }], ...o })] });
   test('外部链接：换上点中的取值并转义；只允许指定的网站', async () => {
     const href = 'https://crm.example.com/c/{cust}?a={area}', settings = { embedHosts: ['*.example.com'] };
-    const e = await boot(d({ href, filters: [{ field: 'cust', values: ['10 23'] }] }), { settings });
+    const e = await boot(d({ href, filters: [{ field: 'cust', values: ['10 23'] }] }), {}, settings);
     expect(await e.run('open_link', { widget: 'a', values: { area: '华东' } })).toMatchObject({ url: 'https://crm.example.com/c/10%2023?a=%E5%8D%8E%E4%B8%9C' });
     await expect(e.run('open_link', { widget: 'a' })).rejects.toThrow(/区域/);
     await expect((await boot(d({ href }))).run('open_link', { widget: 'a', values: { area: '华东' } })).rejects.toThrow(/允许/);

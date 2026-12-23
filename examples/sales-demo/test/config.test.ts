@@ -1,6 +1,6 @@
 // 配置化与版本管理：目录、看板、组件、数据集、提示信息都能用命令配置；每次修改有版本，可冲突检测、实时同步、回滚。
-import { describe, expect, test } from 'vitest';
-import { builtinWidgets, clone, createEngine, createMemoryStore, type BIConfig, type Dataset, type Engine } from '@anbi/core';
+import { describe, expect, test, vi } from 'vitest';
+import { builtinWidgets, clone, createEngine, createMemoryStore, resolveSettings, type BIConfig, type Dataset, type Engine } from '@anbi/core';
 import { sales, seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 
@@ -212,15 +212,19 @@ describe('空系统和权限', () => {
 
 describe('主题', () => {
   test('每个用户自己选主题：存进个人偏好，下次打开还是这个主题，不影响别人', async () => {
-    const { sa, ea, eb } = await two();
-    expect(ea.state.theme).toBe('auto');
+    const { sa, ea, eb } = await two(true);
+    expect(ea.theme).toBe('auto');
     await ea.run('set_theme', { theme: 'dark' }, 'ai');
     expect(ea.state.theme).toBe('dark');
     await tick();
     expect(await sa.loadPrefs()).toMatchObject({ theme: 'dark' });
-    expect(eb.state.theme).toBe('auto');
+    expect(eb.theme).toBe('auto');
+    // 默认主题在系统设置里：没选过的人跟着变，选过的不变
+    await ea.run('update_settings', { theme: 'light' });
+    expect([ea.theme, resolveSettings(ea.conf.settings).theme]).toEqual(['dark', 'light']);
+    await vi.waitFor(() => expect(eb.theme).toBe('light'));
     const again = await createEngine({ store: sa, source, user: A, live: false });
-    expect(again.state.theme).toBe('dark');
+    expect(again.theme).toBe('dark');
     await expect(ea.run('set_theme', { theme: 'blue' })).rejects.toThrow(/auto、light、dark/);
     // 只读用户也能换主题；换主题不算修改看板，不进撤销
     const ro = await boot(seedConfig, { canEdit: false });

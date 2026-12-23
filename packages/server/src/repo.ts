@@ -5,9 +5,9 @@
 // 数据库连不上：用内存里最近一次的配置继续展示，写操作提示稍后再试。
 // 校验：提交前把改动套到当前完整配置上，用 @anbi/core 的同一份规则校验，不信任客户端。
 import {
-  BIError, builtinWidgets, checkConfig, checkShare, ConflictError, docKey, docsOf, docTitle, fail, fromDocs, MENU_KEY, parseKey, putDoc, THEME_MODES,
+  BIError, builtinWidgets, checkConfig, checkShare, ConflictError, docKey, docsOf, docTitle, fail, fromDocs, isSingle, MENU_KEY, parseKey, putDoc, resolveSettings, SETTINGS_KEY, shareDaysOf, THEME_MODES,
   type Actor, type BIConfig, type CommitMeta, type CommitResult, type ConfigEvent, type ConfigSnapshot, type DeletedDoc, type DocChange,
-  type Dashboard, type Dataset, type DocKey, type DocKind, type DocMeta, type MenuGroup, type Prefs, type Release, type Share, type User, type VersionInfo, type WidgetType
+  type Dashboard, type Dataset, type DocKey, type DocKind, type DocMeta, type MenuGroup, type Prefs, type Release, type Settings, type Share, type User, type VersionInfo, type WidgetType
 } from '@anbi/core';
 import { randomBytes } from 'node:crypto';
 import { isDown, isRace, txRetry, type SqlDb, type SqlExec, type SqlValue } from './db';
@@ -35,6 +35,8 @@ export interface CommitAccess {
   publish?: boolean;
   /** 能不能把看板设成用公共账号查数，或发布这样的看板 */
   shared?: boolean;
+  /** 能不能改系统设置 */
+  admin?: boolean;
 }
 type Visible = ReadonlySet<string> | null | undefined;
 interface AuditEntry { revision: number; at: string; user: string; actor: Actor; command: string; text: string; docs: DocKey[] }
@@ -87,6 +89,7 @@ function checkAccess(user: User, changes: DocChange[], rows: Map<DocKey, DocRow>
       if (bad) deny(`看板 ${bad} 不能移动：你没有它的权限`);
     }
     if (c.kind === 'published' && a.publish === false) deny('你没有发布权限，不能发布、下线或删除已发布的看板，请让有权限的人来做');
+    if (c.kind === 'settings' && a.admin === false) deny('只有管理员能改系统设置');
     if (a.shared !== false) continue;
     const shared = '用公共账号查数的看板，能打开的人看到的都是公共账号能看的数。你没有设置它的权限，';
     if (board && (c.body as Dashboard | null)?.access === 'menu' && (c.kind === 'published' || before.dashboards[c.id]?.access !== 'menu')) deny(`${shared}${c.kind === 'published' ? '请让有权限的人来发布' : '请保持“按打开人的数据权限”，或让有权限的人来设置'}`);
@@ -119,6 +122,10 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
 
   // ———————————————— 内存里的配置和别的副本的提交 ————————————————
 
+  /** 现在生效的系统设置：留在内存里随时能取，自己或别的副本改了马上换 */
+  let settings = resolveSettings();
+  async function readSettings() { const [r] = await db.all<{ body: string | null }>('SELECT body FROM anbi_doc WHERE kind = ? AND id = ?', ['settings', 'main']); settings = resolveSettings(r?.body ? JSON.parse(r.body) : null); }
+  await readSettings();
   /** 已经通知过的最新修订号 */
   let known = await revisionOf(db), snap: ConfigSnapshot | null = null, loading: Promise<ConfigSnapshot> | null = null, checking: Promise<void> | null = null, down = 0;
   const emit = (e: ConfigEvent) => subs.forEach(f => { try { f(e); } catch (err) { o.onError?.(err); /* 订阅方自己的错误不影响提交 */ } });
@@ -128,6 +135,7 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
     await (checking ??= within((async () => {
       if ((await revisionOf(db)) <= known) return;
       const rows = await db.all<{ revision: number; user_name: string; actor: Actor; text: string; docs: string }>('SELECT revision, user_name, actor, text, docs FROM anbi_commit WHERE revision > ? ORDER BY revision', [known]);
+      if (rows.some(r => (JSON.parse(r.docs) as DocKey[]).includes(SETTINGS_KEY))) await readSettings();
       for (const r of rows) if (Number(r.revision) > known) { known = Number(r.revision); emit({ revision: known, keys: JSON.parse(r.docs), by: r.user_name, actor: r.actor, text: r.text }); }
     })(), 5000, '配置库没有响应').then(() => { down = 0; }, e => { if (!down) o.onError?.(e); down = Date.now(); }).finally(() => { checking = null; }));
   }
@@ -154,7 +162,7 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
     if (changes.length > maxChanges) fail(`一次最多提交 ${maxChanges} 个文档`);
     const keys = changes.map(c => {
       if (!c || typeof c !== 'object' || !Number.isInteger(c.base) || c.base < 0) fail('改动格式不正确：需要 { kind, id, body, base }');
-      if (c.kind === 'menu' && c.id !== 'main') fail('目录文档的 id 固定为 main');
+      if (isSingle(c.kind) && c.id !== 'main') fail('目录和系统设置的 id 固定为 main');
       if (typeof c.id !== 'string' || c.id.length > 64) fail('文档 id 不正确');
       return docKey(parseKey(docKey(c.kind, c.id)).kind, c.id);
     });
@@ -200,6 +208,8 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
       await x.run('INSERT INTO anbi_commit (revision, at, user_id, user_name, actor, command, text, docs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [rev, at, user.id, user.name, actor, command, text, JSON.stringify(keys)]);
       return { meta: out, revision: rev, ...(merged && { merged }) };
     });
+    const own = changes.find(c => c.kind === 'settings');
+    if (own) settings = resolveSettings(own.body as Partial<Settings> | null);
     if (r.revision === known + 1) { known = r.revision; emit({ revision: known, keys, by: user.name, actor, text }); }
     // 中间还有别的副本的提交：从库里按顺序读出来一起通知
     else for (let i = 0; known < r.revision && i < 3; i++) await refresh();
@@ -244,6 +254,7 @@ export async function createRepo(db: SqlDb, o: RepoOptions = {}) {
     async ping() { await db.all('SELECT v FROM anbi_state LIMIT 1'); },
     status: () => ({ revision: known, loaded: !!snap, down: down > 0 }),
     commit,
+    settings: () => settings,
     /** visible 限定能看的看板时，不返回看不到的看板的内容 */
     async history(key: DocKey, limit = 50, visible?: Visible): Promise<VersionInfo[]> {
       if (hidden(key, visible)) throw new BIError(NO_BOARD, 403);
@@ -279,7 +290,7 @@ FROM anbi_doc_version v LEFT JOIN anbi_commit c ON c.revision = v.revision WHERE
       if (typeof name !== 'string' || !name.trim() || name.length > 40) fail('快照需要 1–40 字的名称');
       if (typeof note !== 'string' || note.length > 500) fail('发布说明最多 500 字');
       return write(async x => {
-        const docs = Object.fromEntries((await x.all<DocRow>('SELECT kind, id, version FROM anbi_doc')).map(r => [docKey(r.kind, r.id), Number(r.version)]));
+        const docs = Object.fromEntries((await x.all<DocRow>('SELECT kind, id, version FROM anbi_doc WHERE kind <> ?', ['settings'])).map(r => [docKey(r.kind, r.id), Number(r.version)]));
         const id = Number((await x.all<{ m: number | null }>('SELECT MAX(id) AS m FROM anbi_release'))[0]?.m ?? 0) + 1, at = now();
         await x.run('INSERT INTO anbi_release (id, name, note, user_id, user_name, at, docs) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, name.trim(), note, user.id, user.name, at, JSON.stringify(docs)]);
         return { id, name: name.trim(), note, by: user.name, at, docs };
@@ -307,8 +318,9 @@ FROM anbi_doc_version v LEFT JOIN anbi_commit c ON c.revision = v.revision WHERE
         await x.run('INSERT INTO anbi_pref (user_id, body, at) VALUES (?, ?, ?)', [user.id, body, now()]);
       });
     },
-    /** 保存分享：按 conf（分享人看到的配置，不传为完整配置）校验内容，id 随机生成（链接不可猜）。expiresDays 为 null 时永久有效 */
-    async createShare(user: User, input: unknown, expiresDays: number | null, conf?: BIConfig): Promise<Share> {
+    /** 保存分享：按 conf（分享人看到的配置，不传为完整配置）校验内容，id 随机生成（链接不可猜）。days 为 null 时永久有效，系统设置了上限时按上限 */
+    async createShare(user: User, input: unknown, days: number | null, conf?: BIConfig): Promise<Share> {
+      const expiresDays = shareDaysOf(settings, days);
       if (expiresDays != null && (!Number.isInteger(expiresDays) || expiresDays < 1 || expiresDays > 3650)) fail('有效天数应为 1–3650 的整数，永久有效不传');
       const body = checkShare(input, conf ?? (await load()).config, types), at = now();
       const s: Share = { ...body, id: randomBytes(12).toString('base64url'), by: user.name, at, expiresAt: expiresDays ? new Date(Date.parse(at) + expiresDays * 86_400_000).toISOString() : null };

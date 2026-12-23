@@ -5,7 +5,7 @@ import { seedConfig } from '../server/seed';
 import { createMockSource } from '../server/mock-warehouse';
 
 const source = createMockSource(seedConfig.datasets);
-const boot = (dash?: string) => createEngine({ config: seedConfig, source, settings: { controls: ['date', 'area', 'type', 'channel', 'level'] } }, dash);
+const boot = (dash?: string) => createEngine({ config: seedConfig, source }, dash);
 const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(Math.abs(b) * 1e-9 + 1e-6);
 const sumOf = (rows: Record<string, any>[], k: string) => rows.reduce((s, r) => s + (r[k] ?? 0), 0);
 const data = (e: Engine, id: string) => e.widgetData(e.widget(id));

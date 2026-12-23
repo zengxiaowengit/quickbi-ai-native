@@ -13,7 +13,7 @@ function linkUrl(e: Engine, w: WidgetDef, values: Record<string, string>): strin
   const one = new Map(e.conditions(w).filters.filter(f => (f.op ?? 'in') === 'in' && f.values.length === 1).map(f => [f.field, f.values[0]])), lost: string[] = [];
   const url = w.href.replace(/\{([^}]*)\}/g, (_, k: string) => { const v = values[k] ?? one.get(k); if (v == null) lost.push(e.label(k, e.dsOf(w))); return encodeURIComponent(v ?? ''); });
   if (lost.length) fail(`打开这个链接需要先选定一个${lost.join('、')}`);
-  if (!hostAllowed(url, e.settings.embedHosts)) fail(`不能打开 ${url.slice(0, 80)}：只允许打开管理员允许的网站（settings.embedHosts）`);
+  if (!hostAllowed(url, e.settings.embedHosts)) fail(`不能打开 ${url.slice(0, 80)}：它不在允许的网站里，管理员可以在系统设置里加（embedHosts）`);
   return url;
 }
 const NO_EXPORT = '你没有导出权限，需要的话请联系看板负责人';

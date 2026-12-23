@@ -20,7 +20,8 @@ export function readColors(el: Element | null): Colors {
   return colorsFrom(k => s?.getPropertyValue('--' + k).trim() || '#888', s?.fontFamily || 'sans-serif');
 }
 
-export function useColors(el: HTMLElement | null, theme?: string): Colors {
+/** look：主题和配色的设置，变了就重新读 */
+export function useColors(el: HTMLElement | null, look?: string): Colors {
   const [c, setC] = useState(() => readColors(el));
   useEffect(() => {
     // 外框的 class、style 变化很频繁（进出编辑模式、全屏等）：颜色没变时沿用原来的对象，图表不用重画
@@ -31,6 +32,6 @@ export function useColors(el: HTMLElement | null, theme?: string): Colors {
     const mo = el ? new MutationObserver(update) : null;
     mo?.observe(el!, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] });
     return () => { mq.removeEventListener('change', update); mo?.disconnect(); };
-  }, [el, theme]);
+  }, [el, look]);
   return c;
 }

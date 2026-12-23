@@ -3,7 +3,7 @@
 //   哪张表按哪个维度过滤：authz_scope.v_row_policy（实际生效的），和 authz_rule.v_row_rule（登记的）对比得出“还没同步”，用公共账号读
 //   能看哪些值：authz_scope.user_data_scope 和 scope_all、scope_all_<维度> 角色，在查数的账号自己的会话里读
 import { randomUUID } from 'node:crypto';
-import { checkSql, list, quote, type Dataset, type Row, type ScopeInfo, type User } from '@anbi/core';
+import { checkSql, list, quote, type Dataset, type Row, type ScopeInfo, type Settings, type User } from '@anbi/core';
 import type { DataServiceOptions, MetaSource } from './data';
 import { createKeeper } from './keep';
 import { QueryError } from './query-error';
@@ -12,8 +12,8 @@ interface ScopeOptions {
   execute: DataServiceOptions['execute'];
   /** 给了数据网关时，标出哪些字段是敏感字段 */
   meta?: MetaSource;
-  /** 申请权限的页面 */
-  applyUrl?: string;
+  /** 现在生效的系统设置（repo.settings）。每次用时取，管理员改了马上生效 */
+  settings?(): Settings;
 }
 /** pending 登记的规则和实际生效的不一样；off 登记了、还没有生效 */
 interface Rules { on: { table: string; dim: string; pending?: boolean; off?: boolean }[]; dims: Record<string, { label: string; names: Record<string, string> }> }
@@ -60,7 +60,7 @@ export function createScopeSource(o: ScopeOptions): NonNullable<DataServiceOptio
   }
 
   return async ({ user, as, dataset: ds, tables }): Promise<ScopeInfo> => {
-    const base = { by: as, account: as === 'self' ? '你的账号' : '公共账号', ...(o.applyUrl && as === 'self' && { applyUrl: o.applyUrl }) };
+    const applyUrl = o.settings?.().applyUrl, base = { by: as, account: as === 'self' ? '你的账号' : '公共账号', ...(applyUrl && as === 'self' && { applyUrl }) };
     const secret = masked(ds, tables, user).catch(() => []);
     try {
       const { on, dims } = (await keep.get(JSON.stringify([...tables].sort()), () => rulesOf(tables, user))).v, active = [...new Set(on.filter(r => !r.off).map(r => r.dim))];

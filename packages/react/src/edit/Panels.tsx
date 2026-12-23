@@ -7,6 +7,7 @@ import { DatasetPanel } from './DatasetPanel';
 import { CheckPanel } from './CheckPanel';
 import { HistoryPanel } from './HistoryPanel';
 import { ConnectPanel } from '../Connect';
+import { SettingsPanel } from './SettingsPanel';
 import { SharePanel } from './SharePanel';
 import { deleteBoard } from './kit';
 import { WidgetEditor } from './WidgetEditor';
@@ -20,9 +21,10 @@ export function Panels({ panel }: { panel: Panel }) {
     case 'folder': return <FolderForm id={panel.id} onClose={close} />;
     case 'deleteFolder': return <DeleteFolder id={panel.id} onClose={close} />;
     case 'datasets': return <DatasetPanel id={panel.id} onClose={close} onUse={id => ui.panel({ kind: 'board', dataset: id })} />;
-    case 'history': return <HistoryPanel tab={panel.tab} onClose={close} />;
+    case 'history': return <HistoryPanel tab={panel.tab} doc={panel.doc} onClose={close} />;
     case 'check': return e.hasBoard() ? <CheckPanel onClose={close} /> : null;
     case 'connect': return ui.connect ? <ConnectPanel o={ui.connect} onClose={close} /> : null;
+    case 'settings': return e.canAdmin ? <SettingsPanel group={panel.group} onClose={close} /> : null;
     case 'share': return e.hasBoard() && e.store.createShare ? <SharePanel widget={panel.widget} onClose={close} /> : null;
   }
 }

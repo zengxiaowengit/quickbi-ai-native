@@ -1,7 +1,7 @@
 // 展示端入口组件。接入方只需要：createEngine(...) 得到引擎，然后 <Anbi engine={engine} />。
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Engine, ThemeMode } from '@anbi/core';
-import { docTitle, docOf } from '@anbi/core';
+import { colorCss, docTitle, docOf } from '@anbi/core';
 import { Board } from './canvas/Board';
 import { PhoneFrame, PreviewBar } from './canvas/Phone';
 import { SelectBar } from './canvas/SelectBar';
@@ -22,7 +22,7 @@ import { useColors } from './theme';
 
 interface AnbiProps {
   engine: Engine;
-  /** 顶栏产品名 */
+  /** 顶栏产品名，默认用系统设置里的 */
   brand?: ReactNode;
   /** 顶栏标签，如“示例数据”“测试环境” */
   tag?: ReactNode;
@@ -30,9 +30,9 @@ interface AnbiProps {
   assistant?: ReactNode;
   /** 顶栏右侧的自定义内容 */
   topExtra?: ReactNode;
-  /** 固定主题：设置后不跟随用户的选择，顶栏不显示切换入口。不设置时用户可以在顶栏切换（默认跟随系统） */
+  /** 固定主题：设置后不跟随用户的选择，顶栏不显示切换入口。不设置时用户可以在顶栏切换，没选过的用系统设置里的默认主题 */
   theme?: ThemeMode;
-  /** 地址栏 #看板id 与当前看板同步，默认开启；嵌入其他系统时可关闭 */
+  /** 地址栏 #看板id、网页标题跟着当前看板变，默认开启；放进其他系统的页面时可关闭 */
   hash?: boolean;
   /** 自定义下载方式 */
   download?: Download;
@@ -49,7 +49,7 @@ export function Anbi(p: AnbiProps) {
 type Toast = { msg: string; action?: { label: string; run(): void }; n: number };
 
 function Shell(p: AnbiProps) {
-  const e = useEngine(), s = e.state, [root, setRoot] = useState<HTMLDivElement | null>(null), mode = p.theme ?? s.theme, colors = useColors(root, mode);
+  const e = useEngine(), s = e.state, [root, setRoot] = useState<HTMLDivElement | null>(null), mode = p.theme ?? e.theme, css = colorCss(e.settings), colors = useColors(root, mode + css), brand = p.brand ?? e.settings.brand;
   const [toast, setToast] = useState<Toast | null>(null), [menu, setMenu] = useState<{ anchor: Anchor; items: MenuEntry[] } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [panel, setPanel] = useState<Panel | null>(null), [ask, setAsk] = useState<{ o: ConfirmRequest; done(ok: boolean): void } | null>(null);
   const confirm = useCallback((o: ConfirmRequest) => new Promise<boolean>(resolve => setAsk({ o, done: ok => { setAsk(null); resolve(ok); } })), []);
@@ -73,7 +73,7 @@ function Shell(p: AnbiProps) {
   stage.ui = ui;
   // 别人改了草稿的提示；地址里的看板打不开
   const [notice, setNotice] = useState<{ dash: string; by: string } | null>(null), [missing, setMissing] = useState('');
-  const embed = !!share?.embed, hash = p.hash !== false && !share;
+  const has = e.hasBoard(), embed = !!share?.embed, hash = p.hash !== false && !share;
 
   // 嵌入时把内容高度告诉宿主页面，宿主可以据此调整 iframe 高度
   useEffect(() => {
@@ -96,7 +96,7 @@ function Shell(p: AnbiProps) {
     if (type === 'edited' && stage.mute) setToast(null);
     else if (type === 'edited') {
       if (d.name === 'undo' || d.name === 'redo') showToast(d.name === 'undo' ? '已撤销' : '已重做');
-      else if (d.by !== 'ai' || !e.state.layout.assistant) showToast(`${d.by === 'ai' ? 'AI ' : ''}已${d.text}`, d.undoable ? { label: '撤销', run: () => act('undo') } : undefined);
+      else if (d.by !== 'ai' || !e.state.layout.assistant) showToast(`${d.by === 'ai' ? 'AI ' : ''}已${d.text.length > 60 ? `${d.text.slice(0, 60)}…` : d.text}`, d.undoable ? { label: '撤销', run: () => act('undo') } : undefined);
     }
     // 别人（或 AI 服务）刚保存的修改已经载入
     if (type === 'synced' && d.gone) return showToast(`${(d.by as string[]).join('、') || '其他人'} 删除了看板「${d.gone}」，已换到别的看板`);
@@ -161,6 +161,9 @@ function Shell(p: AnbiProps) {
     first.current = false;
   }, [s.dash, hash]);
 
+  const title = `${has ? `${e.board().title} · ` : ''}${typeof brand === 'string' ? brand : e.settings.brand}`;
+  useEffect(() => { if (p.hash !== false) document.title = title; }, [title, p.hash]);
+
   // 全屏：浏览器支持时用原生全屏，否则只隐藏外框
   useEffect(() => {
     const on = s.layout.fullscreen;
@@ -179,7 +182,7 @@ function Shell(p: AnbiProps) {
     return () => { document.removeEventListener('fullscreenchange', fs); document.removeEventListener('keydown', key); };
   }, [e, act]);
 
-  const l = s.layout, ai = !!p.assistant, look = l.preview, has = e.hasBoard();
+  const l = s.layout, ai = !!p.assistant, look = l.preview;
   const board = !missing && has && <>
     <Head />
     {notice?.dash === s.dash && !l.edit && <Notice by={notice.by} onClose={() => setNotice(null)} />}
@@ -189,8 +192,9 @@ function Shell(p: AnbiProps) {
   </>;
   return (
     <div ref={setRoot} className={`anbi${l.fullscreen ? ' focus' : ''}${l.edit && !look ? ' editing' : ''}${look ? ` previewing pv-${look}` : ''}${share ? ' shared' : ''}${embed ? ' embed' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
+      {css && <style>{css}</style>}
       <UIContext.Provider value={ui}><StageContext.Provider value={stage}><SideContext.Provider value={sides}>
-        {look ? <PreviewBar /> : !embed && <TopBar brand={p.brand ?? 'ANBI'} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} lost={!!missing} />}
+        {look ? <PreviewBar /> : !embed && <TopBar brand={brand} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} lost={!!missing} />}
         {!missing && <EditBar />}
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
           {!look && <Sidebar lost={!!missing} />}

@@ -313,14 +313,16 @@ export interface BIConfig {
   dashboards: Record<string, Dashboard>;
   datasets: Record<string, Dataset>;
   published: Record<string, Dashboard>;
+  /** 系统设置里改过的项，没改的用默认值 */
+  settings?: Partial<Settings>;
 }
 
 // ———————————————————— 配置文档与版本 ————————————————————
-// 配置按文档存储和加锁：目录（menu:main）、每个看板的草稿（dashboard:id）和已发布内容（published:id）、每个数据集（dataset:id）。
+// 配置按文档存储和加锁：目录（menu:main）、系统设置（settings:main）、每个看板的草稿（dashboard:id）和已发布内容（published:id）、每个数据集（dataset:id）。
 // 每次保存，改动的文档版本号加一并留下历史；提交时带上修改所基于的版本（base），不一致就是冲突。
 
-export type DocKind = 'menu' | 'dashboard' | 'dataset' | 'published';
-/** 文档键：`${kind}:${id}`，目录固定为 menu:main */
+export type DocKind = 'menu' | 'dashboard' | 'dataset' | 'published' | 'settings';
+/** 文档键：`${kind}:${id}`，目录和系统设置只有一份，id 固定为 main */
 export type DocKey = string;
 export interface DocChange { kind: DocKind; id: string; /** 新内容；null 表示删除 */ body: unknown | null; /** 修改所基于的版本，新建为 0 */ base: number }
 /** 一次提交的说明，写进历史和操作审计 */
@@ -558,22 +560,20 @@ export interface ShareBody {
 export interface Share extends ShareBody { id: string; by: string; at: string; expiresAt: string | null }
 export interface ShareLink { id: string; url: string; expiresAt: string | null }
 /** 打开分享链接时服务端返回的内容：分享本身，以及渲染要用的看板和数据集定义 */
-export interface OpenedShare { share: Share; dashboard: Dashboard; datasets: Record<string, Dataset> }
+export interface OpenedShare { share: Share; dashboard: Dashboard; datasets: Record<string, Dataset>; settings?: Partial<Settings> }
 
 export interface User { id: string; name: string }
 
+/** 系统设置：管理员改了马上对所有人生效。每一项的说明、默认值、取值范围见 settings.ts */
 export interface Settings {
-  /** cn：红涨绿跌；intl：绿涨红跌 */
-  trendColor: 'cn' | 'intl';
-  defaultRange: PresetKey;
-  /** 看板没有配置 controls 时使用 */
-  controls: string[];
-  /** 网页组件和外部跳转允许的网站，如 ['oa.example.com', '*.example.com']。不填时都不允许 */
-  embedHosts?: string[];
-  /** 一次最多导出多少行明细，默认 5 万。超过时只导出前面这些行，并在文件和提示里写明 */
-  exportLimit?: number;
-  /** 打印和图片上的淡水印，默认显示“导出人 导出时间”。false 不加；写文字时用这段文字，{user}、{time} 换成导出人和时间 */
-  watermark?: boolean | string;
+  brand: string; theme: ThemeMode; trendColor: 'cn' | 'intl'; accent: string; colors: string[]; watermark: string;
+  defaultRange: PresetKey; controls: string[];
+  embedHosts: string[]; frameHosts: string[]; applyUrl: string;
+  exportLimit: number; shareDays: number;
+  aiNotes: string; aiModel: string;
+  queryTimeout: number; queryConcurrency: number; queryPerUser: number; cacheMinutes: number; rateLimit: number; sessionHours: number; logDays: number;
+  /** 规则名 → 算多严重，off 不查。没写的按默认 */
+  checks: Record<string, 'error' | 'warn' | 'tip' | 'off'>;
 }
 
 // ———————————————————— 运行时状态 ————————————————————
@@ -620,7 +620,8 @@ export interface State {
   layout: Layout;
   favorites: string[];
   /** 当前用户选的主题 */
-  theme: ThemeMode;
+  /** 自己选过的主题；没选过时用系统设置里的默认主题 */
+  theme?: ThemeMode;
   /** 每次刷新加一，用来让组件重新取数 */
   nonce: number;
 }

@@ -39,7 +39,7 @@ const MONTH: Dataset = checkDataset({ id: 'month', title: '按月', table: 'demo
 const RAW: Record<string, Row[]> = { day, viasql: day, live, month }, SETS = { day: DAY, viasql: SQLDS, live: LIVE, month: MONTH } as Record<string, Dataset>;
 
 const log: string[] = [];
-const serve = (o: Partial<DataServiceOptions> = {}) => createDataService({ load: async () => ({ config: { menu: [], dashboards: {}, published: {}, datasets: SETS }, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute: async sql => { log.push(sql); return runOn(db, sql); }, cacheTtl: 0, mergeMs: 0, ...o }).forUser({ id: 'u', name: 'u' });
+const serve = (o: Partial<DataServiceOptions> = {}) => createDataService({ load: async () => ({ config: { menu: [], dashboards: {}, published: {}, datasets: SETS }, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute: async sql => { log.push(sql); return runOn(db, sql); }, mergeMs: 0, ...o }).forUser({ id: 'u', name: 'u' });
 const src = serve();
 
 // ———— 按定义算 ————

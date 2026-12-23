@@ -9,7 +9,7 @@ import { writeXlsx } from './xlsx';
 
 interface Out { dl: Download; job?: Job }
 /** 一次最多导出多少行。Excel 一张表放得下 1048576 行，要给表头和合计留位置 */
-export const limitOf = (e: Engine) => Math.max(1, Math.min(1_000_000, Math.floor(e.settings.exportLimit ?? 50_000)));
+export const limitOf = (e: Engine) => e.settings.exportLimit;
 const rowsOf = (gs: Got[]) => gs.reduce((n, g) => n + g.d.rows.filter(r => !r._sub).length, 0);
 const cutNote = (g: Got, name = '') => (g.total ? `${name}共 ${count(g.total)} 行，一次最多导出 ${count(g.d.rows.length)} 行，文件里是前 ${count(g.d.rows.length)} 行。要全部的话，缩小时间范围或加上条件分几次导` : '');
 

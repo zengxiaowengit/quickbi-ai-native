@@ -74,17 +74,17 @@ function basisOf(e: Engine, steps: AgentStep[]): AskBasis[] {
   return [...out.values()];
 }
 
-/** 对话存在会话里，追问落到哪个副本都接得上。换了模型接口格式时，之前的只接得上文字 */
-interface Talk { protocol: LlmProxy['protocol']; turn: number; memory: Memory }
+/** 对话存在会话里，追问落到哪个副本都接得上 */
+interface Talk { turn: number; memory: Memory }
 /** 一天内还能追问 */
 const KEEP = 86_400_000;
 
 export function createAsk(o: { llm: LlmProxy; sessions: Sessions; timeout?: number }) {
   async function makeAgent(engine: Engine, user: User, req: IncomingMessage, memory?: Memory): Promise<Agent> {
-    const x = o.llm, headers = x.headers?.(user, req), common = { system: ASK_PROMPT, headless: true, instructions: x.instructions, memory };
+    const x = o.llm, headers = x.headers?.(user, req), common = { system: ASK_PROMPT, headless: true, memory };
     if (x.protocol === 'openai') {
       const { createOpenAIAgent } = await import('@anbi/ai/openai');
-      return createOpenAIAgent(engine, { ...common, baseURL: x.upstream, model: x.model ?? fail('服务端没有配置模型名（llm.model）'), apiKey: x.apiKey, headers });
+      return createOpenAIAgent(engine, { ...common, baseURL: x.upstream, model: x.model, apiKey: x.apiKey, headers });
     }
     const { createClaudeAgent } = await import('@anbi/ai/claude');
     return createClaudeAgent(engine, { ...common, baseURL: x.upstream, apiKey: x.apiKey, model: x.model, fallbacks: x.fallbacks, defaultHeaders: headers });
@@ -103,11 +103,11 @@ export function createAsk(o: { llm: LlmProxy; sessions: Sessions; timeout?: numb
     return withCall({ channel: 'ask' }, () => o.sessions.use(`ask:${id}`, user, { readonly: true, page: ctx.page, shareDays: days, taken: '这个对话属于其他用户', keep: KEEP }, async s => {
       stopped();
       // 每次都新建助手：模型网关的请求头里可能带着这次请求的登录信息
-      const { protocol } = o.llm, was = s.data as Talk | undefined, agent = await makeAgent(s.engine, user, ctx.req, was && { ...was.memory, ...(was.protocol !== protocol && { messages: [] }) }), steps: AgentStep[] = [];
+      const was = s.data as Talk | undefined, agent = await makeAgent(s.engine, user, ctx.req, was?.memory), steps: AgentStep[] = [];
       const text = await agent.send(q, { signal, onStep: x => steps.push(x) }).catch((e: Error) => { stopped(); throw e instanceof BIError ? e : new BIError(e.message, 502); });
       stopped();
       const turn = (was?.turn ?? 0) + 1;
-      s.data = { protocol, turn, memory: agent.memory!() } satisfies Talk;
+      s.data = { turn, memory: agent.memory!() } satisfies Talk;
       return { text, conversation: id, turn, basis: basisOf(s.engine, steps), shares: s.shared.map(l => ({ title: l.title, url: l.url, embed: embedCode(l.url, l.title), expires_at: l.expiresAt })) };
     }));
   }

@@ -3,7 +3,7 @@
 // 部署：浏览器不保存 API Key。baseURL 指向公司的模型网关，由网关校验登录态并注入 Key。
 import Anthropic from '@anthropic-ai/sdk';
 import type { Engine } from '@anbi/core';
-import { engineToolset, MAX_HISTORY, recap, SYSTEM_PROMPT, tooLong, turnContext, type Agent, type Memory, type SendOptions, type Turn } from './agent';
+import { brainOf, engineToolset, MAX_HISTORY, recap, tooLong, turnContext, type Agent, type Memory, type SendOptions, type Turn } from './agent';
 
 type Message = Anthropic.Beta.BetaMessageParam;
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -18,6 +18,7 @@ export interface ClaudeAgentOptions {
   defaultHeaders?: Record<string, string>;
   /** 自行构造的客户端，传了就忽略上面的连接参数 */
   client?: Anthropic;
+  /** 默认的模型。系统设置里填了的优先 */
   model?: string;
   /** 默认 medium：多步工具调用够用，延迟和费用适中 */
   effort?: Effort;
@@ -26,8 +27,6 @@ export interface ClaudeAgentOptions {
   maxSteps?: number;
   /** 模型拒答时由服务端自动换模型继续（server-side fallbacks）。网关不支持 beta 参数时设为 false */
   fallbacks?: boolean;
-  /** 追加到系统提示词后面的业务说明（如口径约定） */
-  instructions?: string;
   /** 替换默认的系统提示词（页面助手用的 SYSTEM_PROMPT），如服务端问数用 ASK_PROMPT */
   system?: string;
   /** 服务端用：去掉只在界面上有意义的命令 */
@@ -47,16 +46,18 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
     defaultHeaders: o.defaultHeaders,
     dangerouslyAllowBrowser: true
   });
-  const model = o.model ?? 'claude-opus-5-5', toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
-  const system = (o.system ?? SYSTEM_PROMPT) + (o.instructions ? `\n\n业务说明\n${o.instructions}` : '');
-  let history = (o.memory?.messages ?? []) as Message[], turns: Turn[] = [...(o.memory?.turns ?? [])];
+  const toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
+  const brain = () => { const b = brainOf(engine, 'anthropic', o); return { ...b, model: b.model ?? 'claude-opus-5-5' }; };
+  let history = (o.memory?.messages ?? []) as Message[], turns: Turn[] = [...(o.memory?.turns ?? [])], by = o.memory?.by;
 
   return {
-    label: model,
+    get label() { return brain().model; },
     reset() { history = []; turns = []; },
-    memory: () => ({ messages: history, turns: turns.slice(-20) }),
+    memory: () => ({ messages: history, turns: turns.slice(-20), by }),
     async send(text: string, ev: SendOptions = {}) {
-      if (JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
+      const { model, system, by: now } = brain();
+      if ((by && by !== now) || JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
+      by = now;
       const before = history, start = history.length, ask = (): Anthropic.Beta.BetaContentBlockParam[] => [{ type: 'text', text: `${history.length ? '' : recap(turns)}${turnContext(engine)}` }, { type: 'text', text }];
       history = [...history];
       // 上一轮在工具执行后被停止时，历史以 tool_result 结尾：新问题并进同一条用户消息

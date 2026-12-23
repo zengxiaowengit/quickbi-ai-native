@@ -1,12 +1,11 @@
 // 示例前端：连示例服务端（/api）。配置存在服务端数据库里，数据由服务端查询；人在界面上的操作和 AI 的操作走同一批命令。
 import { createRoot } from 'react-dom/client';
-import { BIError, createEngine, createHttpSource, createHttpStore, openShare, SHARE_BOARD, shareConfig, type Engine, type Settings, type ThemeMode, type User } from '@anbi/core';
+import { BIError, createEngine, createHttpSource, createHttpStore, openShare, SHARE_BOARD, shareConfig, type Engine, type ThemeMode, type User } from '@anbi/core';
 import { Anbi, StartError } from '@anbi/react';
 import { Assistant, type Agent } from '@anbi/ai';
 import '@anbi/react/styles.css';
 import '@anbi/ai/styles.css';
 import { createDemoAgent } from './demo-agent';
-import { INSTRUCTIONS } from './instructions';
 import { fetchWithLogin, goLogin } from './login';
 
 /** 演示用：地址加 ?user=viewer（只读）或 ?user=analyst 切换身份。生产环境由登录态决定，不需要这个头 */
@@ -23,13 +22,13 @@ async function makeAgent(engine: Engine, info: AssistantInfo): Promise<Agent> {
   const baseURL = new URL(`./api${info.path}`, location.href).href;
   if (info.protocol === 'openai') {
     const { createOpenAIAgent } = await import('@anbi/ai/openai');
-    return createOpenAIAgent(engine, { baseURL, model: info.model ?? '', headers: headers(), instructions: INSTRUCTIONS });
+    return createOpenAIAgent(engine, { baseURL, model: info.model ?? undefined, headers: headers() });
   }
   const { createClaudeAgent } = await import('@anbi/ai/claude');
-  return createClaudeAgent(engine, { baseURL, defaultHeaders: headers(), model: info.model ?? undefined, fallbacks: info.fallbacks, instructions: INSTRUCTIONS });
+  return createClaudeAgent(engine, { baseURL, defaultHeaders: headers(), model: info.model ?? undefined, fallbacks: info.fallbacks });
 }
 
-type Me = { user: User; canEdit: boolean; canPublish: boolean; canExport: boolean; canSharedAccount: boolean; canAi: boolean; settings: Partial<Settings>; logout: string | null; assistant?: AssistantInfo };
+type Me = { user: User; canEdit: boolean; canPublish: boolean; canExport: boolean; canSharedAccount: boolean; canAi: boolean; canAdmin: boolean; logout: string | null; assistant?: AssistantInfo };
 const params = new URLSearchParams(location.search);
 
 /**
@@ -47,17 +46,16 @@ async function sharePage(id: string, me: Me) {
   if (!opened) return;
   const engine = await createEngine({
     config: shareConfig(opened), source: createHttpSource({ baseUrl: './api/data', headers, fetch: fetchWithLogin }),
-    user: me.user, canEdit: false, canExport: me.canExport, settings: me.settings, live: false, layout: { sidebar: false, assistant: false }
+    user: me.user, canEdit: false, canExport: me.canExport, live: false, layout: { sidebar: false, assistant: false }
   }, SHARE_BOARD);
   const s = opened.share, prefs = await createHttpStore(http).loadPrefs().catch(() => null);
   if (prefs?.theme) engine.state.theme = prefs.theme;
   // 打开时用分享时的条件；快捷区间（本月、近 30 天……）按打开时的数据重新算
   await engine.run('set_query', { range: s.range.preset ? { preset: s.range.preset } : { from: s.range.from, to: s.range.to }, filters: s.filters }).catch(() => {});
   Object.assign(window, { anbi: engine });
-  document.title = `${s.title} · ANBI`;
   const fixed = theme === 'light' || theme === 'dark' ? (theme as ThemeMode) : undefined;
   createRoot(document.getElementById('root')!).render(
-    <Anbi engine={engine} brand="ANBI" tag="分享" theme={fixed} share={{ text: s.text, expiresAt: s.expiresAt, embed, ...(s.board && { open: `./#${encodeURIComponent(s.board)}` }) }} />
+    <Anbi engine={engine} tag="分享" theme={fixed} share={{ text: s.text, expiresAt: s.expiresAt, embed, ...(s.board && { open: `./#${encodeURIComponent(s.board)}` }) }} />
   );
 }
 
@@ -73,7 +71,7 @@ async function main() {
   const engine = await createEngine({
     store: createHttpStore({ baseUrl: './api', headers, fetch: fetchWithLogin }),
     source: createHttpSource({ baseUrl: './api/data', headers, fetch: fetchWithLogin }),
-    user: me.user, canEdit: me.canEdit, canPublish: me.canPublish, canExport: me.canExport, canSharedAccount: me.canSharedAccount, settings: me.settings,
+    user: me.user, canEdit: me.canEdit, canPublish: me.canPublish, canExport: me.canExport, canSharedAccount: me.canSharedAccount, canAdmin: me.canAdmin,
     layout: { sidebar: innerWidth > 900, assistant: false }
   }, dash);
   // 草稿链接（AI 建完看板给的）：?draft=1#<看板 id>，有编辑权限的人打开后直接看草稿
@@ -86,7 +84,7 @@ async function main() {
     />
   );
   // connect：目录底部“AI 接入”里给出 MCP、OpenAPI、工具接口的地址和一键复制的命令
-  createRoot(document.getElementById('root')!).render(<Anbi engine={engine} brand="ANBI" tag="示例数据" assistant={assistant} topExtra={me.logout && <button className="btn" onClick={() => location.assign(`./api${me.logout}`)}>退出登录</button>} connect={me.canAi ? { api: './api', ask: !!me.assistant } : undefined} />);
+  createRoot(document.getElementById('root')!).render(<Anbi engine={engine} tag="示例数据" assistant={assistant} topExtra={me.logout && <button className="btn" onClick={() => location.assign(`./api${me.logout}`)}>退出登录</button>} connect={me.canAi ? { api: './api', ask: !!me.assistant } : undefined} />);
 }
 
 main().catch(e => {

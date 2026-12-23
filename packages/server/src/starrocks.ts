@@ -5,7 +5,7 @@
 //   - 用完就断开，绝不放回连接池：切换过身份的连接不能给下一个人用（#81876）
 //   - 切换身份失败就不查，绝不退回服务账号
 // 不依赖具体驱动，connect 传 mysql2/promise 的 createConnection 即可。
-import type { Row, User } from '@anbi/core';
+import { DEFAULT_SETTINGS, type Row, type Settings, type User } from '@anbi/core';
 import type { QueryCtx } from './data';
 import { explainError, isLinkError, QueryError } from './query-error';
 
@@ -38,19 +38,14 @@ export interface StarRocksOptions {
   account?(user: User): StarRocksAccount | string | null | undefined;
   /** 允许启用的角色。不填时启用本人的全部业务角色，系统管理角色一律不启用。数据范围角色（scope_all、scope_all_*）总是启用 */
   roles?: string[];
-  /** 单次查询最长多少秒，默认 60 */
-  timeout?: number;
   /** 一次最多返回多少行，默认 100000 */
   maxRows?: number;
   connectTimeout?: number;
-  /** 全部查询同时执行多少个，默认 16；每个人同时多少个，默认 4 */
-  concurrency?: number;
-  perUser?: number;
   /** 最多多少个在排队，默认 200；最多排多久（毫秒），默认 30 秒 */
   maxQueue?: number;
   queueTimeout?: number;
-  /** 没有权限时告诉他去哪申请 */
-  applyUrl?: string;
+  /** 现在生效的系统设置（repo.settings）。每次用时取，管理员改了马上生效 */
+  settings?(): Settings;
 }
 
 const USER_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/, HOST_RE = /^[A-Za-z0-9_.%:-]{1,255}$/, ROLE_RE = /^[A-Za-z0-9_]{1,64}$/;
@@ -74,19 +69,19 @@ interface Waiter { who: string; go(): void }
 export function createStarRocks(o: StarRocksOptions) {
   const fes = o.fe.map(x => { const [host, port = '9030'] = x.trim().split(':'); return { host, port: Number(port), badAt: 0, error: '' }; }).filter(x => x.host);
   if (!fes.length) throw new Error('没有配置 StarRocks 的 FE 地址');
-  const max = o.concurrency ?? 16, each = o.perUser ?? 4, maxQueue = o.maxQueue ?? 200, queueMs = o.queueTimeout ?? 30_000, seconds = o.timeout ?? 60, connectMs = o.connectTimeout ?? 5000, limit = o.maxRows ?? 100_000;
+  const conf = o.settings ?? (() => DEFAULT_SETTINGS), maxQueue = o.maxQueue ?? 200, queueMs = o.queueTimeout ?? 30_000, connectMs = o.connectTimeout ?? 5000, limit = o.maxRows ?? 100_000;
   const waiting: Waiter[] = [], mine = new Map<string, number>();
   let running = 0;
 
   // ———— 排队：总数和每个人都有上限，一个人开很多图不会占满全部名额 ————
-  const free = (who: string) => running < max && (mine.get(who) ?? 0) < each;
+  const free = (who: string) => running < conf().queryConcurrency && (mine.get(who) ?? 0) < conf().queryPerUser;
   const take = (who: string) => { running++; mine.set(who, (mine.get(who) ?? 0) + 1); };
   function release(who: string) {
     running--;
     const n = mine.get(who)! - 1;
     n ? mine.set(who, n) : mine.delete(who);
     // 按先来后到，跳过自己名额已满的人
-    for (let i = 0; i < waiting.length && running < max;) free(waiting[i].who) ? waiting.splice(i, 1)[0].go() : i++;
+    for (let i = 0; i < waiting.length && running < conf().queryConcurrency;) free(waiting[i].who) ? waiting.splice(i, 1)[0].go() : i++;
   }
   const enter = (who: string, signal?: AbortSignal) => new Promise<void>((ok, no) => {
     if (signal?.aborted) return no(cancelled());
@@ -123,7 +118,7 @@ export function createStarRocks(o: StarRocksOptions) {
     if (!USER_RE.test(user) || !HOST_RE.test(host) || user === o.service.user) throw new QueryError('no_account', pub ? '公共账号的名字不对，请联系管理员检查配置' : '你还没有 StarRocks 账号，不能查数。请联系数据平台开通');
     return { who, login: o.service, as: { user, host } };
   }
-  async function session(c: StarRocksConnection, as?: Required<StarRocksAccount>) {
+  async function session(c: StarRocksConnection, seconds: number, as?: Required<StarRocksAccount>) {
     if (as) {
       await c.query(`EXECUTE AS '${as.user}'@'${as.host}' WITH NO REVERT`);
       const grants = await rowsOf(c, 'SHOW GRANTS').catch(e => { if (isLinkError(e)) throw e; return null; });
@@ -146,7 +141,7 @@ export function createStarRocks(o: StarRocksOptions) {
   }
 
   async function execute(sql: string, ctx: Pick<QueryCtx, 'user' | 'as'> & Partial<QueryCtx>): Promise<Row[]> {
-    const me = identity(ctx), who = ctx.user.id, signal = ctx.signal, text = `${sqlTag({ qid: '', purpose: 'query', ...ctx })}\n${sql}`;
+    const me = identity(ctx), who = ctx.user.id, signal = ctx.signal, { queryTimeout: seconds, applyUrl } = conf(), text = `${sqlTag({ qid: '', purpose: 'query', ...ctx })}\n${sql}`;
     await enter(who, signal);
     const cleanup: Promise<unknown>[] = [];
     try {
@@ -156,7 +151,7 @@ export function createStarRocks(o: StarRocksOptions) {
         let c: StarRocksConnection | undefined, off = () => {}, t: ReturnType<typeof setTimeout> | undefined, sent = false, dead = false;
         const live = async () => {
           c = await open(f, me.login).catch(e => { throw isLinkError(e) ? e : new QueryError('down', 'ANBI 登录 StarRocks 失败，请联系管理员检查服务账号'); });
-          await session(c, me.as);
+          await session(c, seconds, me.as);
           if (dead) throw cancelled();
           sent = true;
           return rowsOf(c, text);
@@ -185,7 +180,7 @@ export function createStarRocks(o: StarRocksOptions) {
         }
       }
       throw last;
-    } catch (e) { throw explainError(e, { who: me.who, applyUrl: o.applyUrl, seconds }); }
+    } catch (e) { throw explainError(e, { who: me.who, applyUrl, seconds }); }
     // 名额等到 StarRocks 上真的停下来再让出去，否则反复切换条件会把集群压垮
     finally { cleanup.length ? void Promise.allSettled(cleanup).then(() => release(who)) : release(who); }
   }

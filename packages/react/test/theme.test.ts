@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Engine } from '@anbi/core';
+import { CHART_COLORS, colorVars, contrast as ratio, type Engine } from '@anbi/core';
 import { Anbi } from '../src/Anbi';
 import { charts, contrast, readable } from '../src/widgets/charts';
 import { colorsFrom, type Colors } from '../src/theme';
@@ -32,6 +32,13 @@ describe('主题变量', () => {
     expect(missing, `深色主题缺少：${missing.join('、')}`).toEqual([]);
   });
 
+  test('配色换算用的内置颜色和样式表一致：原样填内置的颜色，主题几乎不变', () => {
+    expect(CHART_COLORS).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map(i => light[`s${i}`]));
+    expect(CHART_COLORS[0]).toBe(light.pri);
+    const v = colorVars({ accent: light.pri, colors: CHART_COLORS }, 'light');
+    expect([v.s1, v.s8, v.h3]).toEqual([light.s1, light.s8, light.h3]);
+    expect(ratio(v.pri, light.pri)).toBeLessThan(1.05);
+  });
   test('测试用的浅色主题和样式表一致', () => {
     expect(colorsOf(light)).toEqual(LIGHT);
   });

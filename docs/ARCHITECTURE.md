@@ -24,7 +24,7 @@ ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数�
 
 | 包 | 内容 | 依赖 |
 |---|---|---|
-| `@anbi/core` | 引擎、74 条命令、21 种组件的取数和校验、口径计算、SQL 生成、排版、检查规则、给 AI 的规则 `AI_GUIDE` | 无 |
+| `@anbi/core` | 引擎、76 条命令、21 种组件的取数和校验、口径计算、SQL 生成、排版、检查规则、给 AI 的规则 `AI_GUIDE` | 无 |
 | `@anbi/react` | `<Anbi>`：看板、查询条件、编辑界面、组件渲染、导出 | core、React、ECharts |
 | `@anbi/ai` | `<Assistant>` 面板、`Agent` 接口、OpenAI 兼容和 Claude 两个适配器 | core、react；Claude 适配器另用 Anthropic SDK |
 | `@anbi/server` | 配置库、HTTP 接口、查询、对接、MCP、分享、问数、监控 | core、ai、Node 自带模块 |
@@ -34,10 +34,10 @@ ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数�
 ## 引擎和命令
 
 - **状态分两份**：`engine.conf` 是配置（目录、草稿、已发布的看板、数据集）；`engine.state` 是查看状态（当前看板、条件、联动、下钻、排序），不保存。
-- **命令分三类**：读取 22 条、查看 18 条、编辑 34 条。只对界面有意义的 8 条（`ui: true`，如切主题、导出）不给服务端的 AI。
+- **命令分三类**：读取 23 条、查看 18 条、编辑 35 条。只对界面有意义的 8 条（`ui: true`，如切主题、导出）不给服务端的 AI。
 - **执行**：按参数格式校验 → 检查权限 → 在配置副本上改 → 整体校验 → 生效，记一条可撤销的修改。报错写清楚可用的取值，如“没有维度 x。可用：area、province…”，AI 能自己改对。
 - **级别**：删除、发布、整体回退等标为危险，AI 只有在用户明确要求时才用。
-- **给模型的工具清单**：66 条里用得少的 32 条合成一个 `run_command`，清单从 2.8 万字符减到 1.8 万；结果写成省字数的样子，太长时截断并说明怎么取剩下的。清单里不放字段名，内容稳定，能命中提示词缓存。
+- **给模型的工具清单**：68 条里用得少的 34 条合成一个 `run_command`，清单从 2.8 万字符减到 1.8 万；结果写成省字数的样子，太长时截断并说明怎么取剩下的。清单里不放字段名，内容稳定，能命中提示词缓存。
 - **规则说明**：`AI_GUIDE` 由页面助手和 MCP 共用；`skills/anbi-report/` 讲得更细，按步骤读。测试会核对里面提到的命令、参数、组件都真实存在。
 
 ## 配置库与版本管理
@@ -50,6 +50,7 @@ ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数�
 | `dashboard:<id>` | 看板草稿 |
 | `published:<id>` | 看板已发布的内容。发布就是把草稿复制过来 |
 | `dataset:<id>` | 数据集：表或 SQL、日期列、维度、指标 |
+| `settings:main` | 系统设置里改过的项，没改的用默认值 |
 
 每个文档各有版本号，改一个看板只提交这一个文档，两个人改不同的看板互不影响。看板和目录的编号是随机的，两个人同时新建不会撞。没有编辑权限的人从服务端只拿到已发布的看板。
 
@@ -66,8 +67,28 @@ ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数�
 - **每次修改**都留一版：谁、人还是 AI、改了什么。可以和现在对比，恢复到任意一版。
 - **发布记录**：每次发布的内容和说明，可以换回以前发布的版本。
 - **回收站**：删掉的看板、数据集，恢复后是删除前的样子。
-- **全部快照**：给此刻的全部配置记一个名字，改坏了整体回到那时。
+- **全部快照**：给此刻的全部看板、数据集和目录记一个名字，改坏了整体回到那时。系统设置不在里面，单独恢复。
 - 恢复本身也是一次修改，可以撤销。每次提交同时写一条审计。
+
+### 系统设置
+
+管理员在目录底部的“系统设置”里改，或让 AI 用 `update_settings` 改。改了马上对所有人生效，不用重启，也不用发版；和看板一样有历史，能撤销、能恢复。
+
+| 分组 | 能设什么 |
+|---|---|
+| 外观 | 产品名、默认主题、涨跌颜色、主题色、图表配色、水印 |
+| 看板默认 | 默认时间、默认查询条件 |
+| 链接和嵌入 | 看板里能打开的网站、能嵌入看板的网站、数据权限申请地址 |
+| 分享和导出 | 一次最多导出多少行、分享链接最长有效几天 |
+| AI | 业务说明、模型 |
+| 查询和运行 | 查询超时、并发、每人并发、结果保留多久、每人每分钟请求数、登录保持多久、访问记录留多久 |
+| 检查规则 | 每条规则算多严重、查不查 |
+
+- 每一项的名称、说明、默认值、取值范围只写在 `core/src/settings.ts`。校验、命令参数、设置界面都从这里来，加一项只改这一处，再在用到的地方读。
+- 服务端每次用时取 `repo.settings()`，不在启动时记住。别的副本改了，最多 2 秒跟上。
+- 只给主题色和图表颜色，深浅两种主题要用的整套颜色由 `core/src/color.ts` 换算，保证文字和图形看得清。
+- 连接地址、账号、密钥不放这里：登录的人都读得到这份设置。它们在环境变量里。
+- 能进页面的网站写在浏览器的安全策略里，页面打开时就定了：新加网站后，已经打开的页面要刷新一次。
 
 ### 数据库表
 
@@ -100,17 +121,18 @@ ANBI 是替代现有 BI 的看板产品，只做可视化：看板搭建、数�
 
 ```ts
 const repo = await createRepo(mysqlDb(pool));             // 或 openSqlite('/data/anbi.db')
-const sr = createStarRocks({ fe: ['fe1:9030', 'fe2:9030'], connect: mysql.createConnection, service, platform });
-const data = createDataService(repo, { execute: sr.execute, meta, dict, scope });   // 见“对接数据平台”
+const { settings } = repo;                                 // 现在生效的系统设置，每次用时取
+const sr = createStarRocks({ fe: ['fe1:9030', 'fe2:9030'], connect: mysql.createConnection, service, platform, settings });
+const data = createDataService(repo, { execute: sr.execute, meta, dict, scope, settings });   // 见“对接数据平台”
 const api = createApi({
-  repo, data, settings,
+  repo, data,
   auth: req => userFromSession(req),                        // 返回 null → 401
   authorize: (user, action) => action === 'ai' || isEditor(user),  // 谁能做什么，见“权限”
   visible: menu.visible,                                    // 可选：能看哪些看板
   llm: { protocol: 'openai', upstream: 'https://llm-gateway.example.com/v1', apiKey: process.env.LLM_KEY, model: 'qwen-plus' },  // 可选：页面助手的模型转发，也用于服务端问数
   pageUrl: 'https://bi.example.com/'                        // 可选：分享链接的页面地址，默认是接口地址的上一级
 });
-const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、接口、安全头、优雅退出
+const http = await serve({ api, settings, root: '/app/dist', port: 8080 });  // 页面、接口、安全头、优雅退出
 ```
 
 完整的生产拼装在 `examples/sales-demo/server/production.ts`：MySQL、StarRocks、公司 IAM、菜单、访问记录、健康检查都从环境变量接上。
@@ -120,7 +142,7 @@ const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、�
 | 路由 | 用途 |
 |---|---|
 | `GET /health`、`GET /ready`、`GET /metrics` | 进程活着没有；能不能接请求；运行指标（见“健康检查和指标”） |
-| `GET /me` | 当前用户、能做什么（编辑、发布、导出、设公共账号、AI、管理）、全局设置、退出登录的地址 |
+| `GET /me` | 当前用户、能做什么（编辑、发布、导出、设公共账号、AI、管理）、退出登录的地址 |
 | `GET /auth/login`、`/auth/callback`、`/auth/logout` | 页面登录（配置了 `login` 时） |
 | `GET /config`、`POST /config/commit` | 配置快照；提交改动（乐观锁 409、校验 422、无权限 403） |
 | `GET /config/history`、`/config/version`、`/config/deleted`、`GET|POST /config/releases`、`/config/audit` | 历史、某个版本、回收站、全部快照、审计 |
@@ -321,7 +343,7 @@ const http = await serve({ api, root: '/app/dist', port: 8080 });  // 页面、�
 claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Authorization: Bearer <令牌>"
 ```
 
-- 对外的名称是“ANBI”。实现了 `initialize`（协议版本协商，`instructions` 是 `AI_GUIDE`，分配 `Mcp-Session-Id`）、`tools/list`（分页）、`tools/call`、`prompts`（做一张报表、检查一张报表、核对数字）、`resources`（组件说明、数据集说明、看板定义）、`ping`；`GET /mcp` 是事件流，工具有变化时通知客户端。支持协议版本 2025-11-25、2025-06-18、2025-03-26。
+- 对外的名称是系统设置里的产品名。实现了 `initialize`（协议版本协商，`instructions` 是 `AI_GUIDE` 加系统设置里的业务说明，分配 `Mcp-Session-Id`）、`tools/list`（分页）、`tools/call`、`prompts`（做一张报表、检查一张报表、核对数字）、`resources`（组件说明、数据集说明、看板定义）、`ping`；`GET /mcp` 是事件流，工具有变化时通知客户端。支持协议版本 2025-11-25、2025-06-18、2025-03-26。
 - 工具就是引擎命令（去掉 `ui` 命令；没有编辑权限的用户只拿到查看类工具），名称后标明只读、修改还是危险，带 `readOnlyHint`、`destructiveHint`、`idempotentHint`。
 - 修改类工具和 `open_dashboard` 的结果带 `board: { id, title, status, url }`。没发布的给草稿链接 `?draft=1#<看板 id>`，有编辑权限的人打开就能看草稿。
 - 每个 MCP 会话在服务端有一个无界面引擎（`createSessions`）：有自己的当前看板和条件，配置直接读写配置库。状态存在库里，落到哪个副本都能接着做；同一会话的调用排队执行；修改类调用等到写进配置库才返回，保存冲突作为错误返回给 AI（“XX 刚被谁修改过”），它重新读取后再改。会话空闲 2 小时作废。
@@ -333,7 +355,7 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 手机 App 和别的系统不想自己接模型时，问题交给我们答：MCP 的 `ask` 工具，或 `POST /api/tools/ask`（配置了 `llm` 才提供）。
 
 - 参数 `{ question, conversation?, expires_days?, timeout_seconds? }`，返回 `{ text, conversation, turn, basis, shares: [{ title, url, embed, expires_at }] }`；`basis` 是回答依据的每次查询（数据集、指标、条件）。MCP 里 `text` 放在 `content`，整个对象放在 `structuredContent`。
-- 服务端为每个对话开一个只读、无界面的会话引擎（`ask:<对话 id>`），工具只有查看类命令和 `share`；用和页面助手同一个适配器（按 `llm.protocol` 动态加载），系统提示词是 `AI_GUIDE` + `ASK_PROMPT` + 接入方的 `llm.instructions`（业务口径）。
+- 服务端为每个对话开一个只读、无界面的会话引擎（`ask:<对话 id>`），工具只有查看类命令和 `share`；用和页面助手同一个适配器（按 `llm.protocol` 动态加载），系统提示词是 `AI_GUIDE` + `ASK_PROMPT` + 系统设置里的业务说明。
 - `ASK_PROMPT` 要求：先查数再下结论；已有看板或组件能回答时分享它，否则用 1–4 个组件生成结果页；结论用纯文本，最后一行给出链接。
 - 对话属于发起人，别人传同一个 `conversation` 返回 403；一天内都能接着问，对话太长时之前的只带文字；同一对话的提问排队，超时返回 504，客户端断开或取消时立刻停下。
 - 数据按提问人的身份查，和页面上一样受 StarRocks 权限控制。
@@ -343,9 +365,9 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 `share` 命令（read 类，只读用户和 AI 都能用）把三种东西变成链接：整个看板（带当前条件）、单个组件（`widget`）、问数结果（`charts` + `dataset` + `text`）。
 
 - 链接只存定义和条件，不存数据：打开时按打开人的身份实时查。看板和组件的分享引用看板本身，看板改了跟着变。
-- `expires_days`（1–3650）设有效期，不传为永久。返回 `{ id, title, url, embed, expires_at }`；`url` 是页面地址加 `?s=<id>`，`embed` 是 iframe 代码（地址加 `embed=1`）。
+- `expires_days`（1–3650）设有效期，不传为永久；系统设置了上限时按上限。返回 `{ id, title, url, embed, expires_at }`；`url` 是页面地址加 `?s=<id>`，`embed` 是 iframe 代码（地址加 `embed=1`）。
 - 页面打开 `?s=` 时：`openShare` 取分享，`shareConfig` 转成只有一个看板的配置，引擎只读、不显示目录和助手；`<Anbi share={{ text, expiresAt, embed, open }}>` 在标题下显示结论和有效期。
-- `embed=1` 时不显示顶栏，内容高度变化时向父页面发 `postMessage({ type: 'anbi:height', height })`。被别的网站嵌入要在 `ANBI_FRAME` 里放行。
+- `embed=1` 时不显示顶栏，内容高度变化时向父页面发 `postMessage({ type: 'anbi:height', height })`。被别的网站嵌入，要先在系统设置里加上那个网站。
 - 界面入口：看板标题栏和组件菜单的“分享”，弹窗里选有效期，复制链接或嵌入代码。
 
 ### REST、Agent 平台
@@ -359,7 +381,7 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 - 面板列出每一步做了什么，展开能看参数、查到的数和 SQL。改了看板后给“看草稿”“撤销这一轮”“发布”。可以中途停止、出错重试。输入 @ 选组件或看板。示例问题和追问按当前看板生成。
 - **和看板联动**：组件菜单的“AI 解读”、联动后的“让 AI 分析”把当前内容交给助手（`useUI().ask`）；助手用同一批命令改条件、联动、改组件。
 - **跟着看别人改**：别人或 AI 提交后，页面提示是谁，当前看板上变了的组件滚动到可见并闪一下。
-- 系统提示词 = `AI_GUIDE` + 回答方式 + 接入方的业务口径（`instructions`）；每轮附上当前界面状态。提示词和工具清单不变，能命中缓存。
+- 系统提示词 = `AI_GUIDE` + 回答方式 + 系统设置里的业务说明；每轮附上当前界面状态。提示词和工具清单不变，能命中缓存。管理员换了模型或业务说明，下一句就用新的，之前的对话以文字带过去。
 - **不绑定模型**。适配器只管“调模型 → 执行工具 → 再调模型”，配置了哪种就加载哪个：
   - `@anbi/ai/openai`：通义千问、DeepSeek、智谱 GLM、Kimi、vLLM、Ollama 和多数公司网关。只用 `fetch`，各家特有的开关放 `extraBody`。
   - `@anbi/ai/claude`：用 Anthropic SDK，默认开启拒答后自动换模型，网关不支持时传 `fallbacks: false`。
@@ -372,7 +394,7 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 
 | 在哪里 | 能做什么 |
 |---|---|
-| 左侧“看板目录” | 新建、改名、排序、移动、复制、删除看板和文件夹；数据集、历史版本、AI 接入 |
+| 左侧“看板目录” | 新建、改名、排序、移动、复制、删除看板和文件夹；数据集、历史版本、AI 接入、系统设置（管理员） |
 | 左侧“组件库” | 拖到画布上，或点一下直接添加；也可以自己挑字段 |
 | 画布 | 拖动、改大小、框选、对齐、复制粘贴、方向键微调；双击组件打开编辑器 |
 | 选中后的工具条 | 编辑、复制、删除、对齐、批量改数据集和样式、置前置后 |
@@ -392,9 +414,8 @@ claude mcp add --transport http anbi http://<部署地址>/api/mcp --header "Aut
 | 模型 | `createApi({ llm })` 转发；别的接口格式实现 `Agent`（`send`、`reset`、`label`） |
 | 命令 | `createEngine({ commands })`、`createApi({ commands })`，自动出现在工具清单和 MCP 里 |
 | 组件类型 | `createEngine({ widgetTypes })` 定义取数和校验，`registerRenderer(类型, …)` 定义画法；图表用 `chartRenderer(生成配置的函数)`，打印和导出会按纸张重画。服务端 `createRepo`、`createApi` 要传同一份类型 |
-| 导出 | `<Anbi download>` 换下载方式；`settings.exportLimit`、`settings.watermark` |
-| 嵌入网页和外部图片 | `settings.embedHosts` 允许的域名 |
-| 外观 | 覆盖 `.anbi` 上的 CSS 变量，深色另有一组；`<Anbi theme>` 固定主题 |
+| 导出 | `<Anbi download>` 换下载方式 |
+| 外观 | 颜色在系统设置里改；其他的覆盖 `.anbi` 上的 CSS 变量，深色另有一组；`<Anbi theme>` 固定主题 |
 
 数据集约定：拆成几组的维度（`series`、`cols`）要写明固定取值，最多 8 个；字段编号是语义名，`column` 指向物理列；日、周、月、季、年由日期列自动生成，不用声明。
 
@@ -409,12 +430,12 @@ ANBI_MODE=production node examples/sales-demo/dist-server/main.js         # 生�
 docker build -f deploy/Dockerfile -t <仓库>/anbi:<版本> .                  # 镜像，默认就是生产模式
 ```
 
-- 全部环境变量和说明在 `deploy/env.example`。生产模式缺了哪些，启动时一次列全。启动目录下有 `.env.local` 时读进来（已经设置的环境变量优先）。
+- 环境变量只管地址、账号、密钥和部署方式，全部说明在 `deploy/env.example`；其余的在[系统设置](#系统设置)里改，不用重启。生产模式缺了哪些，启动时一次列全。启动目录下有 `.env.local` 时读进来（已经设置的环境变量优先）。
 - `dist-server/main.js` 已经把工作区里的包打进去，运行时只依赖 Node 自带模块；生产模式另要 `mysql2`，镜像里已经装好。
 - 页面和接口在同一个地址下，可以挂在子路径里（`ANBI_PUBLIC_URL=https://bi.example.com/anbi/`），代理原样转发，不要去掉路径。代理要传 `X-Forwarded-For`；`/api/config/events` 和 `/api/llm` 是流式返回，不要缓冲，空闲超时大于 30 秒。
 - 探针：存活用 `/health`，就绪用 `/ready`，都直接访问容器端口。
 - 退出：收到 SIGTERM 后 `/ready` 先变成 503，5 秒后（`ANBI_DRAIN_MS`）停收新请求、断开推送（页面自动连到别的副本），等在途请求做完（最多 30 秒），写完访问记录、关库再退出。编排平台的等待时间设成 45 秒以上。
-- 静态资源：`/assets/*` 长缓存（文件名带哈希），其余 `no-cache`，没有扩展名的地址回退到 `index.html`。页面带内容安全策略：脚本只认自己的文件，能嵌本系统的站点由 `ANBI_FRAME` 决定。
+- 静态资源：`/assets/*` 长缓存（文件名带哈希），其余 `no-cache`，没有扩展名的地址回退到 `index.html`。页面带内容安全策略：脚本只认自己的文件，能打开和能嵌入的网站按系统设置来。
 - 演示模式首次启动时写入示例看板；生产模式从空库开始，由管理员、业务人员或 AI 在界面 / 接口上创建。
 
 ## 已知限制

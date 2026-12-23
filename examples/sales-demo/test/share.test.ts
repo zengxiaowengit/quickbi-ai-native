@@ -84,7 +84,7 @@ describe('分享', () => {
     const v = await createEngine({ config: shareConfig(o), source, canEdit: false, live: false }, SHARE_BOARD);
     await v.run('set_query', { range: { from: o.share.range.from, to: o.share.range.to }, filters: o.share.filters });
     expect(v.board().widgets.map(w => w.id)).toEqual(['area']);
-    expect(v.state.filters).toEqual([{ field: 'type', values: ['办公用品'] }]);
+    expect(v.state.filters).toMatchObject([{ field: 'type', values: ['办公用品'] }]);
     expect(v.tools().some(t => t.name === 'add_widget')).toBe(false);
     const d = await v.widgetData(v.widget('area'));
     expect(d.rows.length).toBeGreaterThan(0);

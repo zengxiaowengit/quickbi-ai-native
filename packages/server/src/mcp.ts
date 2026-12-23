@@ -3,7 +3,7 @@
 //   tools      常用命令直接列出；用得少的通过 run_command 按名调用，工具清单短一半，按原名直接调用也行
 //   prompts    现成的流程：做报表、检查、核对数字
 //   resources  数据集说明、看板定义、组件写法，读了就能照着写
-import { AI_GUIDE, AI_PROMPTS, BIError, errorForModel, fail, forModel, layerTools, LEVEL_NAME, unwrapCall, type Engine, type Tool, type User } from '@anbi/core';
+import { AI_GUIDE, AI_PROMPTS, BIError, errorForModel, fail, forModel, layerTools, LEVEL_NAME, unwrapCall, type Engine, type Settings, type Tool, type User } from '@anbi/core';
 import type { ServerResponse } from 'node:http';
 import type { AskResult } from './ask';
 import type { Repo } from './repo';
@@ -17,7 +17,9 @@ const PAGE = 100;
 interface RpcReq { jsonrpc: '2.0'; id?: string | number | null; method: string; params?: any }
 type RpcRes = { jsonrpc: '2.0'; id: string | number | null; result?: unknown; error?: { code: number; message: string } };
 
-const INSTRUCTIONS = `${AI_GUIDE}
+/** 给外部 AI 的规则说明，后面跟着管理员写的业务说明 */
+export const guideOf = (s: Settings, more = '') => `${AI_GUIDE}${more}${s.aiNotes && `\n\n业务说明\n${s.aiNotes}`}`;
+const CONNECTOR = `
 
 通过连接器使用时
 - 会话记着当前看板和查询条件：先 open_dashboard 打开要看或要改的看板。
@@ -47,7 +49,7 @@ function page<T>(items: T[], key: string, cursor: unknown) {
 }
 
 interface McpContext {
-  user: User; session: string; sessions: Sessions; titles: Record<string, { kind: string; title: string }>; version: string; page?: string;
+  user: User; settings: Settings; session: string; sessions: Sessions; titles: Record<string, { kind: string; title: string }>; version: string; page?: string;
   /** 请求断开时中止 */
   signal?: AbortSignal;
   /** 服务端问数（配置了模型时才有） */
@@ -105,8 +107,8 @@ export async function handleMcp(msg: RpcReq, ctx: McpContext): Promise<RpcRes | 
       case 'initialize': return ok({
         protocolVersion: MCP_VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : MCP_VERSIONS[0],
         capabilities: { tools: { listChanged: true }, prompts: { listChanged: false }, resources: { listChanged: true, subscribe: false } },
-        serverInfo: { name: 'anbi', title: '星图', version: ctx.version, description: '公司的数据看板和报表（ANBI）：查数、做报表、检查和核对数字，人和 AI 用的是同一张看板' },
-        instructions: INSTRUCTIONS
+        serverInfo: { name: 'anbi', title: ctx.settings.brand, version: ctx.version, description: '公司的数据看板和报表（ANBI）：查数、做报表、检查和核对数字，人和 AI 用的是同一张看板' },
+        instructions: guideOf(ctx.settings, CONNECTOR)
       });
       case 'ping': return ok({});
       case 'tools/list': return ok(page([...(ctx.ask ? [ctx.ask.tool] : []), ...layerTools(await ctx.sessions.tools(ctx.user))].map(mcpTool), 'tools', p.cursor));

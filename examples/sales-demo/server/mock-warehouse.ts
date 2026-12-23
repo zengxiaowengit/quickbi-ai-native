@@ -239,5 +239,5 @@ type Lookup = (id: string) => Dataset | undefined;
 export function createMockSource(datasets: Dataset | Record<string, Dataset> | Lookup, o: MockOptions & Partial<DataServiceOptions> & { user?: User } = {}): Required<DataSource> {
   const map = typeof datasets === 'function' ? new Proxy({}, { get: (_t, k) => datasets(String(k)), getOwnPropertyDescriptor: (_t, k) => { const v = datasets(String(k)); return v && { value: v, enumerable: true, configurable: true }; } }) : 'id' in datasets && typeof datasets.id === 'string' ? { [datasets.id]: datasets as Dataset } : (datasets as Record<string, Dataset>);
   const config = { menu: [], dashboards: {}, published: {}, datasets: map as Record<string, Dataset> }, execute = createMockExecute(o);
-  return createDataService({ load: async () => ({ config, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, cacheTtl: 0, ...o }).forUser(o.user ?? { id: 'demo', name: '示例用户' });
+  return createDataService({ load: async () => ({ config, meta: {}, revision: 1 }), subscribe: () => () => {} }, { execute, dict: mockDict, ...o }).forUser(o.user ?? { id: 'demo', name: '示例用户' });
 }

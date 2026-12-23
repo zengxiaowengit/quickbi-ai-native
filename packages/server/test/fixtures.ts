@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { BIError, type BIConfig, type Dashboard, type Row, type User } from '@anbi/core';
+import { BIError, type BIConfig, type Dashboard, type Row, type Settings, type User } from '@anbi/core';
 import { createApi, createAudit, createDataService, createMetrics, createRepo, openSqlite, type ApiOptions, type MysqlPoolLike, type RepoOptions, type SqlDb, type SqlValue } from '../src';
 
 export const board = (title: string, o: Partial<Dashboard> = {}): Dashboard => ({ title, dataset: 'a', widgets: [{ id: 'w1', type: 'bar', title: '图', w: 6, dims: ['area'], measures: ['fee'] }], ...o });
@@ -77,12 +77,12 @@ export const roles: NonNullable<ApiOptions['authorize']> = (u, a) => (u.id === '
 export interface Reply { status: number; body: any; headers: Headers }
 
 /** 起一个副本：真实的 HTTP 服务 + 配置库 + 访问记录。身份从 x-user 头来，只在测试里这样用 */
-export async function replica(o: { db?: SqlDb; file?: string; repoOptions?: RepoOptions; onError?(e: unknown): void; execute?(sql: string): Promise<Row[]> } & Partial<Omit<ApiOptions, 'repo' | 'data'>> = {}) {
+export async function replica(o: { db?: SqlDb; file?: string; repoOptions?: RepoOptions; onError?(e: unknown): void; execute?(sql: string): Promise<Row[]>; settings?: Partial<Settings> } & Partial<Omit<ApiOptions, 'repo' | 'data'>> = {}) {
   const repo = await createRepo(o.db ?? openSqlite(o.file ?? ':memory:'), { poll: 20, ...o.repoOptions }), errors: unknown[] = [];
-  await repo.seed(conf());
+  await repo.seed({ ...conf(), ...(o.settings && { settings: o.settings }) });
   const onError = (e: unknown) => { errors.push(e); };
-  const audit = createAudit({ db: repo.db, flushMs: 10, sharedAccount: 'anbi_public', onError }), metrics = createMetrics();
-  const data = createDataService(repo, { execute: o.execute ?? execute, onQuery: r => { audit.onQuery(r); metrics.onQuery(r); } });
+  const audit = createAudit({ db: repo.db, flushMs: 10, sharedAccount: 'anbi_public', settings: repo.settings, onError }), metrics = createMetrics();
+  const data = createDataService(repo, { execute: o.execute ?? execute, settings: repo.settings, onQuery: r => { audit.onQuery(r); metrics.onQuery(r); } });
   const api = createApi({ repo, data, audit, metrics, authorize: roles, onError, auth: req => { const id = req.headers['x-user']; return typeof id === 'string' ? { id, name: id } : null; }, ...o });
   const server = createServer((q, s) => { void api(q, s, (q.url ?? '/').replace(/^\/api/, '') || '/'); });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));

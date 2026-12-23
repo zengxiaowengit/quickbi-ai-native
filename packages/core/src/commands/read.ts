@@ -1,15 +1,16 @@
 // 读取类命令：只返回数据，不改变页面，也不改配置。
 import { checkBoard } from '../check';
-import { docKey, parseKey } from '../docs';
+import { docKey, DOC_NAMES, isSingle, parseKey } from '../docs';
 import { describeSql, draftDataset } from '../draft';
 import { lineage, type LineageQuery } from '../lineage';
 import { derived, NATURE_NAME, TIME_AGG_NAME, timeAggOf } from '../measure';
 import { reconcile } from '../reconcile';
 import { A, B, I, N, O, S } from '../schema';
+import { SETTING_GROUPS, SETTING_KEYS, SETTINGS, settingsDiff } from '../settings';
 import { embedCode, MAX_SHARE_WIDGETS } from '../share';
 import { isActive } from '../sql';
 import { checkSql, tablesOf } from '../sql-check';
-import type { AccessRequest, Dashboard, Dataset, DocKind, Filter, Range, ShareBody, SortSpec, WidgetDef } from '../types';
+import type { AccessRequest, Dashboard, Dataset, DocKind, Filter, Range, Settings, ShareBody, SortSpec, WidgetDef } from '../types';
 import { clone, fail, list } from '../util';
 import { checkDataset, grainsOf, isTime, TABLE_RE } from '../validate';
 import { boardDiff, boardsUsing, DID, FILTERS, FILTERS_REF, keyOf, KIND, RANGE, RANGE_REF, round, TIME, title, usedSets, WID, WIDS, type CommandDef } from './shared';
@@ -227,15 +228,15 @@ export const readCommands: Record<string, CommandDef> = {
   list_versions: {
     kind: 'read', rare: true, board: false, title: '查看历史版本', desc: '历史版本（新的在前）：版本号、谁改的、人还是 AI、改了什么。默认当前看板。',
     params: O({ kind: KIND, id: S('看板或数据集 id；目录省略'), limit: I('条数', 1, 100) }),
-    say: (a, e) => a.kind === 'menu' ? '目录' : a.kind === 'dataset' ? a.id : `${title(e, a.id ?? e.state.dash)}${a.kind === 'published' ? '的发布记录' : ''}`,
+    say: (a, e) => a.kind && isSingle(a.kind) ? DOC_NAMES[a.kind as DocKind] : a.kind === 'dataset' ? a.id : `${title(e, a.id ?? e.state.dash)}${a.kind === 'published' ? '的发布记录' : ''}`,
     run: async (a: { kind?: DocKind; id?: string; limit?: number }, e) => ({ items: await e.store.history(keyOf(a.kind ?? 'dashboard', a.id, e), a.limit ?? 30) })
   },
   get_version: {
-    kind: 'read', rare: true, board: false, title: '读取历史版本', desc: '某个历史版本的完整内容；看板还给出和现在的差别。', params: O({ kind: KIND, id: S('看板或数据集 id；目录省略'), version: I('版本号', 1) }, ['version']),
+    kind: 'read', rare: true, board: false, title: '读取历史版本', desc: '某个历史版本的完整内容；看板和系统设置还给出和现在的差别。', params: O({ kind: KIND, id: S('看板或数据集 id；目录省略'), version: I('版本号', 1) }, ['version']),
     say: a => `版本 ${a.version}`,
     async run(a: { kind?: DocKind; id?: string; version: number }, e) {
       const k = keyOf(a.kind ?? 'dashboard', a.id, e), body = await e.store.version(k, a.version), { kind, id } = parseKey(k);
-      return { key: k, version: a.version, body, ...((kind === 'dashboard' || kind === 'published') && { diff: boardDiff(body as Dashboard | null, e.conf.dashboards[id] ?? null) }) };
+      return { key: k, version: a.version, body, ...((kind === 'dashboard' || kind === 'published') && { diff: boardDiff(body as Dashboard | null, e.conf.dashboards[id] ?? null) }), ...(kind === 'settings' && { diff: settingsDiff(body as Partial<Settings> | null, e.conf.settings).join('；') }) };
     }
   },
   list_deleted: {
@@ -247,13 +248,17 @@ export const readCommands: Record<string, CommandDef> = {
     run: async (_a, e) => ({ items: (await e.store.releases()).map(({ docs, ...r }) => ({ ...r, docs: Object.keys(docs).length })) })
   },
 
+  get_settings: {
+    kind: 'read', rare: true, admin: true, board: false, title: '查看系统设置', desc: '全公司生效的设置：每一项现在的值、默认值、说明。用 update_settings 改。', params: O(),
+    run: (_a, e) => SETTING_KEYS.map(k => { const d = SETTINGS[k]; return { key: k, group: SETTING_GROUPS[d.group], title: d.title, value: e.settings[k], ...(e.conf.settings && k in e.conf.settings && { default: d.init }), desc: d.desc }; })
+  },
   share: {
     kind: 'read', board: false, title: '分享',
     desc: '生成分享链接和 iframe 嵌入代码，手机、电脑都能打开，按打开人的权限实时查数。默认分享当前看板；widget 只分享一个组件；charts 生成问数结果页（结论 text 加几个图，不进目录）。条件默认用现在的。',
     params: O({
       title: S('标题，1–30 字'), text: S('结论，最多 500 字'), board: DID, widget: WID,
       dataset: S('charts 的数据集 id'), charts: A({ type: 'object' }, `1–${MAX_SHARE_WIDGETS} 个组件，写法同 add_widget 的 widget`),
-      range: RANGE_REF, filters: FILTERS_REF, expires_days: I('有效天数，不传为永久', 1, 3650)
+      range: RANGE_REF, filters: FILTERS_REF, expires_days: I('有效天数，不传为永久；系统设置了上限时按上限', 1, 3650)
     }),
     say: (a, e) => a.title ?? (a.board ?? (e.hasBoard() ? e.state.dash : '') ? title(e, a.board ?? e.state.dash) : ''),
     async run(a: { title?: string; text?: string; board?: string; widget?: string; dataset?: string; charts?: WidgetDef[]; range?: Range; filters?: Filter[]; expires_days?: number }, e) {
