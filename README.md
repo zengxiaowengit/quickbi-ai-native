@@ -11,7 +11,10 @@
 | 跑起来、接环境、接模型、上线 | [从 0 开始](docs/GETTING-STARTED.md) |
 | 怎么设计的、接口、表结构、部署细节 | [架构说明](docs/ARCHITECTURE.md) |
 | 示例怎么用，接入方要提供什么 | [示例说明](examples/sales-demo/README.md) |
-| 接下来做什么：空间、角色、权限、推广步骤 | [融合产品方案](docs/PRODUCT-PLAN.md)（待评审） |
+| 接下来做什么，怎么推广 | [融合产品方案](docs/PRODUCT-PLAN.md)（待评审） |
+| 空间、角色和权限的规则和设计 | [功能说明](docs/功能说明/空间和权限.md)、[权限执行设计](docs/版本/V0.1/详细设计/SPC-008-权限执行.md)（待评审） |
+| 点着看还没开发的功能 | [原型](prototype/README.md) |
+| 怎么一起干活 | [项目规则](CLAUDE.md)、[协作规范](docs/协作规范.md)、[提交规范](CONTRIBUTING.md) |
 | 除了看板还能放到哪里 | [产品形态](docs/PRODUCT-FORMS.md) |
 | 让 AI 按规范做报表 | [skills/anbi-report](skills/anbi-report/SKILL.md) |
 
@@ -53,6 +56,7 @@ packages/server    服务端：配置库、查询、登录和权限接入、MCP�
 examples/sales-demo   接入示例：演示数据、演示用户，以及生产环境的拼装 server/production.ts
 skills/anbi-report    给 AI 平台装的做报表技能
 deploy/               镜像和环境变量说明
+prototype/            还没开发的功能的可点原型，不进产品
 ```
 
 从这几个文件读起：
