@@ -1,8 +1,9 @@
 // SQL 数据集的写法检查：只能是一条 SELECT（可以带 WITH），SELECT 列表里不能有子查询，不能调用会改数据或读系统信息的语句。
-// 浏览器保存前提示、服务端保存时强制，用同一份。表有没有登记、能不能裁剪分区由服务端再查。
+// 浏览器保存前提示、服务端保存时强制，用同一份。查数时加行条件（sql-guard.ts）靠这里给出的表的位置，
+// 所以能绕开 FROM 读表、让表认不准的写法，在这里就拒绝。表有没有登记、能不能裁剪分区由服务端再查。
 import { fail } from './util';
 
-interface Tok { t: 'word' | 'str' | 'num' | 'p'; v: string; at: number }
+interface Tok { t: 'word' | 'str' | 'num' | 'p'; v: string; at: number; end: number }
 
 function scan(sql: string): Tok[] {
   const out: Tok[] = [];
@@ -18,24 +19,33 @@ function scan(sql: string): Tok[] {
       let j = i + 1;
       for (; j < sql.length; j++) { if (sql[j] === '\\') { j++; continue; } if (sql[j] === c) { if (sql[j + 1] === c) { j++; continue; } break; } }
       if (j >= sql.length) fail('SQL 的引号没有配对');
-      out.push({ t: 'str', v: sql.slice(i, j + 1), at: i }); i = j + 1; continue;
+      out.push({ t: 'str', v: sql.slice(i, j + 1), at: i, end: j + 1 }); i = j + 1; continue;
     }
-    if (c === '`') { const j = sql.indexOf('`', i + 1); if (j < 0) fail('SQL 的反引号没有配对'); out.push({ t: 'word', v: sql.slice(i + 1, j), at: i }); i = j + 1; continue; }
+    if (c === '`') { const j = sql.indexOf('`', i + 1); if (j < 0) fail('SQL 的反引号没有配对'); out.push({ t: 'word', v: sql.slice(i + 1, j), at: i, end: j + 1 }); i = j + 1; continue; }
     const w = /^[A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff$]*/.exec(sql.slice(i, i + 200));
-    if (w) { out.push({ t: 'word', v: w[0], at: i }); i += w[0].length; continue; }
+    if (w) { out.push({ t: 'word', v: w[0], at: i, end: i + w[0].length }); i += w[0].length; continue; }
     const n = /^\d+(\.\d+)?/.exec(sql.slice(i, i + 60));
-    if (n) { out.push({ t: 'num', v: n[0], at: i }); i += n[0].length; continue; }
-    out.push({ t: 'p', v: c, at: i }); i++;
+    if (n) { out.push({ t: 'num', v: n[0], at: i, end: i + n[0].length }); i += n[0].length; continue; }
+    out.push({ t: 'p', v: c, at: i, end: i + 1 }); i++;
   }
   return out;
 }
 const BANNED = new Set(['insert', 'update', 'delete', 'drop', 'alter', 'create', 'truncate', 'grant', 'revoke', 'set', 'execute', 'call', 'load', 'outfile', 'kill', 'admin', 'submit', 'export', 'refresh', 'cancel', 'install', 'use', 'files', 'sleep']);
-const JOINING = new Set(['join', 'left', 'right', 'inner', 'cross', 'full', 'semi', 'anti', 'lateral', 'on', 'using']);
+const JOINING = new Set(['join', 'left', 'right', 'inner', 'cross', 'full', 'semi', 'anti', 'natural', 'lateral', 'on', 'using']);
+/** 参数里写表名就能读到数据或元数据的函数：不经过 FROM，加不上行条件 */
+const READS_TABLE = /^(dict_mapping|dictionary_get|lookup_string|get_query_dump\w*|inspect_\w+)$/i;
+/** 表后面的这些写法会换掉读到的内容：指定分区、分片、历史版本、抽样 */
+const AFTER_TABLE = new Set(['partition', 'partitions', 'temporary', 'tablet', 'replica', 'sample', 'tablesample', 'for', 'before']);
+/** 库名前面写不写 default_catalog 是同一张表 */
+export const plainTable = (t: string) => t.replace(/^default_catalog\./, '');
+
 const CLAUSE = new Set(['where', 'group', 'having', 'order', 'limit', 'union', 'intersect', 'except', 'minus', 'qualify', 'window', 'on', 'using']);
 
 interface SqlInfo {
   /** 引用的物理表，库名.表名 */
   tables: string[];
+  /** 每一处物理表在 SQL 里的位置，按出现的顺序。alias：后面写了别名 */
+  refs: { table: string; at: number; end: number; alias: boolean }[];
   /** 最外层 SELECT 输出的列名；有 * 或没有别名的表达式时不全，star 为 true */
   columns: string[];
   star: boolean;
@@ -57,9 +67,10 @@ export function checkSql(sql: string): SqlInfo {
     // INSERT()、REPLACE() 这类同名函数可以用；SLEEP()、FILES() 不行
     if (BANNED.has(k) && ts[i - 1]?.v !== '.' && ts[i + 1]?.v !== '.' && kw(i - 1) !== 'as' && (ts[i + 1]?.v !== '(' || k === 'sleep' || k === 'files')) fail(`SQL 里不能用 ${t.v.toUpperCase()}`);
     if (t.v === '@') fail('SQL 里不能用变量（@）');
+    if (t.t === 'word' && ts[i + 1]?.v === '(' && READS_TABLE.test(t.v)) fail(`SQL 里不能用 ${t.v}()：它不经过 FROM 直接读表，行权限管不到。请改成 JOIN`);
     if (k === 'information_schema' || k === 'sys' || k === '_statistics_') if (ts[i + 1]?.v === '.') fail(`不能查系统库 ${t.v}`);
   });
-  const ctes = new Set<string>(), tables = new Set<string>();
+  const ctes = new Set<string>(), tables = new Set<string>(), refs: SqlInfo['refs'] = [], inFrom = new Set<number>();
   let columns: string[] = [], star = false, outer = true, union = false;
   /** 最外层 SELECT 的输出列（名称、开始、结束）和 FROM 里的别名；子查询、WITH 的别名记成 null */
   const items: [string, number, number][] = [], alias = new Map<string, string | null>();
@@ -114,12 +125,17 @@ export function checkSql(sql: string): SqlInfo {
         if (kw(i + 1) === 'select' || kw(i + 1) === 'with') { i = select(i + 1, false); if (ts[i]?.v !== ')') fail('括号没有配对'); i++; }
         else { i = from(i + 1, note); if (ts[i]?.v !== ')') fail('括号没有配对'); i++; }
       } else if (ts[i]?.t === 'word') {
-        let name = ts[i].v; i++;
-        while (ts[i]?.v === '.' && ts[i + 1]?.t === 'word') { name += '.' + ts[i + 1].v; i += 2; }
+        const start = i, parts = [ts[i].v]; i++;
+        while (ts[i]?.v === '.' && ts[i + 1]?.t === 'word') { parts.push(ts[i + 1].v); i += 2; }
+        const name = parts.join('.');
         if (ts[i]?.v === '(') { if (!/^(unnest|generate_series|table)$/i.test(name)) fail(`FROM 里不能用表函数 ${name}`); i = skip(i); }
-        else if (!ctes.has(name.toLowerCase())) {
-          if (!name.includes('.')) fail(`表 ${name} 要写全：库名.表名`);
-          tables.add(name); table = name;
+        else if (parts.length > 1 || !ctes.has(name.toLowerCase())) {
+          if (parts.some(p => !/^[\w\u4e00-\u9fff$]+$/.test(p))) fail(`表名 ${name} 里有特殊字符，应写成 库名.表名`);
+          if (parts.length < 2) fail(`表 ${name} 要写全：库名.表名`);
+          table = plainTable(name); tables.add(table); inFrom.add(start);
+          const own = kw(i) === 'as' ? i + 1 : i, alias = !AFTER_TABLE.has(kw(i)) && ts[own]?.t === 'word' && !CLAUSE.has(kw(own)) && !JOINING.has(kw(own)), next = alias ? own + 1 : i;
+          if (ts[next]?.v === '[' || AFTER_TABLE.has(kw(next))) fail(`表 ${name} 后面只能写别名，不能指定分区、分片、历史版本或提示`);
+          refs.push({ table, at: ts[start].at, end: ts[i - 1].end, alias });
         }
       } else fail(`FROM 后面应该是表名：${ts[i]?.v ?? '（结尾）'}`);
       if (note) { const j = kw(i) === 'as' ? i + 1 : i, k = kw(j), own = ts[j]?.t === 'word' && !CLAUSE.has(k) && !JOINING.has(k); if (own || table) alias.set((own ? ts[j].v : table!.split('.').at(-1)!).toLowerCase(), table); }
@@ -163,6 +179,12 @@ export function checkSql(sql: string): SqlInfo {
   const end = select(0, true);
   if (end < ts.length) fail('括号没有配对');
   if (!tables.size) fail('SQL 里没有用到任何表');
+  // 列写成 库名.表名.列名：加行条件时表换成子查询，这样的列就找不到了
+  ts.forEach((t, i) => {
+    if (t.t !== 'word' || ts[i - 1]?.v === '.' || inFrom.has(i)) return;
+    let name = t.v; for (let j = i; ts[j + 1]?.v === '.' && ts[j + 2]?.t === 'word'; j += 2) name += `.${ts[j + 2].v}`;
+    if (refs.some(r => plainTable(name).startsWith(`${r.table}.`))) fail(`列 ${name} 前面不要带库名，请给表起别名，写成 别名.列名`);
+  });
   const dup = columns.filter((c, i) => columns.indexOf(c) !== i);
   if (dup.length) fail(`输出的列名重复：${[...new Set(dup)].join('、')}，请用 AS 改名`);
   /** 输出列的来源：[别名.]列，或 函数([DISTINCT] [别名.]列)。没写别名时，只有一张表才能确定 */
@@ -172,7 +194,7 @@ export function checkSql(sql: string): SqlInfo {
     const table = c.length === 1 && c[0].t === 'word' ? only : c.length === 3 && c[1].v === '.' ? alias.get(c[0].v.toLowerCase()) : null;
     if (table && c.at(-1)!.t === 'word') source[name] = { table, column: c.at(-1)!.v, ...(call && { fn: `${x[0].v}${c.length < x.length - 3 ? ' distinct' : ''}`.toLowerCase() }) };
   }
-  return { tables: [...tables], columns, star, from: source };
+  return { tables: [...tables], refs, columns, star, from: source };
 }
 /** 数据集用到的物理表 */
-export const tablesOf = (ds: { table?: string; sql?: string }): string[] => { if (ds.table) return [ds.table]; try { return checkSql(ds.sql ?? '').tables; } catch { return []; } };
+export const tablesOf = (ds: { table?: string; sql?: string }): string[] => { if (ds.table) return [plainTable(ds.table)]; try { return checkSql(ds.sql ?? '').tables; } catch { return []; } };

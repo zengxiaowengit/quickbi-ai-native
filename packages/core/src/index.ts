@@ -13,7 +13,8 @@ export { COLS, GAP, ROW, MIN_W, MIN_H, MAX_H, snapX, snapY, overlaps, areaWidget
 export { boardControls, controlLabel, expandControl, inScope, mapField, mapFilter, type PlacedControl } from './controls';
 export { evalExpr, exprRefs, parseExpr } from './formula';
 export { additive, AGG_NAME, blockedReason, derived, expandMeasures, fillDerived, NATURE_NAME, refsOf, sumRows, TIME_AGG_NAME, timeAggOf } from './measure';
-export { checkSql, tablesOf } from './sql-check';
+export { checkSql, plainTable, tablesOf } from './sql-check';
+export { guardSql, MAX_GUARD_VALUES, type RowCond, type TableGuard } from './sql-guard';
 export { describeSql, draftDataset } from './draft';
 export { controlFields, lineage, widgetFields, type Lineage } from './lineage';
 export { builtinWidgets, calcList, CALC_NAME, hasData, type WidgetType } from './widgets';
