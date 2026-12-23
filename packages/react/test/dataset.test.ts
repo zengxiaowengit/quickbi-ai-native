@@ -1,8 +1,9 @@
 // 数据集面板的计算：改用途、改编号、公式换算和试算、使用情况、找表排序。
-import { checkDataset, type Column, type Dataset, type Lineage } from '@anbi/core';
+import { checkDataset, createEngine, type Column, type Dataset, type DataSource, type Lineage, type SpaceDoc } from '@anbi/core';
 import { describe, expect, test } from 'vitest';
 import { boardsOf, datasetDiff, drop, exprToText, fieldRows, renameKey, setRole, textToExpr, tryMeasure, usesOf } from '../src/edit/dataset/model';
 import { sortTables, sqlErr } from '../src/edit/dataset/Source';
+import { setOpts } from '../src/edit/fields';
 
 const ds: Dataset = {
   id: 'a', title: '权益', table: 't.a', dateField: 'dt', grain: ['area', 'branch'], detail: ['branch', 'fee'],
@@ -70,4 +71,11 @@ test('数据集两个版本的差别', () => {
   const { area: _a, ...dims } = ds.dims;
   expect(datasetDiff(ds, { ...ds, title: '新', dims: { ...dims, kind: { label: '类型' } }, measures: { ...ds.measures, fee: { label: '手续费', unit: '万元' } } })).toBe('加了 类型；去掉了 大区；改了 手续费；改了来源或说明');
   expect(datasetDiff(ds, ds)).toBe('');
+});
+
+test('搭报表时选数据集：表没有分到的排在后面、写明找谁；空间超管都能选', async () => {
+  const space: SpaceDoc = { title: '一号', kind: 'dept', account: 'a', on: true, tables: ['t.a', 't.b'].map(name => ({ name, at: '2026-01-01' })), members: [{ user: 'o', name: '超管甲', role: 'owner' }, { user: 'b', name: '搭建乙', role: 'builder', tables: ['t.b'] }] };
+  const opts = async (id: string) => setOpts(await createEngine({ config: { datasets: { a: ds, b: { ...ds, id: 'b', title: '成交', table: 't.b', view: 'same' } }, dashboards: {}, menu: [], published: {}, space }, source: {} as DataSource, user: { id, name: id } }), 'a');
+  expect((await opts('b')).map(o => [o.value, o.off])).toEqual([['b', undefined], ['a', '表 t.a 没有分给你，请联系空间超管（超管甲）分配']]);
+  expect((await opts('o')).map(o => [o.value, o.tag, o.off])).toEqual([['a', '看板默认', undefined], ['b', '大家看一样的', undefined]]);
 });

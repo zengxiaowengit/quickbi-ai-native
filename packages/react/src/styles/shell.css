@@ -56,6 +56,8 @@
 .anbi .side .before::before,.anbi .side .after::after{content:'';position:absolute;left:4px;right:4px;height:2px;border-radius:1px;background:var(--pri);z-index:1}
 .anbi .side .before::before{top:-1px}
 .anbi .side .after::after{bottom:-1px}
+/* 目录自己滚动，下面的配置一直在；屏幕太矮时整栏一起滚 */
+.anbi .side-list{flex:1 0 0;min-height:160px;overflow:auto;margin:0 -8px;padding:0 8px 8px}
 .anbi .side-list.dragging{user-select:none}
 .anbi.editing .side-list a,.anbi.editing .side-list h2{touch-action:pan-y}
 .anbi .side-draft{flex:none;font-size:11px;line-height:16px;color:var(--warn);border:1px solid currentColor;border-radius:3px;padding:0 4px;opacity:.85}
@@ -63,7 +65,7 @@
 .anbi .icon.mini{width:24px;height:24px;opacity:.7}
 .anbi .icon.mini:hover{opacity:1}
 .anbi .side .empty{padding:4px 8px;margin:0}
-.anbi .side-foot{position:sticky;bottom:-12px;margin:auto -8px -12px;padding:6px 8px 12px;border-top:1px solid var(--line);background:var(--card);display:flex;flex-direction:column}
+.anbi .side-foot{flex:none;margin:0 -8px -12px;padding:6px 8px 12px;border-top:1px solid var(--line);background:var(--card);display:flex;flex-direction:column}
 .anbi .side-foot h3{font-size:12px;font-weight:400;color:var(--ink2);margin:6px 8px 4px}
 .anbi .side-foot button{display:flex;align-items:center;gap:8px;text-align:left;padding:8px;border-radius:4px;color:var(--ink)}
 .anbi .side-foot svg{width:16px;height:16px;flex:none;color:var(--ink2);fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
@@ -106,7 +108,6 @@
 .anbi .hd-chip{display:flex;align-items:center;gap:5px;height:28px;padding:0 8px;border-radius:4px;max-width:260px}
 .anbi .hd-chip span{overflow:hidden;text-overflow:ellipsis}
 .anbi .hd-chip:hover{background:var(--hover);color:var(--pri)}
-.anbi .hd-chip.bad{color:var(--bad)}
 .anbi .hd-chip svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .anbi .num{font-variant-numeric:tabular-nums}
 .anbi .hd-more{display:none}
@@ -117,14 +118,30 @@
 .anbi .hd-scope{width:320px;max-width:100%;padding:4px 10px 8px;font-size:13px}
 .anbi .hd-scope p{margin:0 0 6px}
 .anbi .hd-scope h4{margin:10px 0 2px;font-size:13px}
-.anbi .hd-scope dl{margin:0;display:grid;gap:4px}
-.anbi .hd-scope dl>div{display:grid;grid-template-columns:72px 1fr;gap:8px}
-.anbi .hd-scope dt{color:var(--ink2)}
-.anbi .hd-scope dd{margin:0}
-.anbi .hd-scope dd i{font-style:normal;color:var(--ink2);margin-left:8px;font-size:12px}
 .anbi .hd-scope .bad{color:var(--bad)}
-.anbi .hd-scope a.btn{display:inline-flex;align-items:center;margin-top:8px;text-decoration:none;color:var(--pri)}
+.anbi .hd-scope section+section{border-top:1px solid var(--line2);margin-top:12px;padding-top:2px}
+.anbi .hd-scope h4 small{margin-left:8px;font-size:12px;font-weight:400;color:var(--ink2)}
+.anbi .hd-scope .btn{display:inline-flex;align-items:center;height:28px;font-size:13px;margin-top:2px;text-decoration:none;color:var(--pri)}
+/* 能看的每个值：左边名称，右边来自哪里、哪天到期 */
+.anbi .hd-vals{margin:0 0 8px}
+.anbi .hd-vals h5{margin:0 0 2px;font-size:12px;font-weight:400;color:var(--ink2)}
+.anbi .hd-vals ul{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}
+.anbi .hd-vals li{display:flex;align-items:baseline;gap:12px;padding:3px 0}
+.anbi .hd-vals small{margin-left:auto;font-size:12px;color:var(--ink2);text-align:right}
+.anbi .hd-vals .gone span{text-decoration:line-through;color:var(--ink2)}
+/* 标题下面一行：现在看的是什么范围 */
+.anbi .hd-said{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin:-4px 0 10px;font-size:13px;color:var(--ink2)}
+.anbi .hd-said .link{flex:none;font-size:13px}
+/* 搭报表时用谁的身份看数 */
+.anbi .hd-acct{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 8px;border-radius:var(--radius-s);font-size:13px;color:var(--ink2);white-space:nowrap}
+.anbi button.hd-acct:hover{background:var(--hover);color:var(--pri)}
+.anbi .hd-acct.on{background:var(--pri-bg);color:var(--pri)}
+.anbi .hd-said .hd-acct{margin-left:-8px}
+.anbi :is(.hd-acct,.eb-lock) svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.anbi .eb-lock{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;color:var(--warn)}
+.anbi .eb-lock span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .anbi .notice{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:6px 8px 6px 12px;border-radius:var(--radius-s);background:var(--pri-bg);font-size:13px}
+.anbi .notice b{font-weight:500;margin-right:4px}
 .anbi .notice>svg{width:15px;height:15px;flex:none;color:var(--pri);fill:none;stroke:currentColor;stroke-width:1.4}
 .anbi .notice span{flex:1}
 .anbi .notice .btn{height:28px;font-size:13px;padding:0 12px}
@@ -211,7 +228,7 @@
 /* 手机上不能摆组件：只留改设置、看状态、发布 */
 .anbi .eb{padding:4px 8px;min-height:40px;gap:0}
 .anbi .eb-t{padding:0 8px}
-.anbi .eb-t:nth-child(-n+3),.anbi .eb-drop,.anbi .eb .btn:not(.pri){display:none}
+.anbi .eb-t:nth-child(-n+3),.anbi .eb .hd-acct span,.anbi .eb-drop,.anbi .eb .btn:not(.pri){display:none}
 .anbi .pv-bar{grid-template-columns:auto 1fr;padding:4px 8px}
 .anbi .pv-t{display:none}
 .anbi .ph{padding:10px 0}

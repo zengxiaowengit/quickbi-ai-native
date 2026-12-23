@@ -1,28 +1,25 @@
-// 看板和目录的表单：新建看板（选模板）、看板设置（换数据集、页签、权限、画布、自动刷新），新建 / 重命名 / 删除目录。
+// 看板和目录的表单：新建看板（选模板）、看板设置（换数据集、页签、明细和导出、画布、自动刷新），新建 / 重命名 / 删除目录。
 import { useMemo, useState } from 'react';
-import { MAX_TABS, TEMPLATES, type Dashboard, type TemplateId } from '@anbi/core';
+import { MAX_TABS, ownersText, TEMPLATES, usedSets, type Dashboard, type TemplateId } from '@anbi/core';
 import { TypeIcon } from '../canvas/TypeIcon';
 import { useEngine } from '../context';
 import { DatasetPanel } from './DatasetPanel';
 import { FieldMap, mapOf, startMap, type FieldMapping } from './FieldMap';
-import { Choice, Combo, Field, Line, Modal, Notice, Section, Seg, Select, TextBox, useRun } from './kit';
+import { Choice, Combo, Field, Line, Modal, Notice, Section, Seg, Select, Switch, TextBox, useRun } from './kit';
+import { setOpts } from './fields';
 import { boardFields } from './match';
 import { tabCommands, type GoneTab, type TabRow } from './tabs';
 
 const NEW = '__new', REFRESH = [['30', '每 30 秒'], ['60', '每 1 分钟'], ['300', '每 5 分钟'], ['600', '每 10 分钟'], ['1800', '每 30 分钟'], ['3600', '每小时']] as [string, string][];
 const ICONS: Record<TemplateId | '', string[]> = { overview: ['kpi', 'trend', 'pie', 'rank'], topic: ['kpi', 'bar', 'cross', 'detail'], detail: ['detail'], '': [] };
-const ACCESS = [
-  { value: 'user', title: '你的账号（按打开人的数据权限）', desc: '谁打开就用谁的账号查。部门、营业部这些数据权限照常生效，不同的人看到的数可能不一样。' },
-  { value: 'menu', title: '公共账号（能打开的人看到的数都一样）', desc: '都用公共账号查，不再按部门限制，谁能打开由菜单权限决定。适合全公司看同一个数，不要放只有部分人能看的数据。' }
-] as const;
 const CANVAS = [{ value: 'grid', title: '自动对齐', desc: '组件按行列排好，不会重叠，改大小时旁边的自动让位。' }, { value: 'free', title: '自由摆放', desc: '放在哪就在哪，可以叠放，适合做大屏和封面。' }] as const;
 
 export function BoardForm({ id, folder, dataset, onClose, onDelete }: { id?: string; folder?: string; dataset?: string; onClose(): void; onDelete?(id: string): void }) {
-  const e = useEngine(), orig = id ? e.board(id) : undefined, dss = Object.values(e.conf.datasets), { run, busy, err, setErr } = useRun();
+  const e = useEngine(), orig = id ? e.board(id) : undefined, dss = setOpts(e), usable = dss.filter(d => !d.off), lock = id ? e.notEditable(id) : '', { run, busy, err, setErr } = useRun();
   const [title, setTitle] = useState(orig?.title ?? ''), [desc, setDesc] = useState(orig?.desc ?? ''), [tpl, setTpl] = useState<TemplateId | ''>('overview');
   const home = id ? e.folderOf(id)?.id : folder ?? (e.hasBoard() ? e.folderOf(e.state.dash)?.id : undefined) ?? e.conf.menu[0]?.id, [fid, setFid] = useState(home ?? NEW), [newFolder, setNewFolder] = useState(e.conf.menu.length ? '' : '我的看板');
-  const [dsId, setDsId] = useState(orig?.dataset ?? dataset ?? (e.hasBoard() ? e.board().dataset : dss[0]?.id ?? '')), [dsOpen, setDsOpen] = useState<string | null>(null), ds = e.conf.datasets[dsId];
-  const [access, setAccess] = useState<'user' | 'menu'>(orig?.access ?? 'user'), [canvas, setCanvas] = useState<'grid' | 'free'>(orig?.canvas ?? 'grid'), [refresh, setRefresh] = useState(orig?.refresh ? String(orig.refresh) : '');
+  const [dsId, setDsId] = useState(orig?.dataset ?? dataset ?? (e.hasBoard() && usable.some(d => d.value === e.board().dataset) ? e.board().dataset : usable[0]?.value ?? '')), [dsOpen, setDsOpen] = useState<string | null>(null), ds = e.conf.datasets[dsId];
+  const [detail, setDetail] = useState(!!orig?.detail), [canvas, setCanvas] = useState<'grid' | 'free'>(orig?.canvas ?? 'grid'), [refresh, setRefresh] = useState(orig?.refresh ? String(orig.refresh) : '');
   // 换默认数据集：图跟着换，还是只换默认。大半字段对不上时，多半只是想换默认
   const [how, setHow] = useState<'all' | 'main'>('all'), [map, setMap] = useState<FieldMapping>({}), from = orig && e.conf.datasets[orig.dataset], swap = !!orig && dsId !== orig.dataset, lost = swap && how === 'all' && Object.values(map).some(m => !m.to);
   const pickDs = (v: string) => { setDsId(v); if (!orig || !from || v === orig.dataset) return; const m = startMap(from, e.dataset(v), boardFields(orig, from)), xs = Object.values(m); setMap(m); setHow(xs.filter(x => !x.to).length * 2 > xs.length ? 'main' : 'all'); };
@@ -44,11 +41,11 @@ export function BoardForm({ id, folder, dataset, onClose, onDelete }: { id?: str
     if (rows.some(r => !r.title.trim())) return setErr('有页签没有写名称');
     const f = await folderId(); if (!f) return;
     if (!orig) {
-      if (await run('create_dashboard', { title: name.slice(0, 30), dataset: dsId, folder: f, ...(desc.trim() && { desc: desc.trim() }), ...(tpl && { template: tpl }), ...(access === 'menu' && { access }), ...(canvas === 'free' && { canvas }), ...(refresh && { refresh: +refresh }) })) { if (!e.state.layout.edit) await run('set_layout', { edit: true }); onClose(); }
+      if (await run('create_dashboard', { title: name.slice(0, 30), dataset: dsId, folder: f, ...(desc.trim() && { desc: desc.trim() }), ...(tpl && { template: tpl }), ...(canvas === 'free' && { canvas }), ...(refresh && { refresh: +refresh }) })) { if (!e.state.layout.edit) await run('set_layout', { edit: true }); onClose(); }
       return;
     }
     const x: Partial<Dashboard> & { folder?: string } = {
-      ...(name !== orig.title && { title: name }), ...(desc.trim() !== (orig.desc ?? '') && { desc: desc.trim() }), ...(f !== home && { folder: f }), ...(access !== (orig.access ?? 'user') && { access }),
+      ...(name !== orig.title && { title: name }), ...(desc.trim() !== (orig.desc ?? '') && { desc: desc.trim() }), ...(f !== home && { folder: f }), ...(detail !== !!orig.detail && { detail }),
       ...(canvas !== (orig.canvas ?? 'grid') && { canvas }), ...(+refresh !== (orig.refresh ?? 0) && { refresh: +refresh }), ...(swap && how === 'main' && { dataset: dsId })
     };
     const todo: [string, Record<string, unknown>][] = [...(Object.keys(x).length ? [['update_dashboard', { dashboard: id, ...x }] as [string, Record<string, unknown>]] : []), ...(swap && how === 'all' ? [['swap_dataset', { from: orig.dataset, to: dsId, map: mapOf(map) }] as [string, Record<string, unknown>]] : []), ...tabs];
@@ -57,11 +54,12 @@ export function BoardForm({ id, folder, dataset, onClose, onDelete }: { id?: str
     for (const [n, a] of todo) if (!(await run(n, a))) return;
     onClose();
   }
+  const same = (orig ? usedSets(orig) : []).flatMap(k => (e.conf.datasets[k]?.view === 'same' ? [e.conf.datasets[k].title] : []));
   const settings = <>
-    <Section title="谁的数据权限" open={!!orig} brief={ACCESS.find(a => a.value === access)!.title}>
-      <Choice label="权限方式" items={ACCESS.map(a => (a.value === 'menu' && !e.canSharedAccount && orig?.access !== 'menu' ? { ...a, off: '你没有“用公共账号查数”的权限，选不了。需要的话请管理员开通，或者让有这个权限的人来设置。' } : a))} cur={access} onPick={setAccess} />
-      {orig?.access === 'menu' && !e.canSharedAccount && <Notice tone="warn">你没有“用公共账号查数”的权限：改成“你的账号”后自己改不回来，发布也要请有这个权限的人来。</Notice>}
-    </Section>
+    {(same.length > 0 || orig?.detail) && <Section title="看明细和导出">
+      <Switch label="允许看明细和导出" checked={detail} disabled={!e.isOwner} onChange={setDetail} />
+      <p className="we-n">{same.length > 0 ? `「${same.join('」「')}」是“大家看一样的”，看报表的人默认不能看明细、不能导出。打开以后，能打开这个看板的人都能看到、导出它的每一行数据。` : '这个看板的数据集都是“各看各的”，本来就能看明细和导出，这个开关现在不起作用。'}{!e.isOwner && `${ownersText(e.conf.space)}才能改。`}</p>
+    </Section>}
     <Section title="画布" open={!!orig} brief={CANVAS.find(a => a.value === canvas)!.title}><Choice label="画布方式" items={CANVAS} cur={canvas} onPick={setCanvas} /></Section>
     <Line label="自动刷新" hint="看板开着时按这个间隔重新取数。每天更新一次的数据不用开。"><Select label="自动刷新" value={refresh} empty="不自动刷新" options={refresh && !REFRESH.some(([v]) => v === refresh) ? [[refresh, `每 ${refresh} 秒`], ...REFRESH] : REFRESH} onChange={setRefresh} /></Line>
   </>;
@@ -69,23 +67,24 @@ export function BoardForm({ id, folder, dataset, onClose, onDelete }: { id?: str
     <Line label="所在目录"><Select label="所在目录" value={fid} options={[...e.conf.menu.map(g => [g.id, g.title] as const), [NEW, '+ 新建目录'] as const]} onChange={v => setFid(v || NEW)} />{fid === NEW && <TextBox label="新目录名称" placeholder="新目录名称" max={20} value={newFolder} onChange={setNewFolder} />}</Line>
     <Line label="说明" hint="给看的人和 AI 看：这个看板回答什么问题。"><TextBox label="说明" max={200} placeholder="可以不填" value={desc} onChange={setDesc} /></Line>
   </>;
-  const pick = <Combo label="数据集" value={dsId} options={dss.map(d => ({ value: d.id, label: d.title, hint: d.desc ?? d.table }))} onChange={pickDs} />;
+  const pick = <Combo label="数据集" value={dsId} options={dss} onChange={pickDs} />, no = id ? e.notMine(`dashboard:${id}`) : '';
   return (
     <Modal title={orig ? '看板设置' : '新建看板'} onClose={onClose} foot={<>
       {orig && <>
-        <button type="button" className="btn" disabled={busy} onClick={async () => { if (await run('copy_dashboard', { dashboard: id })) onClose(); }}>复制看板</button>
-        {onDelete && <button type="button" className="btn danger-text" disabled={busy} onClick={() => onDelete(id!)}>删除</button>}
+        <button type="button" className="btn" disabled={busy || !!lock} onClick={async () => { if (await run('copy_dashboard', { dashboard: id })) onClose(); }}>复制看板</button>
+        {onDelete && <button type="button" className="btn danger-text" disabled={busy || !!no} title={no || undefined} onClick={() => onDelete(id!)}>删除</button>}
       </>}
       <p className="err" role="alert">{err}</p>
       <button type="button" className="btn" onClick={onClose}>取消</button>
-      <button type="button" className="btn pri" disabled={busy || !ds || lost} onClick={save}>{orig ? '保存' : '新建'}</button>
+      <button type="button" className="btn pri" disabled={busy || !ds || lost || !!lock} onClick={save}>{orig ? '保存' : '新建'}</button>
     </>}>
-      <div className="bf">
+      {lock && <Notice tone="warn">{lock}。</Notice>}
+      <fieldset className="bf" disabled={!!lock}>
         <Line label="标题"><TextBox label="标题" max={30} placeholder={auto || '如：渠道经营分析'} value={title} onChange={setTitle} /></Line>
         {!orig && <>
-          <Line label="用哪份数据">{dss.length ? pick : <span className="sub">还没有数据集</span>}<button type="button" className="link" onClick={() => setDsOpen('')}>{dss.length ? '新建' : '新建数据集'}</button></Line>
+          <Line label="用哪份数据">{usable.length ? pick : <span className="sub">{dss.length ? '现有的数据集你都不能用，表还没有分给你' : '还没有数据集'}</span>}<button type="button" className="link" onClick={() => setDsOpen('')}>{usable.length ? '新建' : '新建数据集'}</button></Line>
           <div className="fld"><span className="fl">从哪开始</span><div className="bf-tpl"><Choice label="模板" cur={tpl} onPick={setTpl} items={[...(Object.keys(TEMPLATES) as TemplateId[]).map(k => ({ value: k as TemplateId | '', title: TEMPLATES[k].title, desc: TEMPLATES[k].desc, icon: <Mini k={k} /> })), { value: '', title: '空白', desc: '从零开始，自己加组件', icon: <Mini k="" /> }]} /></div></div>
-          <Section title="更多设置" open={false} brief="目录、说明、权限、画布、自动刷新">{place}{settings}</Section>
+          <Section title="更多设置" open={false} brief="目录、说明、画布、自动刷新">{place}{settings}</Section>
         </>}
         {orig && <>
           {place}
@@ -99,7 +98,7 @@ export function BoardForm({ id, folder, dataset, onClose, onDelete }: { id?: str
           <Section title="页签" brief={rows.length ? rows.map(r => r.title).join('、') : '没有'} open={rows.length > 0}><TabList d={orig} rows={rows} gone={gone} setRows={setRows} setGone={setGone} /></Section>
           {settings}
         </>}
-      </div>
+      </fieldset>
       {dsOpen != null && <DatasetPanel id={dsOpen} onClose={() => setDsOpen(null)} onSaved={dsOpen ? undefined : v => { pickDs(v); setDsOpen(null); }} />}
     </Modal>
   );

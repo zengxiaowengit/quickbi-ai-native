@@ -49,6 +49,7 @@ export function createDemoAgent(engine: Engine, { pace = 1 } = {}): Agent {
   return {
     label: '演示（无模型）',
     reset() {},
+    use: e => tools.use(e),
     async send(q: string, ev: SendOptions = {}) {
       let seg = '';
       const wait = (ms: number) => new Promise<void>((ok, no) => {
@@ -66,7 +67,7 @@ export function createDemoAgent(engine: Engine, { pace = 1 } = {}): Agent {
         return r.step.result;
       };
       try {
-        await respond(engine, q, say, call);
+        await respond(tools.engine, q, say, call);
       } catch (e) {
         if (ev.signal?.aborted) return '已停止。';
         throw e;
@@ -277,6 +278,9 @@ async function publish(e: Engine, say: Say, call: Call) {
   if (e.publishState() === 'published') return say(`“${e.board().title}”没有要发布的修改。`);
   const r: { problems: Problem[] } = await call('check_dashboard'), bad = r.problems.filter(p => p.level === 'error');
   if (bad.length) return say(['先别发布，有组件出错：', '', ...lines(bad)].join('\n'));
+  const c: { errors: { text: string }[]; confirm?: string } = e.store.spaces ? await call('check_publish') : { errors: [] };
+  if (c.errors.length) return say(['现在还不能发布：', '', ...c.errors.map(x => `- ${x.text}`)].join('\n'));
+  if (c.confirm) return say(`${c.confirm}。请点“发布”，在弹窗里确认。`);
   await call('publish_dashboard', { note: '演示助手发布' });
   return say(`“${e.board().title}”已发布，看的人刷新后就是最新的。`);
 }

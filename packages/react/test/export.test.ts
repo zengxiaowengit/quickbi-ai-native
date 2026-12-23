@@ -158,7 +158,7 @@ test('打印和图片：图表用全部数据，不截；交叉表按现在展�
   expect(await rows('t', 100, false)).toEqual([9, undefined]);
 });
 
-test('导出命令：没有权限时拒绝，工具清单里也没有；每次导出都记录行数；文字只能导图片', async () => {
+test('导出命令：看板没有打开明细和导出时拒绝；每次导出都记录行数；文字只能导图片', async () => {
   const text: WidgetDef = { id: 't', type: 'text', title: '说明', w: 12, text: '你好' }, e = await boot([detail, text]), log: unknown[] = [];
   e.track = x => { log.push(x); };
   e.host = { save: async () => ({ file: 'a.xlsx', rows: 12 }), saveBoard: async () => ({ file: 'b.pdf' }) };
@@ -166,10 +166,16 @@ test('导出命令：没有权限时拒绝，工具清单里也没有；每次�
   await e.run('export_dashboard', { format: 'pdf', portrait: true });
   expect(log).toEqual([{ type: 'export', board: 'b', widget: 'd', format: 'xlsx', rows: 12 }, { type: 'export', board: 'b', format: 'pdf' }]);
   await expect(e.run('export_widget', { widget: 't', format: 'csv' })).rejects.toThrow('只能导出图片');
-  Object.defineProperty(e, 'canExport', { value: false });
-  await expect(e.run('export_widget', { widget: 'd', format: 'xlsx' })).rejects.toThrow('没有导出权限');
-  await expect(e.run('export_dashboard', { format: 'xlsx' })).rejects.toThrow('没有导出权限');
-  expect(e.tools().filter(t => t.name.startsWith('export_'))).toEqual([]);
+  // 看报表的人：“各看各的”能导出；“大家看一样的”要空间超管在这个看板上打开
+  const viewer = async (view: 'each' | 'same', on: boolean) => {
+    const b = { ...e.conf.dashboards.b, ...(on && { detail: true }) }, v = await createEngine({ config: { ...e.conf, datasets: { x: { ...ds, ...(view === 'same' && { view }) } }, dashboards: { b }, published: { b } }, source: e.source, user: { id: 'u2', name: '看的人' }, role: 'viewer' }, 'b');
+    v.host = e.host;
+    return v;
+  };
+  const off = await viewer('same', false);
+  await expect(off.run('export_widget', { widget: 'd', format: 'xlsx' })).rejects.toThrow('没有打开明细和导出');
+  await expect(off.run('export_dashboard', { format: 'xlsx' })).rejects.toThrow('没有打开明细和导出');
+  for (const v of [await viewer('same', true), await viewer('each', false)]) expect(await v.run('export_widget', { widget: 'd', format: 'xlsx' })).toMatchObject({ rows: 12 });
   expect(log).toHaveLength(2);
 });
 test('文字组件：{{日期}} 和 {{指标}} 换成当前条件下的值；查不到数时文字照常显示', async () => {

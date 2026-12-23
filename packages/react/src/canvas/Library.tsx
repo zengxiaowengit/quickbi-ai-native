@@ -2,6 +2,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { starter } from '@anbi/core';
 import { useEngine, useUI } from '../context';
+import { setOpts } from '../edit/fields';
 import { Icon } from '../icons';
 import { useStage } from './stage';
 import { TypeIcon } from './TypeIcon';
@@ -35,7 +36,7 @@ export function Library() {
     <div className="lib">
       <input type="search" placeholder="搜索组件" aria-label="搜索组件" value={q} onChange={ev => setQ(ev.target.value)} />
       <label className="lib-ds"><span>用哪份数据</span>
-        <select value={dsId} onChange={ev => setSet(ev.target.value)}>{Object.values(e.conf.datasets).map(x => <option key={x.id} value={x.id}>{x.title}{x.id === d.dataset ? '（看板默认）' : ''}</option>)}</select>
+        <select value={dsId} onChange={ev => setSet(ev.target.value)}>{setOpts(e).filter(o => !o.off || o.value === dsId).map(o => <option key={o.value} value={o.value}>{o.label}{o.value === d.dataset ? '（看板默认）' : ''}</option>)}</select>
       </label>
       <p className="sub lib-tip">拖到画布上，或点一下直接添加</p>
       {[...GROUPS, '其他'].map(g => { const xs = shown.filter(x => x.group === g); return xs.length > 0 && <section key={g}><h3>{g}</h3><div className="lib-g">{xs.map(entry)}</div>{g === '内容' && web && <WebForm onAdd={async url => { if (await add({ type: 'web', title: '网页', w: 6, url })) setWeb(false); }} onClose={() => setWeb(false)} />}</section>; })}

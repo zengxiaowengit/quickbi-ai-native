@@ -1,6 +1,7 @@
 export { Anbi } from './Anbi';
 export { useEngine, useUI, type UI } from './context';
 export { connectSnippets } from './Connect';
+export { connectSpace, useSpaces } from './space/open';
 export { renderers, registerRenderer, chartRenderer, chartOption } from './widgets/registry';
 export { charts, type ChartSpec, type Box } from './widgets/charts';
 export { measureColors } from './widgets/palette';

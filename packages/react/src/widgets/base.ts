@@ -77,7 +77,7 @@ export const textWidth = (s: unknown, size = 12) => { let w = 0; for (const ch o
 /** 一组文字里最宽的那个，留出估算误差（实际字体略宽于估算） */
 export const widest = (xs: unknown[], size = 12) => Math.ceil(xs.reduce<number>((a, s) => Math.max(a, textWidth(s, size)), 0) * 1.06) + 4;
 /**
- * 名称放不下时从中间省略：保留开头一小段和结尾，结尾往往是区分各项的部分（如“华东…第12营业部”）。
+ * 名称放不下时从中间省略：保留开头一小段和结尾，结尾往往是区分各项的部分（如“华东…第12门店”）。
  * 悬停提示里仍是完整名称
  */
 export function clip(s: unknown, max: number, size = 12) {

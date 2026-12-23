@@ -1,6 +1,6 @@
 // 与模型无关的部分：把引擎命令变成工具、系统提示词、每轮附带的界面状态，以及 Agent 接口。
 // 接入任何模型，只要实现 Agent 接口；工具执行一律走 engine.run(..., 'ai')，和界面操作同一条路径、同一份日志。
-import { AI_GUIDE, errorForModel, forModel, layerTools, unwrapCall, type CommandKind, type Engine, type Tool } from '@anbi/core';
+import { AI_GUIDE, errorForModel, forModel, layerTools, ROLE_NAMES, unwrapCall, type CommandKind, type Engine, type Tool } from '@anbi/core';
 
 export interface AgentStep {
   name: string;
@@ -40,6 +40,8 @@ export interface Agent {
   send(text: string, o?: SendOptions): Promise<string>;
   /** 清空对话 */
   reset(): void;
+  /** 换了空间：后面用新空间的引擎，对话留着。没有实现时，换空间后助手还停在原来的空间 */
+  use?(engine: Engine): void;
   /** 取出对话记录：服务端问数存进会话，下次建助手时传回来，换一个副本也能接着问 */
   memory?(): Memory;
 }
@@ -50,12 +52,13 @@ export interface Agent {
  */
 export const MAX_HISTORY = 100_000;
 /**
- * 这一轮用哪个模型、带什么业务说明：系统设置里的优先，管理员改了从下一句开始生效。
+ * 这一轮用哪个模型、带什么业务说明：系统设置里的优先，管理员改了从下一句开始生效；后面接空间的说明，写法和给外部 AI 的一致。
  * by 变了说明换过，之前的消息不能原样接着发，和对话太长时一样换新的一段。
  */
 export function brainOf(engine: Engine, api: string, o: { model?: string; system?: string }): { model: string | undefined; system: string; by: string } {
-  const { aiModel, aiNotes } = engine.settings, model = aiModel || o.model;
-  return { model, system: (o.system ?? SYSTEM_PROMPT) + (aiNotes && `\n\n业务说明\n${aiNotes}`), by: JSON.stringify([api, model, aiNotes]) };
+  const { aiModel, aiNotes } = engine.settings, model = aiModel || o.model, space = engine.conf.space;
+  const notes = `${aiNotes && `\n\n业务说明\n${aiNotes}`}${space?.notes ? `\n\n「${space.title}」的说明\n${space.notes}` : ''}`;
+  return { model, system: (o.system ?? SYSTEM_PROMPT) + notes, by: JSON.stringify([api, model, notes]) };
 }
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 /** 之前的对话写成一段文字，放在新的一段开头 */
@@ -64,8 +67,20 @@ export const recap = (turns: Turn[]) => (turns.length ? `<earlier_conversation>\
 export const tooLong = (msg: string) => /prompt is too long|context.{0,20}(length|window|limit)|maximum context|too many (input )?tokens|input.{0,20}too long|超出.{0,10}长度|上下文.{0,10}(超|长)/i.test(msg);
 
 /** 引擎命令 → 工具定义 + 执行函数。用得少的命令合在 run_command 里，记录里仍是真正的命令。headless：服务端用，去掉只在界面上有意义的命令（弹窗、导出文件、界面布局） */
-export function engineToolset(engine: Engine, o: { headless?: boolean } = {}) {
+export function engineToolset(first: Engine, o: { headless?: boolean; /** 换空间最多等多久，毫秒 */ wait?: number } = {}) {
+  let engine = first, moved: (() => void)[] = [];
+  /** 换空间要等页面连上新空间、把新的引擎交过来，后面几步才是在新空间里做 */
+  const move = () => {
+    let end!: (ok: boolean) => void;
+    const come = new Promise<boolean>(r => { end = r; }), ok = () => end(true), t = setTimeout(() => end(false), o.wait ?? 10_000);
+    moved.push(ok);
+    return { come, close: () => { clearTimeout(t); moved = moved.filter(f => f !== ok); } };
+  };
   return {
+    /** 现在用的引擎 */
+    get engine() { return engine; },
+    /** 页面换了空间，换成新的引擎 */
+    use(e: Engine) { if (e === engine) return; engine = e; moved.forEach(f => f()); },
     tools: (): Tool[] => layerTools(engine.tools({ headless: o.headless })),
     async run(name: string, input: unknown, onStart?: SendOptions['onStart']): Promise<{ content: string; isError: boolean; step: AgentStep }> {
       const bad = (error: string): { content: string; isError: boolean; step: AgentStep } => ({ content: error, isError: true, step: { name, text: name, kind: 'unknown', ok: false, error } });
@@ -75,12 +90,15 @@ export function engineToolset(engine: Engine, o: { headless?: boolean } = {}) {
       const { args, help } = call, kind: AgentStep['kind'] = help ? 'read' : Object.hasOwn(engine.commands, call.name) ? engine.commands[call.name].kind : 'unknown', text = help ? `查看命令说明：${help.title}` : engine.describe(call.name, args), base = { name: call.name, text, kind, args };
       onStart?.({ name: call.name, text });
       if (help) return { content: JSON.stringify(help), isError: false, step: { ...base, ok: true, result: help } };
+      const was = engine, wait = call.name === 'switch_space' && !o.headless ? move() : null;
       try {
-        const result = await engine.run(call.name, args, 'ai');
+        const result = await was.run(call.name, args, 'ai');
+        if (wait && (result as { space?: string }).space !== was.space && !(await wait.come)) throw new Error('页面没有换到新的空间，请用户在左上角切换');
+        if (engine !== was) return { content: `${forModel(call.name, result)}\n${turnContext(engine)}`, isError: false, step: { ...base, ok: true, result } };
         return { content: forModel(call.name, result), isError: false, step: { ...base, ok: true, result } };
       } catch (e) {
         return { content: errorForModel(engine, call.name, args, e), isError: true, step: { ...base, ok: false, error: (e as Error).message } };
-      }
+      } finally { wait?.close(); }
     }
   };
 }
@@ -124,8 +142,9 @@ export function turnContext(engine: Engine): string {
   const s = engine.state, d = engine.hasBoard() ? engine.board() : null, many = engine.conf.menu.reduce((n, g) => n + g.items.length, 0) > 40;
   const ctx = {
     user: engine.user.name,
+    ...(engine.conf.space && { space: engine.conf.space.title, role: ROLE_NAMES[engine.role] }),
     canEdit: engine.canEdit,
-    dashboard: d ? { id: s.dash, title: d.title, dataset: d.dataset, publish: engine.publishState(), showing: engine.drafting ? 'draft' : 'published' } : null,
+    dashboard: d ? { id: s.dash, title: d.title, dataset: d.dataset, publish: engine.publishState(), showing: engine.drafting ? 'draft' : 'published', ...(engine.canEdit && engine.notEditable() && { readonly: engine.notEditable() }) } : null,
     ...(d?.tabs?.length && { tab: engine.tab() }),
     // 选中的组件：问“这个为什么跌了”时指它
     ...(s.selected.length && { focus: s.selected }),

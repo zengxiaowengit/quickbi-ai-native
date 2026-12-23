@@ -2,13 +2,13 @@
 import { useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { filterText, GRAIN_NAME, rangeText, type Engine, type WidgetDef } from '@anbi/core';
 import { useNear } from './canvas/lazy';
-import { keyHint, useEditing, useEngine, useUI, type MenuEntry } from './context';
+import { keyHint, useArranging, useEngine, useUI, type MenuEntry } from './context';
 import { isBlank, useWidgetData, type Loaded } from './data';
 import { Icon } from './icons';
 import { showDetail, usePick } from './pick';
 import type { Cell } from './widgets/types';
 import { Popover } from './Popover';
-import { Apply, denied, scopeBrief, useScope } from './scope';
+import { Apply, Blocked, CardScope, isPart, saidOf, useScope } from './scope';
 import { renderers } from './widgets/registry';
 import { isBare } from './widgets/text';
 
@@ -28,7 +28,7 @@ function unitOf(e: Engine, w: WidgetDef): string {
 }
 
 function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
-  const e = useEngine(), ui = useUI(), edit = useEditing(), t = e.types[w.type], ds = e.dsOf(w), x = e.eff(w), st = e.vs(w.id), kind = renderers[w.type]?.kind, still = !!t?.still, [pop, setPop] = useState<{ kind: 'fields' | 'note'; el: HTMLElement } | null>(null);
+  const e = useEngine(), ui = useUI(), edit = useArranging(), t = e.types[w.type], ds = e.dsOf(w), rows = !e.noRows(ds.id), x = e.eff(w), st = e.vs(w.id), kind = renderers[w.type]?.kind, still = !!t?.still, [pop, setPop] = useState<{ kind: 'fields' | 'note'; el: HTMLElement } | null>(null);
   const toggle = (kind: 'fields' | 'note') => (ev: MouseEvent<HTMLElement>) => { const el = ev.currentTarget; setPop(p => (p?.el === el ? null : { kind, el })); };
   const close = (r?: boolean) => { if (r) pop?.el.focus(); setPop(null); };
   const cond = still ? null : e.conditions(x), link = e.state.link?.widget === w.id ? e.state.link : null, hidden = new Set(st.hidden ?? []), ms = x.measures ?? [];
@@ -47,12 +47,12 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
       ...(ui.ask && !e.state.layout.preview ? [{ label: 'AI 解读', run: () => ui.ask!(`解读「${w.title}」`) }] : []),
       ...(kind === 'chart' || kind === 'list' ? [{ label: '放大', run: view('enlarge') }] : []),
       { label: '查看数据', run: view('data') },
-      ...(w.type !== 'detail' ? [{ label: '看明细', run: () => showDetail(e, ui, w, []) }] : []),
+      ...(w.type !== 'detail' && rows ? [{ label: '看明细', run: () => showDetail(e, ui, w, []) }] : []),
       ...(e.canEdit ? [{ label: '查看 SQL', run: view('sql') }] : [])
     ],
     still || edit ? [] : [
       ...(e.store.createShare && !ui.share && !e.state.layout.preview ? [{ label: '分享', run: () => ui.panel({ kind: 'share', widget: w.id }) }] : []),
-      ...(e.canExport ? [{ label: '导出 Excel', run: save('xlsx') }, { label: '导出 CSV', run: save('csv') }, ...(kind === 'table' ? [] : [{ label: '导出图片', run: save('png') }])] : [])
+      ...(rows ? [{ label: '导出 Excel', run: save('xlsx') }, { label: '导出 CSV', run: save('csv') }, ...(kind === 'table' ? [] : [{ label: '导出图片', run: save('png') }])] : [])
     ]
   ];
   const items = groups.filter(g => g.length).flatMap((g, i) => (i ? ['-' as const, ...g] : g)), unit = still ? '' : unitOf(e, x), bare = isBare(w), grains = t?.grain && !(w.type === 'heat' && x.series) ? e.grainsFor(x) : [];
@@ -74,7 +74,7 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
         {cond?.recent && <span className="cd-chip" title={`只选了${ds.timeGrain === 'month' ? '一个月' : '一天'}，一个点看不出走势，所以画的是 ${rangeText(cond.range)}`}><Icon.clock />{ds.timeGrain === 'month' ? '近 12 个月' : '近 30 天'}</span>}
         {!!cond?.skipped.length && <span className="cd-chip" title={`这张图的数据里没有对应的字段，选的${cond.skipped.join('、')}对它不起作用`}><Icon.info />不受{cond.skipped.join('、')}影响</span>}
         {link && <button className="cd-chip on" title="点开更多操作" onClick={ev => ui.menu(ev.currentTarget, [
-          { caption: `${e.label(link.field, ds)}：${link.value}` }, { label: '看明细', run: () => showDetail(e, ui, w, [{ field: link.field, value: link.value }]) },
+          { caption: `${e.label(link.field, ds)}：${link.value}` }, ...(rows ? [{ label: '看明细', run: () => showDetail(e, ui, w, [{ field: link.field, value: link.value }]) }] : []),
           ...(ui.ask ? [{ label: '让 AI 分析', run: () => ui.ask!(`分析一下${e.label(link.field, ds)}「${link.value}」`) }] : []), { label: '取消联动', run: () => void ui.act('link_widget', { widget: w.id }) }
         ])}>已选 {link.value}<Icon.down /></button>}
         {data.late && <button className="cd-chip warn" title={`${data.late.title}。${data.late.hint}`} onClick={data.retry}><Icon.warn />没刷新成功，点击重试</button>}
@@ -83,6 +83,7 @@ function CardHeader({ w, data }: { w: WidgetDef; data: Loaded }) {
         {!bare && w.variants && <Seg items={w.variants.map((v, j) => [j, v.name])} cur={st.variant ?? 0} onPick={v => ui.act('set_widget_view', { widget: w.id, variant: +v })} />}
         {!bare && grains.length > 1 && <button className="cd-sel" aria-haspopup="true" aria-label={`时间粒度：按${GRAIN_NAME[e.grainOf(x)]}`} onClick={ev => ui.menu(ev.currentTarget, grains.map(g => ({ label: `按${GRAIN_NAME[g]}`, checked: g === e.grainOf(x), run: () => void ui.act('set_widget_view', { widget: w.id, grain: g }) })))}>按{GRAIN_NAME[e.grainOf(x)]}<Icon.down /></button>}
         {!bare && (w.type === 'cross' || w.type === 'detail') && ms.length > 1 && <button className="cd-sel" aria-haspopup="true" aria-expanded={pop?.kind === 'fields'} onClick={toggle('fields')}>指标 {ms.filter(m => !hidden.has(m)).length}/{ms.length}<Icon.down /></button>}
+        {!bare && !still && <CardScope id={ds.id} brief={w.w < 5} />}
         {edit && bare && <button className="icon" aria-label={`编辑「${w.title}」`} title="编辑" onClick={() => ui.panel({ kind: 'widget', id: w.id })}><Icon.edit /></button>}
         {items.length > 0 && <button className="icon more" aria-haspopup="true" aria-label={`${w.title}：更多操作`} title="更多操作" onClick={ev => ui.menu(ev.currentTarget, items)}><Icon.more /></button>}
       </div>
@@ -120,32 +121,30 @@ function Skeleton({ kind }: { kind?: string }) {
   return <div className={`sk ${kind ?? 'chart'}`} role="status" aria-label="加载中">{Array.from({ length: n }, (_, i) => <i key={i} style={{ '--i': i } as CSSProperties} />)}</div>;
 }
 
-/** 这份数据一点都看不到时，不管是报错还是 0 行都这样说；去哪申请在标题下面已经写了 */
-const Locked = ({ why }: { why: string }) => <div className="cd-state"><Icon.lock /><b>没有数据权限</b><p>{why}</p></div>;
-
-/** 取数失败 */
+/** 取数失败。是权限的事就按数据范围里的原因说；日期范围没取到时，重试要从头取 */
 function Failed({ w, data: { err, busy, retry } }: { w: WidgetDef; data: Loaded }) {
-  const e = useEngine(), id = e.dsOf(w).id, no = denied(useScope()).filter(s => s.dataset === id);
-  if (no.length) return <Locked why={scopeBrief(no).text} />;
-  return <div className="cd-state" role="alert"><Icon.warn /><b>{err!.title}</b><p>{err!.hint}</p><span className="cd-acts">{err!.retry && <button className="btn" disabled={busy} onClick={retry}>{busy ? '正在重试…' : '重试'}</button>}{err!.deny && <Apply dataset={id} />}</span></div>;
+  const e = useEngine(), ui = useUI(), id = e.dsOf(w).id, s = useScope()?.find(x => x.dataset === id), dates = () => { try { return !!(e.dataRange(id) as { error?: string }).error; } catch { return true; } };
+  if (s?.zero || s?.error) return <Blocked id={id} />;
+  return <div className="cd-state" role="alert"><Icon.warn /><b>{err!.title}</b><p>{err!.hint}</p><span className="cd-acts">{err!.retry && <button className="btn" disabled={busy} onClick={() => (dates() ? void ui.act('refresh') : retry())}>{busy ? '正在重试…' : '重试'}</button>}{err!.deny && <Apply s={s} />}</span></div>;
 }
 
 /** 没有数据。看板的条件上面都写着，这里只补看不到的：组件自己的筛选，或者数据范围不够 */
 function NoData({ w }: { w: WidgetDef }) {
-  const e = useEngine(), ds = e.dsOf(w), b = scopeBrief((useScope() ?? []).filter(s => s.dataset === ds.id && !s.error));
-  if (b.level === 'none') return <Locked why={b.text} />;
+  const e = useEngine(), ds = e.dsOf(w), s = useScope()?.find(x => x.dataset === ds.id);
+  if (s?.zero || s?.error) return <Blocked id={ds.id} />;
   return (
     <div className="cd-state">
       <b>没有数据</b>
       {!!w.filters?.length && <p>这个图自己的条件：{filterText(e, w.filters, ds)}</p>}
-      {b.level === 'part' && <p>你能看的范围是{b.text}，选的条件可能不在里面。</p>}
+      {s && isPart(s) && <p>{saidOf(s)}。选的条件可能不在里面。</p>}
+      {s?.by === 'self' && <p>预览用的是你自己的 SR 账号，也可能是它看不到这些行。</p>}
     </div>
   );
 }
 
 function Body({ w, data, inDialog, away }: { w: WidgetDef; data: Loaded; inDialog?: boolean; away?: boolean }) {
   const e = useEngine(), ui = useUI(), pick = usePick(w), { d, def, loaded, busy, old, err } = data, r = renderers[def.type], still = !!e.types[def.type]?.still, sel = e.state.link?.widget === w.id ? e.state.link.value : null;
-  const fixed = !inDialog && (r?.kind === 'chart' || r?.kind === 'list'), more = { ...(!still && { detail: (where: Cell[], measure?: string) => showDetail(e, ui, w, where, measure) }) };
+  const fixed = !inDialog && (r?.kind === 'chart' || r?.kind === 'list'), more = { ...(!still && !e.noRows(e.dsOf(w).id) && { detail: (where: Cell[], measure?: string) => showDetail(e, ui, w, where, measure) }) };
   let inner;
   if (!r) inner = <div className="cd-state"><b>还不能显示这种组件</b><p>没有注册 {def.type} 的画法。</p></div>;
   else if (!loaded) inner = <Skeleton kind={r.kind} />;

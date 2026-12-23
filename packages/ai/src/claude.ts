@@ -47,18 +47,19 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
     dangerouslyAllowBrowser: true
   });
   const toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
-  const brain = () => { const b = brainOf(engine, 'anthropic', o); return { ...b, model: b.model ?? 'claude-opus-5-5' }; };
+  const brain = () => { const b = brainOf(toolset.engine, 'anthropic', o); return { ...b, model: b.model ?? 'claude-opus-5-5' }; };
   let history = (o.memory?.messages ?? []) as Message[], turns: Turn[] = [...(o.memory?.turns ?? [])], by = o.memory?.by;
 
   return {
     get label() { return brain().model; },
     reset() { history = []; turns = []; },
+    use: e => toolset.use(e),
     memory: () => ({ messages: history, turns: turns.slice(-20), by }),
     async send(text: string, ev: SendOptions = {}) {
-      const { model, system, by: now } = brain();
+      const { by: now } = brain();
       if ((by && by !== now) || JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
       by = now;
-      const before = history, start = history.length, ask = (): Anthropic.Beta.BetaContentBlockParam[] => [{ type: 'text', text: `${history.length ? '' : recap(turns)}${turnContext(engine)}` }, { type: 'text', text }];
+      const before = history, start = history.length, ask = (): Anthropic.Beta.BetaContentBlockParam[] => [{ type: 'text', text: `${history.length ? '' : recap(turns)}${turnContext(toolset.engine)}` }, { type: 'text', text }];
       history = [...history];
       // 上一轮在工具执行后被停止时，历史以 tool_result 结尾：新问题并进同一条用户消息
       const last = history.at(-1), turn = ask();
@@ -66,12 +67,12 @@ export function createClaudeAgent(engine: Engine, o: ClaudeAgentOptions = {}): A
       const rollback = () => { history = before; };
       if (last?.role === 'user' && Array.isArray(last.content)) history[start - 1] = { role: 'user', content: [...last.content, ...turn] };
       else history.push({ role: 'user', content: turn });
-      const tools: Anthropic.Beta.BetaTool[] = toolset.tools().map(t => ({
-        name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema, eager_input_streaming: true
-      }));
       let retries = 0, shrunk = false;
       try {
         for (let step = 0; step < maxSteps; step++) {
+          // 每一步重新取：中间换了空间，说明、工具都跟着换，对话接着走
+          const { model, system, by: at } = brain(), tools: Anthropic.Beta.BetaTool[] = toolset.tools().map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema, eager_input_streaming: true }));
+          by = at;
           const stream = client.beta.messages.stream({
             model, max_tokens: o.maxTokens ?? 64000,
             system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],

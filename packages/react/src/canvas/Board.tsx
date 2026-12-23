@@ -2,7 +2,7 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { areaWidgets, mobileOrder, starter, type WidgetDef } from '@anbi/core';
 import { WidgetCard } from '../Card';
-import { useEditing, useEngine, useSide, useUI } from '../context';
+import { useArranging, useEngine, useSide, useUI } from '../context';
 import { explain } from '../data';
 import { Icon } from '../icons';
 import { QueryBar } from '../QueryBar';
@@ -60,7 +60,7 @@ function useTabScroll(board: RefObject<HTMLElement | null>, dash: string, tab: s
 }
 
 export function Board() {
-  const e = useEngine(), ui = useUI(), { setSide } = useSide(), stage = useStage()!, edit = useEditing(), d = e.board(), tab = e.tab(), ref = useRef<HTMLDivElement>(null), width = useWidth(ref), mode = modeOf(width, edit);
+  const e = useEngine(), ui = useUI(), { setSide } = useSide(), stage = useStage()!, edit = useArranging(), d = e.board(), tab = e.tab(), ref = useRef<HTMLDivElement>(null), width = useWidth(ref), mode = modeOf(width, edit);
   useStick(ref);
   useTabScroll(ref, e.state.dash, tab);
   useEffect(() => (edit ? stage.listen() : undefined), [edit, stage]);
@@ -145,10 +145,10 @@ class Guard extends Component<{ title: string; children: ReactNode }, { err: unk
 }
 
 function Blank({ tab, open }: { tab: boolean; open: boolean }) {
-  const e = useEngine(), ui = useUI(), { setSide } = useSide(), edit = useEditing(), what = tab ? '这个页签' : '这个看板', eg = starter('bar', e.dataset());
+  const e = useEngine(), ui = useUI(), { setSide } = useSide(), edit = useArranging(), what = tab ? '这个页签' : '这个看板', eg = starter('bar', e.dataset());
   // 空着的时候下一步就是加组件，直接把组件库打开
   useEffect(() => { if (open) setSide('library'); }, [open, setSide]);
-  if (!e.canEdit || e.state.layout.preview) return <div className="blank"><p>{what}还没有内容。</p><p className="sub">请联系看板负责人添加。</p></div>;
+  if (e.notEditable() || e.state.layout.preview) return <div className="blank"><p>{what}还没有内容。</p><p className="sub">请联系看板负责人添加。</p></div>;
   return (
     <div className="blank cv-blank">
       <Icon.tidy />

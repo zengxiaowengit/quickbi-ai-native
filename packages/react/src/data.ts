@@ -9,11 +9,17 @@ const KEEP = 5 * 60_000, MAX_KEPT = 200;
 /** 取数失败怎么说：title 是发生了什么，hint 是可以怎么办 */
 export interface Fail { title: string; hint: string; retry: boolean; /** 没有权限，可以去申请 */ deny?: boolean }
 export function explain(err: unknown): Fail {
-  const x = err as Partial<BIError> & { message?: string }, status = x?.status ?? 0, msg = String(x?.message ?? err ?? '').trim();
-  if (status === 503 || /failed to fetch|连不上|networkerror/i.test(msg)) return { title: '连不上数据服务', hint: '检查一下网络，或者稍后重试。', retry: true };
+  const x = err as Partial<BIError> & { message?: string }, status = x?.status ?? 0, msg = String(x?.message ?? err ?? '').trim(), said = /[一-龥]/.test(msg);
+  if (/暂时读不到/.test(msg)) return { title: '暂时读不到你的权限', hint: msg.replace(/^.*?暂时读不到你的权限，所以/, ''), retry: true };
+  if (/failed to fetch|连不上|networkerror/i.test(msg) || (status === 503 && !said)) return { title: '连不上数据服务', hint: /请联系/.test(msg) ? msg : '检查一下网络，或者稍后重试。', retry: true };
+  if (status === 503) return { title: '暂时查不了数', hint: msg, retry: true };
   if (status === 504 || /超时|timed? ?out/i.test(msg)) return { title: '查询超时了', hint: '数据量比较大，可以缩短时间范围或加上筛选条件再试。', retry: true };
   if (status === 401) return { title: '登录已过期', hint: '刷新页面重新登录后再看。', retry: false };
-  if (status === 403 || /没有权限|无权|access denied/i.test(msg)) return { title: '你没有这份数据的权限', hint: /[一-龥]/.test(msg) ? msg : '需要的话请申请数据权限。', retry: true, deny: true };
+  // 表没有登记过滤方式、范围太大、SQL 不能用：重试没有用，要找人改
+  if (status === 422) return { title: '这份数据查不出数', hint: msg, retry: false };
+  if (/没有打开明细/.test(msg)) return { title: '这个看板不能看明细', hint: msg, retry: false };
+  if (status === 403 && said && !/权限|无权/.test(msg)) return { title: '不能看这份数据', hint: msg, retry: false };
+  if (status === 403 || /没有权限|无权|access denied/i.test(msg)) return { title: '你没有这份数据的权限', hint: said ? msg : '需要的话请申请数据权限。', retry: true, deny: true };
   if (status >= 500) return { title: '查询没有成功', hint: msg || '数据服务返回了错误，稍后重试。', retry: true };
   return { title: '这个组件显示不出来', hint: msg || '原因不明，可以重试一次。', retry: true };
 }
@@ -75,7 +81,8 @@ export function useWidgetData(e: Engine, w: WidgetDef, on = true): Loaded {
     }, x => {
       if (!live) return;
       const err = explain(x);
-      setS(p => (p.got && !p.err && sameAsk(p.got.key, key) ? { ...p, late: err, busy: false } : { got: { key, d: { ...EMPTY, error: err.title }, def, at: 0 }, err, late: null, busy: false }));
+      // 一时读不到的留着上一次的数；权限收回、数据集不能用了，就不再显示原来的
+      setS(p => (p.got && !p.err && err.retry && !err.deny && sameAsk(p.got.key, key) ? { ...p, late: err, busy: false } : { got: { key, d: { ...EMPTY, error: err.title }, def, at: 0 }, err, late: null, busy: false }));
     });
     // 条件变了或者离开这个看板：旧查询不用再跑
     return () => { live = false; ctrl.abort(); };

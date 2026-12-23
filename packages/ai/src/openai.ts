@@ -41,6 +41,7 @@ class LlmError extends Error { constructor(readonly status: number, message: str
 export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent {
   const url = `${o.baseURL.replace(/\/+$/, '')}/chat/completions`, doFetch = o.fetch ?? globalThis.fetch.bind(globalThis);
   const toolset = engineToolset(engine, { headless: o.headless }), maxSteps = o.maxSteps ?? 16;
+  const brain = () => brainOf(toolset.engine, 'openai', o);
   let history = (o.memory?.messages ?? []) as Message[], turns: Turn[] = [...(o.memory?.turns ?? [])], by = o.memory?.by;
 
   /** 调一次模型：流式读回文字和工具调用 */
@@ -79,24 +80,28 @@ export function createOpenAIAgent(engine: Engine, o: OpenAIAgentOptions): Agent 
   }
 
   return {
-    get label() { return brainOf(engine, 'openai', o).model ?? '还没有选模型'; },
+    get label() { return brain().model ?? '还没有选模型'; },
     reset() { history = []; turns = []; },
+    use: e => toolset.use(e),
     memory: () => ({ messages: history, turns: turns.slice(-20), by }),
     async send(text: string, ev: SendOptions = {}) {
-      const { model, system, by: now } = brainOf(engine, 'openai', o);
-      if (!model) throw new Error('还没有选模型，请管理员在系统设置里填写模型名');
+      const { model: has, by: now } = brain();
+      if (!has) throw new Error('还没有选模型，请管理员在系统设置里填写模型名');
       if ((by && by !== now) || JSON.stringify(history).length > (o.maxHistory ?? MAX_HISTORY)) history = [];
       by = now;
-      const before = history, ask = () => ({ role: 'user' as const, content: `${history.length ? '' : recap(turns)}${turnContext(engine)}\n\n${text}` });
+      const before = history, ask = () => ({ role: 'user' as const, content: `${history.length ? '' : recap(turns)}${turnContext(toolset.engine)}\n\n${text}` });
       // 本轮出错或中止时退回到本轮开始前，保证历史只追加、始终合法
       const rollback = () => { history = before; };
       history = [...history, ask()];
       let retries = 0, shrunk = false;
       try {
         for (let step = 0; step < maxSteps; step++) {
+          // 每一步重新取：中间换了空间，说明跟着换，对话接着走
+          const { model, system, by: at } = brain();
+          by = at;
           let m: Awaited<ReturnType<typeof complete>>;
           try {
-            m = await complete(model, [{ role: 'system', content: system }, ...history], ev);
+            m = await complete(model!, [{ role: 'system', content: system }, ...history], ev);
             retries = 0;
           } catch (err) {
             // 之前的对话太长放不下：只带文字摘要，从头开始这一轮

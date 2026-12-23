@@ -90,6 +90,7 @@
 .anbi .k-opt[aria-selected=true]{color:var(--pri)}
 .anbi .k-opt span{flex:1}
 .anbi .k-opt small{display:block;font-size:12px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .k-opt[aria-disabled=true] small{white-space:normal}
 .anbi .k-opt em{font-style:normal;font-size:12px;color:var(--ink2);flex:none}
 .anbi .k-opt>i{font-style:normal;flex:none}
 .anbi .k-optn{margin:0;padding:10px 8px;color:var(--ink2);font-size:13px}
@@ -109,7 +110,14 @@
 .anbi .k-choice b{font-weight:500;font-size:13px}
 .anbi .k-choice small{font-size:12px;color:var(--ink2);line-height:1.55}
 /* 看板设置 */
-.anbi .bf{display:flex;flex-direction:column;gap:10px}
+.anbi .bf{display:flex;flex-direction:column;gap:10px;border:0;margin:0;padding:0;min-width:0}
+/* 不能改时整块变成只读 */
+.anbi .ds-ro{display:contents}
+.anbi .ds-view{display:flex;flex-direction:column;gap:8px}
+.anbi .ds-view h4{margin:8px 0 0;font-size:13px}
+.anbi .ds-view p{margin:0}
+.anbi .ds-bad{color:var(--bad)}
+.anbi .ds-say p{margin:0 0 8px}
 .anbi .bf-tpl .k-choice{grid-template-columns:repeat(auto-fit,minmax(168px,1fr))}
 .anbi .bf-mini{display:flex;gap:6px;align-items:center;height:32px;margin:0 0 4px -20px;padding-left:20px;color:var(--ink2);font-size:22px}
 .anbi .bf-mini .ti{width:26px;height:20px}
@@ -370,7 +378,7 @@
 .anbi .ck-list li[aria-current]>button{background:var(--pri-bg)}
 .anbi .ck-list li>button small{display:block}
 .anbi .ck-list li>div{display:flex;gap:12px;padding:0 8px;font-size:12px}
-.anbi .share-form .fld{margin-top:12px}
+.anbi .share-form :is(.fld,.share-tip){margin-top:12px}
 
 /* AI 接入面板 */
 .anbi .conn section{margin-top:16px}

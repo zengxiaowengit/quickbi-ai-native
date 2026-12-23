@@ -95,7 +95,7 @@ function Lines({ k, value, set }: { k: SettingKey; value: string[]; set: Set }) 
   const d = SETTINGS[k], parse = (t: string) => d.tidy!(t.split(/[\s,，、;；]+/)) as string[], [text, setText] = useState(value.join('\n'));
   // 点了“恢复默认”
   useEffect(() => { setText(t => (same(parse(t), value) ? t : value.join('\n'))); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <TextBox mono area={4} label={d.title} value={text} placeholder={'oa.example.com\n*.wiki.example.com'} onChange={t => { setText(t); set(parse(t)); }} />;
+  return <TextBox mono area={4} label={d.title} value={text} placeholder={k === 'admins' ? '工号，一行一个' : 'oa.example.com\n*.wiki.example.com'} onChange={t => { setText(t); set(parse(t)); }} />;
 }
 /** 日期，和各数据集里的维度 */
 function Fields({ label, value, set }: { label: string; value: string[]; set: Set }) {

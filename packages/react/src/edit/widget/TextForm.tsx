@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import { hostAllowed, type Dataset, type WidgetDef } from '@anbi/core';
 import { useEngine } from '../../context';
-import { measureOpts } from '../fields';
+import { measureOpts, setOpts } from '../fields';
 import { Combo, Field, Notice, Section, Seg, TextBox } from '../kit';
 
 type Set = (w: WidgetDef) => void;
@@ -27,12 +27,12 @@ export function TextForm({ w, ds, set, onDataset }: { w: WidgetDef; ds: Dataset;
   return <>
     <Section title="内容">
       <div className="we-md"><div role="toolbar" aria-label="格式">{MARKS.map(([n, a, b, sample, line]) => <button key={n} type="button" onMouseDown={ev => ev.preventDefault()} onClick={() => wrap(a, b, sample, line)}>{n}</button>)}</div>
-        <textarea ref={box} className="inp" rows={11} aria-label="文字内容" placeholder={'## 本月经营小结\n\n客户权益 {{equity}}，同比 {{equity:yoy}}'} value={text} onChange={ev => set({ ...w, text: ev.target.value })} />
+        <textarea ref={box} className="inp" rows={11} aria-label="文字内容" placeholder={'## 本月小结\n\n金额 {{amount}}，同比 {{amount:yoy}}'} value={text} onChange={ev => set({ ...w, text: ev.target.value })} />
       </div>
       <p className="we-n">空一行分段。选中文字再点上面的按钮，就加到这段文字上。图片只显示本系统和系统登记过的网站里的。</p>
     </Section>
     <Section title="插入数据">
-      <Combo label="数据集" value={ds.id} options={Object.values(e.conf.datasets).map(d => ({ value: d.id, label: d.title, tag: d.id === e.board().dataset ? '看板默认' : undefined }))} onChange={onDataset} />
+      <Combo label="数据集" value={ds.id} options={setOpts(e, e.board().dataset)} onChange={onDataset} />
       <Seg label="插入什么" items={[['', '数值'], [':yoy', '同比'], [':pop', '环比']] as [typeof fn, string][]} cur={fn} onPick={v => setFn(v)} />
       <Combo label="选指标插入" placeholder="选一个指标，插到光标处" options={measureOpts(ds)} onChange={k => put(`{{${k}${fn}}}`)} />
       <button type="button" className="link" onClick={() => put('{{日期}}')}>+ 插入当前日期范围</button>

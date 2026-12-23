@@ -1,0 +1,91 @@
+/* 空间：左上角的空间名、空间设置、全部空间、权限检查。类名都用 sp- 开头 */
+.anbi .sp-switch{position:relative;flex:none;max-width:180px;height:26px;padding:0 22px 0 8px;border:1px solid var(--line);border-radius:4px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anbi .sp-switch::after{content:'';position:absolute;right:9px;top:8px;width:5px;height:5px;border:solid var(--ink2);border-width:0 1.4px 1.4px 0;transform:rotate(45deg)}
+.anbi .sp-switch:hover{border-color:var(--pri);color:var(--pri)}
+.anbi .side-foot button[aria-current]{background:var(--pri-bg);color:var(--pri);font-weight:600}
+.anbi .side-foot button[aria-current] svg{color:var(--pri)}
+
+/* 页面 */
+.anbi .sp{padding:16px 0;display:flex;flex-direction:column;gap:12px;max-width:1280px}
+.anbi .sp-wait{padding:24px 0}
+.anbi .sp-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.anbi .sp-lead{margin:0}
+.anbi .sp-bar{display:flex;align-items:center;gap:12px;min-height:32px}
+.anbi .sp-bar .btn{flex:none}
+.anbi .sp-find{flex:none;width:240px}
+.anbi .sp-form{display:flex;flex-direction:column;gap:12px}
+.anbi .sp-form p{margin:0}
+.anbi .sp-narrow{max-width:680px}
+.anbi .sp-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;align-items:end;max-width:920px}
+.anbi .sp-pick>.btn{justify-self:start}
+.anbi .sp-more{margin:0;text-align:center}
+.anbi .sp-tip{margin:0;padding:8px 10px;font-size:13px;color:var(--ink2)}
+.anbi .sp-tip.bad{color:var(--bad)}
+.anbi .sp-miss{color:var(--warn)}
+.anbi .sp-mono{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace}
+.anbi .sp-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.anbi .sp-table .sp-how{color:var(--ink2);min-width:220px;white-space:normal;overflow-wrap:anywhere}
+.anbi .sp-acts{display:flex;gap:12px;white-space:nowrap}
+.anbi .sp-who{display:flex;flex-wrap:wrap;gap:6px}
+.anbi .sp-who>span{display:flex;align-items:center;gap:4px;padding:2px 4px 2px 8px;border-radius:4px;background:var(--pri-bg);font-size:13px}
+.anbi .sp-who button{width:20px;height:20px;border-radius:3px;color:var(--ink2);line-height:1}
+.anbi .sp-who button:hover{color:var(--bad)}
+
+/* 表格 */
+.anbi .sp-tw{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-s)}
+.anbi .sp-list{max-height:min(420px,calc(100vh - 360px));min-height:160px;overflow:auto}
+.anbi .sp-table{width:100%;border-collapse:collapse;font-size:13px}
+.anbi .sp-table th{text-align:left;font-weight:400;font-size:12px;color:var(--ink2);padding:7px 10px;background:var(--bg);white-space:nowrap}
+.anbi .sp-list th{position:sticky;top:0;z-index:1}
+.anbi .sp-table td{padding:8px 10px;border-top:1px solid var(--line2);vertical-align:top}
+.anbi .sp-table td:first-child{min-width:112px}
+.anbi .sp-table tbody tr:hover td{background:var(--hover)}
+.anbi .sp-table small{display:block;color:var(--ink2);font-size:12px}
+.anbi .sp-table .link{white-space:nowrap}
+.anbi .sp-table .off td{color:var(--ink2);text-decoration:line-through}
+.anbi .sp-table select{height:28px;width:auto;min-width:104px}
+.anbi .sp-table label{align-items:flex-start}
+.anbi .sp-table label input{margin-top:3px;flex:none}
+
+/* 权限检查 */
+.anbi .sp-verdict{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-radius:var(--radius-s);background:var(--card);border:1px solid var(--line);border-left:4px solid}
+.anbi .sp-verdict>div{flex:1}
+.anbi .sp-verdict p{margin:2px 0 0;color:var(--ink);font-size:13px}
+.anbi .sp-verdict .btn{color:var(--ink);flex:none}
+.anbi .sp-verdict svg{width:16px;height:16px;margin-top:3px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.anbi .sp-verdict.good{border-left-color:var(--good);color:var(--good)}
+.anbi .sp-verdict.warn{border-left-color:var(--warn);color:var(--warn)}
+.anbi .sp-verdict.bad{border-left-color:var(--bad);color:var(--bad)}
+.anbi .sp-two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;align-items:start}
+.anbi .sp-two>div{display:flex;flex-direction:column;gap:18px}
+.anbi .sp-two h2{font-size:15px;margin:0 0 8px}
+.anbi .sp-two .sub{margin:6px 0 0}
+.anbi .sp-steps{list-style:none;margin:0;padding:0}
+.anbi .sp-steps>li{display:flex;gap:12px;padding-bottom:16px;position:relative}
+.anbi .sp-steps>li:not(:last-child)::before{content:'';position:absolute;left:11px;top:26px;bottom:2px;width:2px;background:var(--line)}
+.anbi .sp-steps i{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:600 12px/1 var(--font);background:var(--good);color:var(--card)}
+.anbi .sp-steps .no i{background:var(--bad)}
+.anbi .sp-steps p{margin:2px 0 0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.anbi .sp-steps .no p{color:var(--bad)}
+.anbi .sp-steps ul{margin:4px 0 0;padding-left:16px;font-size:12px;color:var(--ink2);overflow-wrap:anywhere}
+.anbi .sp-sql{margin:0;padding:12px;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--card);font:12px/1.7 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow-y:auto}
+.anbi .sp-sql mark{background:color-mix(in srgb,var(--mark) 32%,var(--card));color:var(--ink);border-radius:3px;padding:1px 2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.anbi .sp-can{list-style:none;margin:0;padding:0}
+.anbi .sp-can li{display:flex;gap:10px;align-items:baseline;padding:3px 0;font-size:13px}
+.anbi .sp-can .sub{margin:0}
+
+/* 编辑工具栏上“找谁发布” */
+.anbi .eb-no{white-space:nowrap}
+@media(max-width:1180px){.anbi .eb-no{display:none}}
+@media(max-width:900px){.anbi .sp-two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+.anbi .sp-switch,.anbi .sp-now{max-width:112px;margin-left:6px}
+.anbi .top .sp-now{display:block;overflow:hidden;text-overflow:ellipsis}
+.anbi .sp-bar{flex-wrap:wrap}
+.anbi .sp-bar>.gap{display:none}
+.anbi .sp-find{width:100%}
+.anbi .sp-pick{grid-template-columns:repeat(2,minmax(0,1fr))}
+.anbi .sp-table td{min-width:88px}
+.anbi .sp-table td:first-child{min-width:128px}
+.anbi .sp-verdict{flex-wrap:wrap}
+}

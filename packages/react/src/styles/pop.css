@@ -37,7 +37,7 @@
 .anbi dialog::backdrop{background:rgba(10,14,22,.45)}
 .anbi .dh{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 20px;border-bottom:1px solid var(--line)}
 .anbi .dh h2{font-size:16px;margin:0 auto 0 0}
-.anbi .dtools{display:flex;gap:8px;margin-bottom:10px}
+.anbi .dtools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .anbi .db-body{padding:16px 20px;overflow:auto;flex:1}
 .anbi dialog:not(.modal) .db-body .plot{height:min(560px,calc(100vh - 170px))}
 .anbi dialog:not(.modal) .db-body .body{height:min(560px,calc(100vh - 170px))}
@@ -70,6 +70,20 @@
 .anbi .pub-l .error svg,.anbi .pub-bad{color:var(--bad)}
 .anbi .pub-ok{display:flex;gap:6px;color:var(--good)}
 .anbi .pub-ok svg{color:inherit}
+/* 发布给哪些用户角色 */
+.anbi .pub-q{width:100%;height:32px;margin:0 0 6px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
+.anbi .pub-roles{max-height:240px;overflow:auto;border:1px solid var(--line2);border-radius:var(--radius-s);margin:0 0 6px}
+.anbi .pub-roles table{width:100%;border-collapse:collapse;font-size:13px}
+.anbi .pub-roles :is(th,td){padding:7px 10px;text-align:left;vertical-align:top;border-top:1px solid var(--line2)}
+.anbi .pub-roles th{position:sticky;top:0;z-index:1;border-top:0;background:var(--card);color:var(--ink2);font-size:12px;font-weight:400;box-shadow:0 1px var(--line2);white-space:nowrap}
+.anbi .pub-roles .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.anbi .pub-roles tr:has(:checked){background:var(--pri-bg)}
+.anbi .pub-roles td:last-child{color:var(--ink2);min-width:7em}
+.anbi .pub label.ck{align-items:flex-start}
+.anbi .pub label.ck input{margin-top:3px;flex:none}
+.anbi .pub label.ck small{display:block;font-size:12px;color:var(--ink2)}
+/* 发布之前要他确认的一句话 */
+.anbi .pub-ask{margin:12px 0 0;padding:10px 12px;border-radius:var(--radius-s);background:color-mix(in srgb,var(--warn) 11%,transparent);font-size:13px}
 .anbi .pub-note,.anbi .ask label{display:grid;gap:4px;font-size:13px;color:var(--ink2)}
 .anbi .pub-note{margin-top:14px}
 .anbi .pub-note input,.anbi .ask :is(input,select,textarea){height:32px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);padding:0 8px;font:inherit;font-size:14px}

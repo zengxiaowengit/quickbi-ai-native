@@ -1,5 +1,5 @@
 // 导出和打印共用的内容：看板分成几段（公共区、各页签）、每个组件的数据、查询条件和数据范围的说法。
-import { areaWidgets, BIError, isActive, layoutRects, PRESETS, type Engine, type Filter, type PlacedControl, type Range, type Rect, type RowsQuery, type ViewState, type WidgetData, type WidgetDef } from '@anbi/core';
+import { areaWidgets, BIError, isActive, layoutRects, PRESETS, type Engine, type Filter, type PlacedControl, type Range, type Rect, type RowsQuery, type ScopeInfo, type ViewState, type WidgetData, type WidgetDef } from '@anbi/core';
 import { renderers } from '../widgets/registry';
 import { openRows } from '../widgets/rows';
 import { orCancel, pool, type Job } from './job';
@@ -55,14 +55,21 @@ export function widgetConditions(e: Engine, w: WidgetDef): string {
 }
 /** 数据截至哪天 */
 export const asOf = (e: Engine, dsId: string): string => { const d = e.dataRange(dsId); return d.time ?? d.to; };
-/** 数据范围：用谁的账号查、按什么过滤，让拿到文件的人知道这些数为什么是这些数 */
+/** 一份数据是按谁的权限查的、看到哪些。写给拿到文件的人看，所以不说“你” */
+export function scopeSaid(name: string, s: ScopeInfo): string {
+  if (s.by === 'space') return s.view === 'same' ? '全部数据，能打开看板的人看到的都一样' : '用空间账号查，全部数据';
+  if (s.by === 'self') return `用 ${name} 自己的账号查`;
+  const rules = new Map(s.rules.map(r => [r.label, r.values === 'all' ? '全部' : r.values.length ? some(r.values.map(v => v.label), 10) : '没有能看的']));
+  return `按 ${name} 的权限查${rules.size ? `，${[...rules].map(([l, v]) => `${l}：${v}`).join('；')}` : ''}`;
+}
+/** 数据范围：让拿到文件的人知道这些数为什么是这些数。几份数据范围不一样时分开写 */
 export async function scopeText(e: Engine, ids: string[], j?: Job): Promise<string> {
-  const menu = e.board().access === 'menu', by = menu ? '用公共账号查，能打开这个看板的人看到的数都一样' : `按 ${e.user.name} 自己的数据权限查`;
+  const by = `按 ${e.user.name} 的权限查`;
   if (!e.source.scope) return by;
-  const wait = new Promise<null>(r => setTimeout(r, 5000, null));
-  const all = await orCancel(Promise.all(ids.map(id => Promise.race([e.source.scope!(id, e.state.dash), wait]).catch(() => null))), j), rules = new Map<string, string>();
-  for (const s of all) for (const r of s?.rules ?? []) rules.set(r.label, r.values === 'all' ? '全部' : r.values.length ? some(r.values, 10) : '没有可看的');
-  return rules.size ? `${by}。${[...rules].map(([l, v]) => `${l}：${v}`).join('；')}` : by;
+  const wait = new Promise<null>(r => setTimeout(r, 5000, null)), out = new Map<string, string[]>();
+  const all = await orCancel(Promise.all(ids.map(id => Promise.race([e.source.scope!(id, e.via(id)), wait]).catch(() => null))), j);
+  all.forEach((s, i) => { const t = s && !s.error ? scopeSaid(e.user.name, s) : by; out.set(t, [...(out.get(t) ?? []), e.dataset(ids[i]).title]); });
+  return [...out].map(([t, sets]) => (out.size > 1 ? `「${sets.join('」「')}」${t}` : t)).join('。') || by;
 }
 
 // ———————————————————— 数据 ————————————————————

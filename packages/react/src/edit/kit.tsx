@@ -95,15 +95,16 @@ export function useRun() {
   return { run, busy, err, setErr };
 }
 
-/** 读取类命令：打开时执行一次，deps 变化时重新执行 */
-export function useRead<T>(name: string, args: Record<string, unknown>, deps: unknown[]) {
-  const e = useEngine(), [s, setS] = useState<{ data?: T; err?: string; loading: boolean }>({ loading: true }), [n, setN] = useState(0);
+/** 读取类命令：打开时执行一次，deps 变化时重新执行。on 为假时不读 */
+export function useRead<T>(name: string, args: Record<string, unknown>, deps: unknown[], on = true) {
+  const e = useEngine(), [s, setS] = useState<{ data?: T; err?: string; loading: boolean }>({ loading: on }), [n, setN] = useState(0);
   useEffect(() => {
+    if (!on) return;
     let live = true;
     setS(x => ({ ...x, loading: true }));
     e.run(name, args, 'user').then(d => { if (live) setS({ data: d as T, loading: false }); }, x => { if (live) setS({ err: (x as Error).message, loading: false }); });
     return () => { live = false; };
-  }, [...deps, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [...deps, n, on]); // eslint-disable-line react-hooks/exhaustive-deps
   return { ...s, reload: () => setN(x => x + 1) };
 }
 
@@ -195,9 +196,9 @@ export function NumBox({ value, onChange, label, placeholder, min, max, int, suf
 /** 下拉里的一项。off：现在不能选的原因；tag：右侧的小字 */
 export interface Opt { value: string; label: string; group?: string; tag?: string; hint?: string; off?: string }
 /** 可以搜索的列表：分组、说明、不能选的原因。用在各种下拉里 */
-export function OptList({ options, value, onPick, placeholder = '搜索', multi, foot }: { options: Opt[]; value: string[]; onPick(v: string): void; placeholder?: string; multi?: boolean; foot?: ReactNode }) {
-  const [q, setQ] = useState(''), [at, setAt] = useState(-1), k = q.trim().toLowerCase(), box = useRef<HTMLDivElement>(null);
-  const shown = options.filter(o => !k || `${o.label} ${o.value} ${o.hint ?? ''}`.toLowerCase().includes(k));
+export function OptList({ options, value, onPick, placeholder = '搜索', multi, foot, onSearch }: { options: Opt[]; value: string[]; onPick(v: string): void; placeholder?: string; multi?: boolean; foot?: ReactNode; /** 到服务端找：输入时告诉外面，options 就是找到的 */ onSearch?(q: string): void }) {
+  const [q, setQ] = useState(''), [at, setAt] = useState(-1), k = q.trim().toLowerCase(), box = useRef<HTMLDivElement>(null), find = !!onSearch || options.length > 7;
+  const shown = onSearch ? options : options.filter(o => !k || `${o.label} ${o.value} ${o.hint ?? ''}`.toLowerCase().includes(k));
   const key = (ev: KeyboardEvent) => {
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); setAt(i => Math.max(0, Math.min(shown.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)))); }
     if (ev.key === 'Enter' && !ev.nativeEvent.isComposing && shown[at] && !shown[at].off) { ev.preventDefault(); onPick(shown[at].value); }
@@ -205,8 +206,8 @@ export function OptList({ options, value, onPick, placeholder = '搜索', multi,
   useEffect(() => { box.current?.querySelector('.act')?.scrollIntoView({ block: 'nearest' }); }, [at]);
   return (
     <div className="k-opts" onKeyDown={key}>
-      {options.length > 7 && <input type="search" placeholder={placeholder} aria-label={placeholder} value={q} onChange={ev => { setQ(ev.target.value); setAt(ev.target.value ? 0 : -1); }} />}
-      <div ref={box} className="k-optl" role="listbox" aria-multiselectable={multi} tabIndex={options.length > 7 ? -1 : 0}>
+      {find && <input type="search" placeholder={placeholder} aria-label={placeholder} value={q} onChange={ev => { setQ(ev.target.value); setAt(ev.target.value ? 0 : -1); onSearch?.(ev.target.value); }} />}
+      <div ref={box} className="k-optl" role="listbox" aria-multiselectable={multi} tabIndex={find ? -1 : 0}>
         {shown.map((o, i) => (
           <div key={o.value}>
             {o.group && o.group !== shown[i - 1]?.group && <div className="k-optg">{o.group}</div>}
@@ -215,18 +216,18 @@ export function OptList({ options, value, onPick, placeholder = '搜索', multi,
             </div>
           </div>
         ))}
-        {!shown.length && <p className="k-optn">没有匹配的内容</p>}
+        {!shown.length && !(onSearch && foot) && <p className="k-optn">没有匹配的内容</p>}
       </div>
       {foot}
     </div>
   );
 }
 /** 可以搜索的单选下拉：选项多、需要说明时用它代替原生下拉 */
-export function Combo({ value, options, onChange, label, placeholder = '请选择', empty, disabled, bad }: { value?: string; options: Opt[]; onChange(v: string): void; label: string; placeholder?: string; /** 有它时第一项是“不选” */ empty?: string; disabled?: boolean; bad?: boolean }) {
+export function Combo({ value, options, onChange, label, placeholder = '请选择', empty, disabled, bad, text, onSearch, foot }: { /** 到服务端找时，已选的不一定在 options 里，显示这个 */ text?: string; onSearch?(q: string): void; foot?: ReactNode; value?: string; options: Opt[]; onChange(v: string): void; label: string; placeholder?: string; /** 有它时第一项是“不选” */ empty?: string; disabled?: boolean; bad?: boolean }) {
   const [el, setEl] = useState<HTMLElement | null>(null), cur = options.find(o => o.value === value), close = useCallback((back?: boolean) => setEl(x => { if (back) x?.focus(); return null; }), []);
   return <>
-    <button type="button" className={`inp k-combo${bad ? ' bad' : ''}`} aria-label={`${label}：${cur?.label ?? value ?? '未选'}`} aria-haspopup="listbox" aria-expanded={!!el} disabled={disabled} onClick={ev => { const t = ev.currentTarget; setEl(x => (x ? null : t)); }}><span className={cur || value ? undefined : 'k-ph'}>{cur?.label ?? (value || (empty ?? placeholder))}</span></button>
-    {el && <Popover anchor={el} onClose={close} label={label}><OptList options={empty != null ? [{ value: '', label: empty }, ...options] : options} value={[value ?? '']} placeholder={`搜索${label}`} onPick={v => { onChange(v); close(true); }} /></Popover>}
+    <button type="button" className={`inp k-combo${bad ? ' bad' : ''}`} aria-label={`${label}：${cur?.label ?? text ?? value ?? '未选'}`} aria-haspopup="listbox" aria-expanded={!!el} disabled={disabled} onClick={ev => { const t = ev.currentTarget; setEl(x => (x ? null : t)); }}><span className={cur || value ? undefined : 'k-ph'}>{cur?.label ?? text ?? (value || (empty ?? placeholder))}</span></button>
+    {el && <Popover anchor={el} onClose={close} label={label}><OptList options={empty != null ? [{ value: '', label: empty }, ...options] : options} value={[value ?? '']} placeholder={`搜索${label}`} onSearch={onSearch} foot={foot} onPick={v => { onChange(v); close(true); }} /></Popover>}
   </>;
 }
 

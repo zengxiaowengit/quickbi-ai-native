@@ -1,12 +1,12 @@
 // 页签栏：点击切换；编辑时可以加、双击改名、拖动排序、删除。组件拖到页签上停一下会切过去。
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { areaWidgets, MAX_TABS, type BoardTab } from '@anbi/core';
-import { keyHint, useEditing, useEngine, useUI, type MenuEntry } from '../context';
+import { keyHint, useArranging, useEngine, useUI, type MenuEntry } from '../context';
 import { Icon } from '../icons';
 import { dropIndex, movedIndex } from './geometry';
 
 export function TabBar() {
-  const e = useEngine(), ui = useUI(), edit = useEditing(), d = e.board(), tabs = d.tabs ?? [], cur = e.tab(), bar = useRef<HTMLDivElement>(null), [name, setName] = useState<string | null>(null), [slot, setSlot] = useState<{ from: number; to: number } | null>(null), dragged = useRef(false);
+  const e = useEngine(), ui = useUI(), edit = useArranging(), d = e.board(), tabs = d.tabs ?? [], cur = e.tab(), bar = useRef<HTMLDivElement>(null), [name, setName] = useState<string | null>(null), [slot, setSlot] = useState<{ from: number; to: number } | null>(null), dragged = useRef(false);
   useEffect(() => { bar.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [cur]);
   const go = (id: string) => { if (id !== cur) void ui.act('set_tab', { tab: id }); };
   const keys = (ev: KeyboardEvent<HTMLButtonElement>, i: number) => {

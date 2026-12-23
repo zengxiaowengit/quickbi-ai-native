@@ -1,12 +1,12 @@
 // 选中组件后，画布下方的工具条：对齐、等宽等高、移到页签、复制、层次、删除。
 import type { MouseEvent, ReactNode } from 'react';
-import { keyHint, useEditing, useEngine, useUI, type MenuEntry } from '../context';
+import { keyHint, useArranging, useEngine, useUI, type MenuEntry } from '../context';
 import { Icon } from '../icons';
 import { align, type Align } from './geometry';
 import { useStage } from './stage';
 
 export function SelectBar() {
-  const e = useEngine(), ui = useUI(), stage = useStage()!, edit = useEditing(), ids = e.state.selected, d = e.board(), n = ids.length;
+  const e = useEngine(), ui = useUI(), stage = useStage()!, edit = useArranging(), ids = e.state.selected, d = e.board(), n = ids.length;
   if (!edit || !n) return null;
   const w = d.widgets.find(x => x.id === ids[0]), free = d.canvas === 'free', area = w?.tab && d.tabs?.length ? w.tab : null, rs = e.rects(area), mine = ids.filter(id => rs.has(id));
   const arrange = (how: Align) => () => void ui.act('arrange_widgets', { items: [...align(rs, mine, how)].map(([widget, r]) => ({ widget, ...r })) });

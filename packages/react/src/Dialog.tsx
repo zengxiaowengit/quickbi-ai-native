@@ -47,7 +47,7 @@ function DialogBody({ w, mode, onClose }: { w: WidgetDef; mode: DialogMode; onCl
 type Copy = (t: string, ok: string) => void;
 
 function DataView({ w, mode, copy }: { w: WidgetDef; mode: 'data' | 'sql'; copy: Copy }) {
-  const e = useEngine(), ui = useUI(), { d, def, loaded, err, retry } = useWidgetData(e, w), ds = e.dsOf(w);
+  const e = useEngine(), ui = useUI(), { d, def, loaded, err, retry } = useWidgetData(e, w), ds = e.dsOf(w), no = e.noRows(ds.id);
   if (!loaded) return <div className="none">加载中…</div>;
   if (err) return <Problem x={err} retry={retry} />;
   if (mode === 'sql') return (
@@ -62,11 +62,10 @@ function DataView({ w, mode, copy }: { w: WidgetDef; mode: 'data' | 'sql'; copy:
     <>
       <div className="dtools">
         <button className="btn" onClick={() => copy(tsv(), '已复制，可直接粘贴到 Excel')}>复制表格</button>
-        {e.canExport && <button className="btn" onClick={() => ui.act('export_widget', { widget: w.id, format: 'xlsx' })}>导出 Excel</button>}
-        {e.canExport && <button className="btn" onClick={() => ui.act('export_widget', { widget: w.id, format: 'csv' })}>导出 CSV</button>}
+        {no ? <span className="sub">不能导出：{no}</span> : <><button className="btn" onClick={() => ui.act('export_widget', { widget: w.id, format: 'xlsx' })}>导出 Excel</button><button className="btn" onClick={() => ui.act('export_widget', { widget: w.id, format: 'csv' })}>导出 CSV</button></>}
       </div>
-      {d.paged ? <p className="note">当前第 {e.vs(w.id).page || 1} 页，{d.rows.length} 条；共 {(d.total ?? 0).toLocaleString('zh-CN')} 条{e.canExport && '，导出可以拿到全部'}。</p>
-        : d.rows.length > SHOW && <p className="note">共 {d.rows.length.toLocaleString('zh-CN')} 行，这里显示前 {SHOW} 行{e.canExport && '，导出可以拿到全部'}。</p>}
+      {d.paged ? <p className="note">当前第 {e.vs(w.id).page || 1} 页，{d.rows.length} 条；共 {(d.total ?? 0).toLocaleString('zh-CN')} 条{!no && '，导出可以拿到全部'}。</p>
+        : d.rows.length > SHOW && <p className="note">共 {d.rows.length.toLocaleString('zh-CN')} 行，这里显示前 {SHOW} 行{!no && '，导出可以拿到全部'}。</p>}
       <div className="scroll">
         <table>
           <thead><tr>{cols.map(c => <th key={c.key} className={isNum(c) ? 'n' : undefined}>{c.label}</th>)}</tr></thead>
@@ -104,7 +103,7 @@ function Rows({ w, copy }: { w: WidgetDef; copy: Copy }) {
         <span className="dr-sum">{cond ? <b>{cond}</b> : '组件当前条件下的全部明细'}{d && <span className="sub">　共 {total.toLocaleString('zh-CN')} 条</span>}</span>
         <button className="btn" aria-haspopup="true" aria-expanded={!!pick} disabled={!d} onClick={ev => { const t = ev.currentTarget; setPick(x => (x ? null : t)); }}>选字段（{shown.length}）</button>
         <button className="btn" disabled={!d?.rows.length} onClick={() => copy([cols.map(c => c.label), ...d!.rows.map(r => cols.map(c => (c.m ? f(r[c.key], c.m, 'exact') : r[c.key] ?? '')))].map(l => l.join('\t')).join('\n'), '已复制这一页，可直接粘贴到 Excel')}>复制本页</button>
-        {e.canExport && <><button className="btn" disabled={!total} onClick={save('xlsx')}>导出 Excel</button><button className="btn" disabled={!total} onClick={save('csv')}>导出 CSV</button></>}
+        <button className="btn" disabled={!total} onClick={save('xlsx')}>导出 Excel</button><button className="btn" disabled={!total} onClick={save('csv')}>导出 CSV</button>
       </div>
       <div className={`db-body dr-body${busy && d ? ' busy' : ''}`} ref={box} aria-busy={busy}>
         {err ? <Problem x={err} retry={() => setN(x => x + 1)} /> : !d ? <div className="none">加载中…</div> : !d.rows.length ? <div className="cd-state"><b>没有明细</b><p>这一格的条件下没有数据行，或者不在你的数据范围里。</p></div> : (

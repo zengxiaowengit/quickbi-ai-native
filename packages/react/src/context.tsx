@@ -18,8 +18,14 @@ export function useEditing(): boolean {
   return e.canEdit && l.edit && !l.preview;
 }
 
+/** 现在能不能动正在看的这个看板：还要用到的数据集都能用。不能时只能看，原因写在编辑工具栏上 */
+export function useArranging(): boolean {
+  const e = useEngine();
+  return useEditing() && !e.notEditable();
+}
+
 /** checked 不为 undefined 时是单选项（如主题），显示当前选中的一项。hint 是右侧的灰色小字（快捷键、个数） */
-interface MenuItem { label: string; run(): void; checked?: boolean; hint?: string; disabled?: boolean; danger?: boolean }
+interface MenuItem { label: string; run(): void; checked?: boolean; hint?: string; disabled?: boolean; /** 不能点的原因：有它就不能点，停在上面时显示 */ why?: string; danger?: boolean }
 export type MenuEntry = MenuItem | { caption: string } | '-';
 export type Anchor = HTMLElement | { x: number; y: number };
 

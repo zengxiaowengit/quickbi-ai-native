@@ -17,6 +17,8 @@ function Stale({ onClose }: { onClose?(): void }) {
 export const later = <P extends object>(part: () => Promise<ComponentType<P>>, lost: ComponentType<never> = Stale) => lazy(() => part().then(c => ({ default: c }), () => ({ default: lost as unknown as ComponentType<P> })));
 
 const panels = () => import('./edit/Panels'), controls = () => import('./edit/ControlSettings');
+/** 空间设置、全部空间 */
+export const SpacePages = later(() => import('./space/SpacePages').then(m => m.SpacePages));
 export const Panels = later(() => panels().then(m => m.Panels));
 export const AddControl = later(() => controls().then(m => m.AddControl));
 export const ControlSettings = later(() => controls().then(m => m.ControlSettings));

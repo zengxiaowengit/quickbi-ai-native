@@ -2,7 +2,7 @@
 // 一行放不下时收进“更多条件”；窄屏只露第一个，其余在底部面板里。编辑模式下直接在这里添加、拖动、设置。
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { MAX_CONTROLS, type Filter, type PlacedControl } from '@anbi/core';
-import { useEngine, useUI } from './context';
+import { useArranging, useEngine, useUI } from './context';
 import { startDrag } from './edit/drag';
 import { childrenOf, detail, fromState, isEmpty, reach, summary, toFilter, valueKey, type Value } from './controls/model';
 import { DatePanel } from './controls/DatePanel';
@@ -19,7 +19,7 @@ const NARROW = 520;
 
 /** at：all 看板和当前页签的条件放在一起；board、tab 只显示其中一种，画布把页签条件单独放在页签下面时用 */
 export function QueryBar({ at = 'all' }: { at?: 'all' | 'board' | 'tab' }) {
-  const e = useEngine(), ui = useUI(), s = e.state, edit = s.layout.edit && !s.layout.preview, tab = e.tab(), tabs = e.board().tabs;
+  const e = useEngine(), ui = useUI(), s = e.state, edit = useArranging(), tab = e.tab(), tabs = e.board().tabs;
   const own = at === 'tab' ? [] : e.controls(null), inTab = at === 'board' || !tab ? [] : e.controls(tab), controls = [...own, ...inTab];
   const [draft, setDraft] = useState<Draft>({}), [pop, setPop] = useState<{ id: string; el: HTMLElement; miss?: boolean } | null>(null), [sheet, setSheet] = useState<string | null>(null), [setting, setSetting] = useState<string | null>(null), [adding, setAdding] = useState<{ el: HTMLElement; tab: string } | null>(null);
   const [more, setMore] = useState(false), [narrow, setNarrow] = useState(false), bar = useRef<HTMLElement>(null), fit = useFit(bar, controls.map(c => c.id).join(), more || edit, setNarrow);

@@ -1,9 +1,10 @@
 // 助手面板：放进 <Anbi assistant={...}>。模型通过 Agent 接口接入，面板本身不关心是哪家模型。
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon, Markdown, useEngine, useUI } from '@anbi/react';
 import type { Engine, Patch } from '@anbi/core';
 import type { Agent, AgentStep } from './agent';
-import { followUps, insertMention, mentionAt, mentions, starters, stepDetail, type Mention } from './panel';
+import { chatOf, EMPTY } from './chat';
+import { insertMention, mentionAt, mentions, starters, stepDetail, type Mention } from './panel';
 
 interface AssistantProps {
   /** 没有配置模型时传 null，面板显示 unavailable 里的说明 */
@@ -15,94 +16,43 @@ interface AssistantProps {
   title?: ReactNode;
 }
 
-type Part = { t: 'text'; text: string } | { t: 'steps'; steps: AgentStep[] };
-interface Turn {
-  id: number; ask: string; parts: Part[];
-  /** 正在执行的一步 */
-  doing?: string;
-  error?: string; stopped?: boolean; done: boolean;
-  /** 这一轮改过的看板 */
-  board?: string;
-  next?: string[];
-}
-/** 面板里最多留这么多轮，再早的不显示 */
-const MAX_TURNS = 50;
+const never = () => () => {}, none = () => EMPTY;
 
 export function Assistant({ agent, suggestions = starters, unavailable, title = 'AI 助手' }: AssistantProps) {
   const e = useEngine(), ui = useUI();
-  const [turns, setTurns] = useState<Turn[]>([]), [text, setText] = useState(''), [busy, setBusy] = useState(false);
-  const [undoable, setUndoable] = useState<{ id: number; from: Patch | undefined; n: number } | null>(null);
-  const abort = useRef<AbortController | null>(null), busyRef = useRef(false), list = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null), stick = useRef(true);
+  const chat = agent && chatOf(agent), { turns, busy, undoable } = useSyncExternalStore(chat?.on ?? never, chat?.get ?? none), [text, setText] = useState('');
+  const list = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null), stick = useRef(true);
 
-  // 用户在 AI 之后又手动改过看板，就不再提供“撤销这一轮”，免得把用户的修改一起撤掉
-  useEffect(() => e.on(type => { if (type === 'edited' && !busyRef.current) setUndoable(null); }), [e]);
+  useEffect(() => chat?.use(e), [chat, e]);
   // 正在往上翻看时不抢着滚到底
   useEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [turns]);
-  useEffect(() => () => abort.current?.abort(), []);
-
-  const patch = (id: number, f: (t: Turn) => Partial<Turn>) => setTurns(ts => ts.map(t => (t.id === id ? { ...t, ...f(t) } : t)));
-  const addText = (id: number, d: string) => patch(id, t => {
-    const last = t.parts.at(-1);
-    return { parts: last?.t === 'text' ? [...t.parts.slice(0, -1), { t: 'text', text: last.text + d }] : [...t.parts, { t: 'text', text: d }] };
-  });
-  const addStep = (id: number, s: AgentStep) => patch(id, t => {
-    const last = t.parts.at(-1);
-    return { doing: undefined, parts: last?.t === 'steps' ? [...t.parts.slice(0, -1), { t: 'steps', steps: [...last.steps, s] }] : [...t.parts, { t: 'steps', steps: [s] }] };
-  });
-
   // 界面发来的问题（组件菜单“AI 解读”、联动标签旁的“让 AI 分析”）：空闲就直接发，正在回答就先放进输入框
   const sendRef = useRef<(q: string) => void>(() => {});
   useEffect(() => ui.onAsk?.(q => sendRef.current(q)), [ui]);
 
   async function send(ask: string) {
     ask = ask.trim();
-    if (!ask || !agent || busyRef.current) return;
-    const id = Date.now(), ctl = new AbortController(), steps: AgentStep[] = [], from = e.undoStack.at(-1);
-    let since = '';
-    abort.current = ctl; busyRef.current = true; stick.current = true;
-    setBusy(true); setText('');
-    setTurns(ts => [...ts.map(t => (t.next ? { ...t, next: undefined } : t)), { id, ask, parts: [], done: false }].slice(-MAX_TURNS));
-    try {
-      const answer = await agent.send(ask, {
-        signal: ctl.signal,
-        onText: d => { since += d; addText(id, d); },
-        onStart: s => patch(id, () => ({ doing: s.text })),
-        onStep: s => { since = ''; steps.push(s); addStep(id, s); }
-      });
-      // 没有流式输出过的结论补在最后；停止另外显示
-      if (answer && !ctl.signal.aborted && answer.trim() !== since.trim()) addText(id, (since ? '\n\n' : '') + answer);
-    } catch (err) {
-      patch(id, () => ({ error: (err as Error).message }));
-    } finally {
-      const made = e.undoStack.length - (from ? e.undoStack.lastIndexOf(from) + 1 : 0), edited = steps.some(s => s.ok && s.kind === 'edit' && s.name !== 'undo' && s.name !== 'redo') && made > 0;
-      // 这一轮只是问数，上一轮的修改仍然可以撤销；动过看板（包括 AI 自己撤销）就换成这一轮的
-      if (e.undoStack.at(-1) !== from) setUndoable(edited ? { id, from, n: made } : null);
-      patch(id, () => ({ done: true, doing: undefined, stopped: ctl.signal.aborted, ...(edited && e.hasBoard() && { board: e.state.dash }), ...(!ctl.signal.aborted && { next: followUps(e, steps) }) }));
-      busyRef.current = false; abort.current = null;
-      setBusy(false);
-      // 触屏上不要自动弹出键盘挡住回答
-      if (matchMedia('(pointer:fine)').matches) input.current?.focus();
-    }
+    if (!ask || !chat || busy) return;
+    stick.current = true;
+    setText('');
+    await chat.send(ask);
+    // 触屏上不要自动弹出键盘挡住回答
+    if (matchMedia('(pointer:fine)').matches) input.current?.focus();
   }
-
-  sendRef.current = q => { if (busyRef.current) { setText(q); input.current?.focus(); } else void send(q); };
+  sendRef.current = q => { if (busy) { setText(q); input.current?.focus(); } else void send(q); };
 
   async function undoTurn(from: Patch | undefined) {
-    setUndoable(null);
+    chat?.set({ undoable: null });
     while (e.undoStack.length && e.undoStack.at(-1) !== from) if ((await ui.act('undo')) === null) break;
   }
   async function preview(board: string) {
     if (e.state.dash !== board) await ui.act('open_dashboard', { dashboard: board });
     await ui.act('set_layout', { preview: 'desktop', ...(innerWidth <= 1180 && { assistant: false }) });
   }
+  /** 发布给谁、检查结果都在发布弹窗里确认 */
   async function publish(board: string) {
-    const name = e.conf.dashboards[board].title;
-    if (await ui.confirm({ title: `发布“${name}”？`, text: '发布后，能打开这张看板的人马上看到最新的内容。', ok: '发布' })) await ui.act('publish_dashboard', { dashboard: board });
-  }
-  function reset() {
-    abort.current?.abort();
-    agent?.reset();
-    setTurns([]); setUndoable(null);
+    if (e.state.dash !== board) await ui.act('open_dashboard', { dashboard: board });
+    ui.panel({ kind: 'publish' });
   }
 
   // —— 输入 @ 选看板或组件 ——
@@ -133,7 +83,7 @@ export function Assistant({ agent, suggestions = starters, unavailable, title = 
         <strong>{title}</strong>
         {agent && <span className="as-model" title="当前模型">{agent.label}</span>}
         <span className="gap" />
-        <button className="as-link" onClick={reset} disabled={!turns.length && !busy}>新对话</button>
+        <button className="as-link" onClick={() => chat?.reset()} disabled={!turns.length && !busy}>新对话</button>
         <button className="icon" aria-label="关闭助手" onClick={() => ui.act('set_layout', { assistant: false })}><Icon.close /></button>
       </div>
       <div className="as-list" ref={list} role="log" aria-live="polite" aria-busy={busy} onScroll={ev => { const el = ev.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
@@ -155,11 +105,11 @@ export function Assistant({ agent, suggestions = starters, unavailable, title = 
               {!t.done && <div className="as-wait"><i aria-hidden="true"><b /><b /><b /></i><span>{t.doing ?? '正在想…'}</span></div>}
               {t.stopped && <p className="as-note">已停止。{undoable?.id === t.id && '前面做的修改还在，可以撤销。'}</p>}
               {t.error && <p className="as-err" role="alert">{t.error}</p>}
-              {t.done && t.board && Object.hasOwn(e.conf.dashboards, t.board) && (i === turns.length - 1 || undoable?.id === t.id) && (
+              {t.done && t.board && t.space === e.space && Object.hasOwn(e.conf.dashboards, t.board) && (i === turns.length - 1 || undoable?.id === t.id) && (
                 <div className="as-acts" role="group" aria-label={`对“${e.conf.dashboards[t.board].title}”的操作`}>
                   {e.publishState(t.board) !== 'published' && !(e.state.dash === t.board && e.drafting) && <button className="btn" onClick={() => preview(t.board!)}>看草稿</button>}
                   {undoable?.id === t.id && <button className="btn" onClick={() => undoTurn(undoable.from)}><Icon.undo />撤销这一轮{undoable.n > 1 ? `的 ${undoable.n} 处修改` : ''}</button>}
-                  {e.canPublish && e.publishState(t.board) !== 'published' && <button className="btn" onClick={() => publish(t.board!)}>发布</button>}
+                  {!e.notMine(`dashboard:${t.board}`) && e.publishState(t.board) !== 'published' && <button className="btn" onClick={() => publish(t.board!)}>发布</button>}
                 </div>
               )}
               {(t.error || t.stopped) && i === turns.length - 1 && !busy && <button className="as-link" onClick={() => send(t.ask)}>重试</button>}
@@ -181,7 +131,7 @@ export function Assistant({ agent, suggestions = starters, unavailable, title = 
           onChange={ev => { setText(ev.target.value); look(); }} onSelect={look} onBlur={() => setAt(null)} onKeyDown={onKey} aria-label="给 AI 助手的消息"
           aria-controls={found.length ? boxId : undefined} aria-activedescendant={found.length ? `${boxId}-${cur}` : undefined} />
         {busy
-          ? <button type="button" className="btn" onClick={() => abort.current?.abort()}>停止</button>
+          ? <button type="button" className="btn" onClick={() => chat?.stop()}>停止</button>
           : <button type="submit" className="btn pri" disabled={!agent || !text.trim()}>发送</button>}
       </form>
     </div>

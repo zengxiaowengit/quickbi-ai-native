@@ -1,23 +1,28 @@
 // 外框里的小块：顶栏、条件标签、别人改了草稿的提示、没有看板和打不开看板时的说明。
 import type { ReactNode } from 'react';
+import { ownersText, ROLE_NAMES } from '@anbi/core';
 import { useEngine, useUI } from './context';
 import { SaveState } from './Head';
 import { Icon } from './icons';
+import { blankText } from './space/model';
+import { spaceIn, spaceUrl, usePage } from './space/page';
+import { SpaceSwitch } from './space/SpaceSwitch';
 
 const THEMES = [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const;
 
 /** fixedTheme：接入方固定了主题时不显示切换入口 */
 /** lost：地址里的看板打不开，这时没有能编辑的看板 */
 export function TopBar({ brand, tag, assistant, extra, fixedTheme, lost }: { brand: ReactNode; tag?: ReactNode; assistant: boolean; extra?: ReactNode; fixedTheme?: boolean; lost?: boolean }) {
-  const e = useEngine(), ui = useUI(), l = e.state.layout, back = e.undoStack.at(-1), next = e.redoStack.at(-1);
+  const e = useEngine(), ui = useUI(), { page } = usePage(), l = e.state.layout, back = e.undoStack.at(-1), next = e.redoStack.at(-1);
   return (
     <header className="top">
       {!ui.share && <button className="icon" aria-label="展开或收起目录" title={l.sidebar ? '收起目录' : '展开目录'} aria-expanded={l.sidebar} onClick={() => ui.act('set_layout', { sidebar: !l.sidebar })}><Icon.menu /></button>}
       <strong className="brand">{brand}</strong>{tag && <span className="tag">{tag}</span>}
+      {!ui.share && e.store.spaces && e.conf.space && <SpaceSwitch />}
       <span className="gap" />
       {extra}
-      {!l.edit && !lost && <SaveState />}
-      {e.canEdit && !lost && <>
+      {(page || (!l.edit && !lost)) && <SaveState />}
+      {e.canEdit && !lost && !page && <>
         {l.edit && <>
           <button className="icon hist" aria-label="撤销看板修改" title={back ? `撤销：${back.text}` : '没有可以撤销的修改'} disabled={!back} onClick={() => ui.act('undo')}><Icon.undo /></button>
           <button className="icon hist" aria-label="重做" title={next ? `重做：${next.text}` : '没有可以重做的修改'} disabled={!next} onClick={() => ui.act('redo')}><Icon.redo /></button>
@@ -26,7 +31,7 @@ export function TopBar({ brand, tag, assistant, extra, fixedTheme, lost }: { bra
       </>}
       {!fixedTheme && <button className="icon" aria-label="主题" title={`主题：${THEMES.find(t => t[0] === e.theme)?.[1]}`} onClick={ev => ui.menu(ev.currentTarget, [{ caption: '主题' }, ...THEMES.map(([theme, label]) => ({ label, checked: e.theme === theme, run: () => void ui.act('set_theme', { theme }) }))])}><Icon.theme /></button>}
       {assistant && <button className="ai-btn" aria-pressed={l.assistant} title={l.assistant ? '收起 AI 助手' : '打开 AI 助手'} onClick={() => ui.act('set_layout', { assistant: !l.assistant })}><Icon.spark /><span>AI 助手</span></button>}
-      <span className="user" title={e.user.name}><i aria-hidden="true">{e.user.name.slice(0, 1)}</i><span>{e.user.name}</span></span>
+      <span className="user" title={[e.user.name, e.conf.space && e.canEdit && ROLE_NAMES[e.role], e.canAdmin && e.conf.space && '平台管理员'].filter(Boolean).join(' · ')}><i aria-hidden="true">{e.user.name.slice(0, 1)}</i><span>{e.user.name}</span></span>
     </header>
   );
 }
@@ -61,28 +66,28 @@ export function Missing({ id, onClose }: { id: string; onClose(): void }) {
   return (
     <div className="blank big">
       <h1>打不开这个看板</h1>
-      <p>它可能还没有发布、已经删除，或者你没有它的菜单权限。</p>
-      <p className="sub">看板编号：{id}。需要的话把这个编号发给看板负责人或管理员。</p>
+      <p>你没有它的权限，或者它已经被删除。</p>
+      <p className="sub">看板编号：{id}。需要的话把这个编号发给看板的负责人，请负责人发布给你的用户角色。</p>
       {first && <p className="row"><button className="btn pri" onClick={() => { onClose(); void ui.act('open_dashboard', { dashboard: first }); }}>看「{e.conf.dashboards[first].title}」</button><button className="btn" onClick={() => location.reload()}>重新加载</button></p>}
     </div>
   );
 }
 
-/** 一个看板都没有时 */
+/** 一个看板都没有时：说清楚下一步做什么、找谁 */
 export function Empty() {
-  const e = useEngine(), ui = useUI(), noData = !Object.keys(e.conf.datasets).length;
+  const e = useEngine(), ui = useUI(), { go } = usePage(), { text, next } = blankText(e, ownersText(e.conf.space));
   return (
     <div className="blank big">
-      <h1>还没有看板</h1>
-      {e.canEdit ? <>
-        <p>{noData ? '先新建一个数据集（选一张 StarRocks 表，标出维度和指标），再新建看板。' : '新建一个看板，选好数据集，再往里加图表。'}</p>
-        <p className="row">
-          {noData ? <button className="btn pri" onClick={() => ui.panel({ kind: 'datasets' })}>新建数据集</button>
-            : <button className="btn pri" onClick={() => { ui.act('set_layout', { edit: true }); ui.panel({ kind: 'board' }); }}>新建看板</button>}
-          <button className="btn" onClick={() => ui.panel({ kind: 'history', tab: 'deleted' })}>从回收站恢复</button>
-        </p>
-        <p className="sub">也可以让 AI 助手或接入 MCP 的智能体来建：“新建一个渠道分析看板，放在运营目录下”。</p>
-      </> : <p className="sub">你还没有能看的看板。需要的话请管理员开通菜单权限，或等看板发布。</p>}
+      <h1>{e.canEdit ? '还没有看板' : '没有能看的看板'}</h1>
+      <p>{text}</p>
+      {next && <p className="row">
+        {next === 'dataset' && <button className="btn pri" onClick={() => ui.panel({ kind: 'datasets' })}>新建数据集</button>}
+        {next === 'board' && <button className="btn pri" onClick={() => { void ui.act('set_layout', { edit: true }); ui.panel({ kind: 'board' }); }}>新建看板</button>}
+        {next === 'tables' && <button className="btn" onClick={() => go({ kind: 'space', tab: 'tables' })}>看空间里的表</button>}
+        {next === 'spaces' && <button className="btn pri" onClick={() => go({ kind: 'spaces', tab: 'list' })}>全部空间</button>}
+        {e.canEdit && next !== 'tables' && <button className="btn" onClick={() => ui.panel({ kind: 'history', tab: 'deleted' })}>从回收站恢复</button>}
+      </p>}
+      {next === 'board' && <p className="sub">也可以让 AI 助手或接入 MCP 的智能体来建：“新建一个渠道分析看板，放在运营目录下”。</p>}
     </div>
   );
 }
@@ -93,7 +98,7 @@ export function StartError({ error }: { error: Error }) {
     <div className="anbi"><main><div className="blank big" role="alert">
       <h1>页面没有加载成功</h1>
       <p>{error.message}</p>
-      <p className="row"><button className="btn pri" onClick={() => location.reload()}>重新加载</button></p>
+      <p className="row"><button className="btn pri" onClick={() => location.reload()}>重新加载</button>{spaceIn(location.search) && <button className="btn" onClick={() => location.assign(spaceUrl(location.href, ''))}>打开别的空间</button>}</p>
       <p className="sub">如果一直这样，请把上面的提示发给管理员。</p>
     </div></main></div>
   );

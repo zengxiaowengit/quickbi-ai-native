@@ -11,7 +11,7 @@ export function ShareNote() {
     <div className="share-note">
       {s.text && <p className="concl">{s.text}</p>}
       <p className="note">
-        {s.expiresAt ? `链接 ${fmtTime(s.expiresAt)} 前有效` : '分享链接'} · 数据按你的权限实时查询
+        {s.expiresAt ? `链接 ${fmtTime(s.expiresAt)} 前有效` : '分享链接'} · 数据实时查询
         {s.open && <> · <a className="link" href={s.open} target="_top">在 BI 里打开</a></>}
       </p>
     </div>

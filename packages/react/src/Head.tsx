@@ -9,8 +9,9 @@ import { when } from './edit/kit';
 import { Icon } from './icons';
 import { Palettes } from './Palettes';
 import { Popover } from './Popover';
-import { NoAccess, ScopeChip } from './scope';
+import { PreviewScope, ScopeLine } from './scope';
 import { ShareNote } from './Share';
+import { usePage } from './space/page';
 
 /** 实时表显示到几点几分，其他显示表里最大的日期 */
 const asOf = (i: DateInfo) => (i.time ? `${+i.time.slice(5, 7)}月${+i.time.slice(8, 10)}日 ${i.time.slice(11, 16)}` : i.to);
@@ -18,7 +19,7 @@ const asOf = (i: DateInfo) => (i.time ? `${+i.time.slice(5, 7)}月${+i.time.slic
 export function Head() {
   const e = useEngine(), ui = useUI(), s = e.state, fav = s.favorites.includes(s.dash), d = e.board(), edit = useEditing(), look = !!s.layout.preview, share = !!e.store.createShare && !ui.share && !look;
   const full = () => void ui.act('set_layout', { fullscreen: !s.layout.fullscreen });
-  const out: MenuEntry[] = !e.canExport ? [] : [
+  const out: MenuEntry[] = e.noRows() ? [] : [
     { label: '导出 Excel', hint: '每个组件一张表', run: () => void ui.act('export_dashboard', { format: 'xlsx' }) },
     { label: '导出 PDF', hint: '横版', run: () => void ui.act('export_dashboard', { format: 'pdf' }) },
     { label: '导出 PDF', hint: '竖版', run: () => void ui.act('export_dashboard', { format: 'pdf', portrait: true }) }
@@ -32,7 +33,6 @@ export function Head() {
         {!ui.share && <button className="icon star" aria-label="收藏" aria-pressed={fav} title={fav ? '取消收藏' : '收藏'} onClick={() => ui.act('set_favorite', { dashboard: s.dash, on: !fav })}><Icon.star /></button>}
         {e.canEdit && !edit && !look && !ui.share && <DraftTag />}
         <span className="gap" />
-        <ScopeChip />
         <DataDate />
         <AutoRefresh />
         <button className="icon" aria-label="刷新数据" title="刷新数据" onClick={() => ui.act('refresh')}><Icon.reload /></button>
@@ -44,7 +44,7 @@ export function Head() {
       {/* 有通栏标题时说明写在标题里，不再重复 */}
       {d.desc && d.widgets[0]?.style?.look !== 'banner' && <p className="bdesc">{d.desc}</p>}
       <ShareNote />
-      <NoAccess />
+      <ScopeLine />
     </>
   );
 }
@@ -108,28 +108,33 @@ const STATE: Record<ReturnType<Engine['publishState']>, [string, string]> = {
   published: ['和线上一致', '草稿没有新的修改']
 };
 export function EditBar() {
-  const e = useEngine(), ui = useUI(), { side, setSide } = useSide(), edit = useEditing();
+  const e = useEngine(), ui = useUI(), { side, setSide } = useSide(), { go } = usePage(), edit = useEditing();
   if (!edit || !e.hasBoard()) return null;
-  const d = e.board(), st = e.publishState(), lib = side === 'library' && e.state.layout.sidebar;
+  const d = e.board(), st = e.publishState(), lock = e.notEditable(), no = e.notMine(`dashboard:${e.state.dash}`), lib = side === 'library' && e.state.layout.sidebar;
   const discard = async () => { if (await ui.confirm({ title: '放弃修改', text: '草稿会恢复成线上的样子，上次发布之后的修改都丢掉。可以用撤销找回来。', ok: '放弃修改', danger: true })) await ui.act('discard_draft'); };
   const more: MenuEntry[] = [
     { label: '手机显示', run: () => void ui.act('set_layout', { preview: 'phone' }) },
     { label: '检查看板', run: () => ui.panel({ kind: 'check' }) },
-    { label: '历史版本', run: () => ui.panel({ kind: 'history' }) }
+    { label: '历史版本', run: () => ui.panel({ kind: 'history' }) },
+    ...(e.isOwner && e.store.spaces ? [{ label: '权限检查', hint: '谁能看、看到多少', run: () => go({ kind: 'space', tab: 'check', ask: { board: e.state.dash } }) }] : [])
   ];
   return (
     <div className="eb" role="toolbar" aria-label="编辑看板">
+      {lock ? <span className="eb-lock" title={lock}><Icon.lock /><span>只能看：{lock}</span></span> : <>
       <Tool icon={<Icon.plus />} label="加组件" on={lib} onClick={() => (lib ? setSide('boards') : setSide('library'))} />
       <Tool icon={<Icon.tab />} label="加页签" onClick={() => void addTab(ui, d.tabs ?? [])} />
       <Tool icon={<Icon.tidy />} label="自动排版" title="重新排整齐，可以撤销" onClick={() => void ui.act('auto_layout')} />
       <PaletteTool />
       <Tool icon={<Icon.gear />} label="看板设置" onClick={() => ui.panel({ kind: 'board', id: e.state.dash })} />
       <Tool icon={<Icon.more />} label="更多" menu onClick={ev => ui.menu(ev.currentTarget, more)} />
+      </>}
       <span className="gap" />
+      <PreviewScope />
       {e.saveState !== 'idle' ? <SaveState /> : <span className={`eb-st ${st}`} title={STATE[st][1]}>{STATE[st][0]}</span>}
-      {st === 'changed' && <button className="btn eb-drop" onClick={() => void discard()}>放弃修改</button>}
+      {st === 'changed' && !lock && <button className="btn eb-drop" onClick={() => void discard()}>放弃修改</button>}
       <button className="btn" onClick={() => void ui.act('set_layout', { preview: 'desktop' })}><Icon.eye /><span>预览</span></button>
-      <button className="btn pri" disabled={st === 'published'} title={st === 'published' ? '草稿和线上一致，没有要发布的' : undefined} onClick={() => ui.panel({ kind: 'publish' })}>发布</button>
+      {no && !lock && <span className="sub eb-no">{e.creator(`dashboard:${e.state.dash}`)?.name}建的，请本人或空间超管发布</span>}
+      <button className="btn pri" disabled={!!no} title={no || (st === 'published' ? '草稿和线上一致，可以改发布给谁' : undefined)} onClick={() => ui.panel({ kind: 'publish' })}>发布</button>
     </div>
   );
 }

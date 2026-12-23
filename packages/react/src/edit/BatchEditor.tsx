@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { PRESETS, type Filter, type PresetKey, type WidgetDef } from '@anbi/core';
 import { useEngine, useUI } from '../context';
+import { setOpts } from './fields';
 import { FieldMap, mapOf, startMap, type FieldMapping } from './FieldMap';
 import { Combo, Line, Modal, Notice, NumBox, Section, Seg, Select, useRun } from './kit';
 import { fieldsIn } from './match';
@@ -54,7 +55,7 @@ export function BatchEditor({ ids, onClose }: { ids: string[]; onClose(): void }
       </Section>}
       {used.length > 0 && Object.keys(e.conf.datasets).length > 1 && <Section title="换数据集" open={!!to}>
         {used.length > 1 && <Line label="把用到"><Select label="原来的数据集" value={from} options={used.map(d => [d, e.dataset(d).title] as const)} onChange={v => { if (v) { setFrom(v); void pickTo(to === v ? '' : to, v); } }} /></Line>}
-        <Line label={used.length > 1 ? '换成' : `「${fds.title}」换成`}><Combo label="新数据集" value={to} empty="不换" options={Object.values(e.conf.datasets).filter(d => d.id !== from).map(d => ({ value: d.id, label: d.title, hint: d.desc }))} onChange={v => void pickTo(v)} /></Line>
+        <Line label={used.length > 1 ? '换成' : `「${fds.title}」换成`}><Combo label="新数据集" value={to} empty="不换" options={setOpts(e).filter(o => o.value !== from)} onChange={v => void pickTo(v)} /></Line>
         {to && <FieldMap drop from={fds} to={e.dataset(to)} value={map} onChange={setMap} />}
       </Section>}
     </Modal>

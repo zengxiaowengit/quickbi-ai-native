@@ -9,9 +9,9 @@ import { fieldRows, patchDim, patchMeasure, renameKey, setRole, usesOf, type Boa
 
 const ROLES = [['dim', '维度'], ['measure', '指标'], ['', '不用']] as const;
 const NATURE_DESC: Record<Nature, string> = { flow: '每天新发生的数，如成交额、开户数。看一段时间时加起来。', stock: '某一天的状态，如权益、保证金。看一段时间时默认取最后一天，不能把每天的加起来。', rate: '比率或价格，如风险度、均价。不能相加。' };
-interface FieldsProps { ds: Dataset; cols: Column[]; boards: BoardUse[]; saved: boolean; set(ds: Dataset): void; onRatio(key: string): void }
+interface FieldsProps { ds: Dataset; cols: Column[]; boards: BoardUse[]; /** 只读：能搜、能看，不能改 */ lock?: boolean; saved: boolean; set(ds: Dataset): void; onRatio(key: string): void }
 
-export function FieldTable({ ds, cols, boards, saved, set, onRatio }: FieldsProps) {
+export function FieldTable({ ds, cols, boards, saved, lock, set, onRatio }: FieldsProps) {
   const [q, setQ] = useState(''), [only, setOnly] = useState<Role | 'all'>('all'), [open, setOpen] = useState<string | null>(null), [picked, setPicked] = useState<string[]>([]), ui = useUI();
   const all = fieldRows(ds, cols), k = q.trim().toLowerCase(), id = (r: FieldRow) => `${r.role}:${r.column}:${r.key}`, name = (r: FieldRow) => (r.role === 'dim' ? ds.dims[r.key] : r.role ? ds.measures[r.key] : null)?.label ?? r.info?.label ?? r.info?.comment ?? '';
   const rows = all.filter(r => (only === 'all' || r.role === only) && (!k || `${r.column} ${r.key} ${name(r)}`.toLowerCase().includes(k))), sel = rows.filter(r => picked.includes(id(r))), ms = sel.filter(r => r.role === 'measure');
@@ -36,7 +36,7 @@ export function FieldTable({ ds, cols, boards, saved, set, onRatio }: FieldsProp
         </>}
         <button type="button" className="link" onClick={() => setPicked([])}>取消选择</button>
       </div>}
-      <div className="ds-table"><table className="k-table">
+      <fieldset className="ds-ro" disabled={lock}><div className="ds-table"><table className="k-table">
         <thead><tr><th><input type="checkbox" aria-label="全选" checked={rows.length > 0 && sel.length === rows.length} onChange={ev => setPicked(ev.target.checked ? rows.map(id) : [])} /></th><th>名称</th><th>用途</th><th>怎么算、有哪些取值</th><th>用在</th><th><span className="k-sr">设置</span></th></tr></thead>
         <tbody>{rows.map(r => {
           const m = r.role === 'measure' ? ds.measures[r.key] : null, d = r.role === 'dim' ? ds.dims[r.key] : null, x = m ?? d, on = open === id(r), n = r.role ? usesOf(boards, r.key).length : 0;
@@ -55,7 +55,7 @@ export function FieldTable({ ds, cols, boards, saved, set, onRatio }: FieldsProp
             </Fragment>
           );
         })}</tbody>
-      </table>{!rows.length && <p className="ds-none">{all.length ? '没有符合的字段' : '还没有字段'}</p>}</div>
+      </table>{!rows.length && <p className="ds-none">{all.length ? '没有符合的字段' : '还没有字段'}</p>}</div></fieldset>
     </div>
   );
 }
@@ -91,7 +91,7 @@ function DimForm({ k, d, ds, info, saved, set }: { k: string; d: DimDef; ds: Dat
     <div className="ds-form">
       <div>
         <Line label="类型"><Seg label="类型" items={[['string', '文字'], ['number', '数值'], ['date', '日期']] as const} cur={d.type ?? 'string'} onPick={v => p({ type: v === 'string' ? undefined : v })} /></Line>
-        <Line label="上级" hint="例如营业部的上级是分公司。填了以后，树形条件和下钻会自动用上。"><Combo label="上级" value={d.parent ?? ''} empty="没有" options={dimOpts(ds).filter(o => o.value !== k)} onChange={v => p({ parent: v || undefined })} /></Line>
+        <Line label="上级" hint="例如城市的上级是省份。填了以后，树形条件和下钻会自动用上。"><Combo label="上级" value={d.parent ?? ''} empty="没有" options={dimOpts(ds).filter(o => o.value !== k)} onChange={v => p({ parent: v || undefined })} /></Line>
         <Line label="平台字典" hint="表里存编码、平台字典里有名称时，填字典编码，名称、顺序和停用状态都跟着平台走。"><TextBox lazy mono label="平台字典编码" placeholder="没有就不填" value={d.dict ?? ''} onChange={v => p({ dict: v.trim() || undefined, ...(v.trim() && { codes: undefined }) })} /></Line>
         <Field label="口径"><TextBox lazy area={3} label="口径" max={200} value={d.desc ?? ''} onChange={v => p({ desc: v.trim() || undefined })} /></Field>
       </div>

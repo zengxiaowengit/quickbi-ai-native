@@ -35,7 +35,7 @@ async function openLink(ui: UI, w: WidgetDef, values: Record<string, string>) {
 export function usePick(w: WidgetDef) {
   const e = useEngine(), ui = useUI();
   return (field: string, value: string, at: Anchor, hit?: Hit) => {
-    const where = hit?.where ?? [{ field, value }], x = e.eff(w), st = e.vs(w.id), acts: { label: string; run(): void }[] = [], link = e.state.link, ds = e.dsOf(w), time = isTime(field);
+    const where = hit?.where ?? [{ field, value }], x = e.eff(w), st = e.vs(w.id), acts: { label: string; run(): void }[] = [], link = e.state.link, ds = e.dsOf(w), no = e.noRows(ds.id), time = isTime(field);
     if (w.link) acts.push(link?.widget === w.id && link.value === value
       ? { label: '取消联动', run: () => void ui.act('link_widget', { widget: w.id }) }
       : { label: '联动其他图表', run: () => void ui.act('link_widget', { widget: w.id, value, field }) });
@@ -48,6 +48,7 @@ export function usePick(w: WidgetDef) {
     }
     if (w.href) acts.push({ label: '打开外部页面', run: () => void openLink(ui, w, { ...Object.fromEntries([...st.drill.map(f => [f.field, f.values[0]]), ...where.map(c => [c.field, c.value])]) }) });
     if (acts.length === 1) return acts[0].run();
-    ui.menu(at, [{ caption: `${time ? '' : `${e.label(field, ds)}：`}${value}` }, ...acts, { label: '看明细', run: () => showDetail(e, ui, w, where, hit?.measure) }]);
+    if (!acts.length && no) return ui.toast(no);
+    ui.menu(at, [{ caption: `${time ? '' : `${e.label(field, ds)}：`}${value}` }, ...acts, ...(no ? [] : [{ label: '看明细', run: () => showDetail(e, ui, w, where, hit?.measure) }])]);
   };
 }

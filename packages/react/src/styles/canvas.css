@@ -22,6 +22,11 @@
 .anbi .cd-unit{font-size:12px;color:var(--ink2);margin-left:-6px}
 .anbi .ch .tools{margin-left:auto;display:flex;align-items:center;gap:6px}
 .anbi .ch .icon{width:28px;height:28px}
+/* 这张图用的数据范围 */
+.anbi .cd-scope{display:flex;align-items:center;gap:4px;height:22px;padding:0 4px;border-radius:4px;font-size:12px;color:var(--mute);white-space:nowrap}
+.anbi .cd-scope:hover,.anbi .cd-scope[aria-expanded=true]{color:var(--pri);background:var(--hover)}
+.anbi .cd-scope svg{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.anbi .cd-scope.bad{color:var(--warn)}
 .anbi .ch .more{margin-right:-8px}
 .anbi .ch .info{width:22px;height:22px;margin-left:-2px;color:var(--mute);position:relative}
 .anbi .ch .info svg{width:14px;height:14px}
@@ -37,8 +42,8 @@
 .anbi .crumb button{color:var(--pri)}
 /* 平时只看图，鼠标移到卡片上、键盘走到、触屏上才显示“更多” */
 @media(hover:hover){
-.anbi .ch .more{opacity:0;transition:opacity .15s}
-.anbi .card:hover .more,.anbi .card:focus-within .more,.anbi .ci.on .more{opacity:1}
+.anbi .ch :is(.more,.quiet){opacity:0;transition:opacity .15s}
+.anbi :is(.card:hover,.card:focus-within,.ci.on) :is(.more,.quiet),.anbi .quiet[aria-expanded=true]{opacity:1}
 }
 .anbi .bare>.ch{position:absolute;right:6px;top:6px;z-index:2;margin:0;opacity:0;background:var(--card);border-radius:4px;box-shadow:var(--shade)}
 .anbi .bare:hover>.ch,.anbi .bare:focus-within>.ch,.anbi .on .bare>.ch{opacity:1}
@@ -165,6 +170,7 @@
 .anbi .seg button{padding:10px 12px}
 }
 @container(max-width:820px){
+.anbi .cd-scope span{display:none}
 .anbi .sb-b span{display:none}
 }
 @container(max-width:520px){

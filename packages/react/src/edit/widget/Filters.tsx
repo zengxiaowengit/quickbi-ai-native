@@ -1,4 +1,4 @@
-// 组件自己的条件：维度取值、文字、数值、日期，也可以按指标汇总后的结果筛（如“成交额大于 100 万的营业部”）。
+// 组件自己的条件：维度取值、文字、数值、日期，也可以按指标汇总后的结果筛（如“金额大于 100 万的部门”）。
 import { useState } from 'react';
 import { isTime, type Dataset, type Filter } from '@anbi/core';
 import { useEngine } from '../../context';

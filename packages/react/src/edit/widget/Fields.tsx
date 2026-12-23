@@ -4,7 +4,7 @@ import { derived, seriesDims, TIME_AGG_NAME, TIME_DIMS, timeAggOf, type Dataset,
 import { useEngine, useUI } from '../../context';
 import { Popover } from '../../Popover';
 import { moveTo, startDrag } from '../drag';
-import { fieldName, howMeasure } from '../fields';
+import { fieldName, howMeasure, setOpts } from '../fields';
 import { Combo, Line, OptList, Seg, Select, Switch, TextBox, type Opt } from '../kit';
 import { fieldKind, measureOk, setSlot, slots, slotValue, TIME_AGG_DESC, withStyle, type SlotDef, type SlotKey } from './model';
 
@@ -20,7 +20,7 @@ export function FieldList({ w, ds, t, onPick, onDrop, onDataset, onEdit }: { w: 
   ];
   return (
     <div className="we-fields">
-      <Combo label="数据集" value={ds.id} options={Object.values(e.conf.datasets).map(d => ({ value: d.id, label: d.title, hint: d.desc, tag: d.id === e.board().dataset ? '看板默认' : undefined }))} onChange={onDataset} />
+      <Combo label="数据集" value={ds.id} options={setOpts(e, e.board().dataset)} onChange={onDataset} />
       <input type="search" className="inp" placeholder="搜索字段" aria-label="搜索字段" value={q} onChange={ev => setQ(ev.target.value)} />
       <div className="we-fl">
         {groups.map(([g, fs]) => { const shown = fs.filter(f => hit(f.key, f.label, f.desc)); return shown.length > 0 && (

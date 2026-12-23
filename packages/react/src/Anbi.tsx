@@ -11,13 +11,14 @@ import { WidgetDialog } from './Dialog';
 import { Confirm } from './edit/kit';
 import { createHost, type Download } from './exporter';
 import { EditBar, Head } from './Head';
-import { Panels, warmUp } from './load';
+import { Panels, SpacePages, warmUp } from './load';
 import { Menu } from './Popover';
 import { PublishDialog } from './Publish';
 import { AccessDialog } from './scope';
 import { QueryBar } from './QueryBar';
 import { Sidebar } from './Sidebar';
 import { Chips, Empty, Missing, Notice, TopBar } from './parts';
+import { boardIn, hashOf, PageContext, pageOf, spaceIn, spaceUrl, type Page } from './space/page';
 import { useColors } from './theme';
 
 interface AnbiProps {
@@ -32,7 +33,7 @@ interface AnbiProps {
   topExtra?: ReactNode;
   /** 固定主题：设置后不跟随用户的选择，顶栏不显示切换入口。不设置时用户可以在顶栏切换，没选过的用系统设置里的默认主题 */
   theme?: ThemeMode;
-  /** 地址栏 #看板id、网页标题跟着当前看板变，默认开启；放进其他系统的页面时可关闭 */
+  /** 地址栏的空间和看板（?space=空间#看板）、网页标题跟着变，默认开启；放进其他系统的页面时可关闭 */
   hash?: boolean;
   /** 自定义下载方式 */
   download?: Download;
@@ -46,6 +47,8 @@ export function Anbi(p: AnbiProps) {
   return <EngineContext.Provider value={p.engine}><Shell {...p} /></EngineContext.Provider>;
 }
 
+/** 执行完这些命令要看到看板，正开着空间设置时回到看板 */
+const OPENS = new Set(['open_dashboard', 'create_dashboard', 'copy_dashboard', 'go_back']);
 type Toast = { msg: string; action?: { label: string; run(): void }; n: number };
 
 function Shell(p: AnbiProps) {
@@ -74,6 +77,8 @@ function Shell(p: AnbiProps) {
   // 别人改了草稿的提示；地址里的看板打不开
   const [notice, setNotice] = useState<{ dash: string; by: string } | null>(null), [missing, setMissing] = useState('');
   const has = e.hasBoard(), embed = !!share?.embed, hash = p.hash !== false && !share;
+  // 主区域里开着空间设置、全部空间时，看板让出来。平台管理员不在任何空间里时，直接到全部空间
+  const [page, setPage] = useState<Page | null>(() => (hash && typeof location !== 'undefined' && (spaceIn(location.search) || e.space) === e.space ? pageOf(location.hash) : null) ?? (!share && e.store.spaces && e.canAdmin && !e.canEdit && !e.hasBoard() ? { kind: 'spaces', tab: 'list' } : null)), pages = useMemo(() => ({ page, go: setPage }), [page]);
 
   // 嵌入时把内容高度告诉宿主页面，宿主可以据此调整 iframe 高度
   useEffect(() => {
@@ -89,6 +94,7 @@ function Shell(p: AnbiProps) {
   useEffect(() => { e.host = createHost(e, { toast: showToast, download: p.download, root }); }, [e, p.download, showToast, root]);
 
   useEffect(() => e.on((type, d) => {
+    if (type === 'log' && d.ok && OPENS.has(d.name)) setPage(null);
     if (type === 'error') showToast(String(d));
     if (type === 'page' || type === 'query') setMenu(null);
     if (type === 'page' && d?.focus && stage.mute) d = undefined;
@@ -141,27 +147,39 @@ function Shell(p: AnbiProps) {
     return () => removeEventListener('beforeunload', warn);
   }, [e]);
 
-  // 地址栏同步：#看板id
+  // 地址里的空间：刷新、发链接都回到同一个空间。换过来时记一条浏览历史；前进后退到另一个空间时跟着换
+  const spaces = hash && !!e.store.spaces;
+  useEffect(() => {
+    if (!spaces) return;
+    const was = spaceIn(location.search), back = () => { const to = spaceIn(location.search); if (to && to !== e.space) e.emit('space', to); };
+    try { if (was !== e.space) history[was ? 'pushState' : 'replaceState'](null, '', spaceUrl(location.href, e.space, !was)); } catch { /* 嵌在沙箱里改不了，忽略 */ }
+    addEventListener('popstate', back);
+    return () => removeEventListener('popstate', back);
+  }, [e, spaces]);
+  // 地址栏同步：#看板id，或者空间页面
   useEffect(() => {
     if (!hash) return;
-    const sync = () => { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 非法编码忽略 */ } if (!id) return; const ok = Object.hasOwn(e.conf.dashboards, id); setMissing(ok ? '' : id); if (ok && id !== e.state.dash) act('open_dashboard', { dashboard: id }); };
+    const sync = () => { if (spaces && (spaceIn(location.search) || e.space) !== e.space) return; const to = pageOf(location.hash); if (to) { setMissing(''); return setPage(to); } const id = boardIn(location.hash); if (!id) return; setPage(null); const ok = Object.hasOwn(e.conf.dashboards, id); setMissing(ok ? '' : id); if (ok && id !== e.state.dash) act('open_dashboard', { dashboard: id }); };
     sync();
     addEventListener('hashchange', sync);
     return () => removeEventListener('hashchange', sync);
-  }, [e, act, hash, showToast]);
+  }, [e, act, hash, spaces]);
+  // 链接里的看板打不开时显示的是提示，不算打开了第一个看板
+  useEffect(() => { const want = hash ? boardIn(location.hash) : ''; if (has && !page && !missing && (!want || want === s.dash)) e.shown(); }, [e, has, hash, page, missing, s.dash]);
   const first = useRef(true);
   useEffect(() => {
-    if (!hash || !s.dash) return;
-    // 链接里的看板打不开时先不改地址，方便把地址发给管理员；打开了别的看板再改
-    if (first.current && location.hash.length > 1) { first.current = false; let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* 忽略 */ } if (id !== s.dash) return; }
-    setMissing('');
-    const want = '#' + encodeURIComponent(s.dash);
+    if (!hash) return;
+    // 链接里的看板打不开时先不改地址，方便把地址发给别人；打开了别的看板再改
+    if (!page && first.current && location.hash.length > 1) { first.current = false; if (boardIn(location.hash) !== s.dash) return; }
+    if (page || s.dash) setMissing('');
+    const now = pageOf(location.hash), want = page ? hashOf(page) : s.dash && '#' + encodeURIComponent(s.dash);
+    // 同一页里换条件（权限检查换个人）不记浏览历史
+    if (first.current || (!want && now) || (page && now && page.kind === now.kind && page.tab === now.tab)) { first.current = false; try { if (location.hash !== want) history.replaceState(null, '', want || location.pathname + location.search); } catch { /* 忽略 */ } return; }
     // 嵌在沙箱 iframe 里时改地址可能被拒，忽略即可
-    try { if (location.hash !== want) first.current ? history.replaceState(null, '', want) : (location.hash = want); } catch { /* 忽略 */ }
-    first.current = false;
-  }, [s.dash, hash]);
+    try { if (want && location.hash !== want) location.hash = want; } catch { /* 忽略 */ }
+  }, [s.dash, hash, page]);
 
-  const title = `${has ? `${e.board().title} · ` : ''}${typeof brand === 'string' ? brand : e.settings.brand}`;
+  const name = page ? (page.kind === 'spaces' ? '全部空间' : `${e.conf.space?.title ?? ''}设置`) : has ? e.board().title : '', title = `${name && `${name} · `}${typeof brand === 'string' ? brand : e.settings.brand}`;
   useEffect(() => { if (p.hash !== false) document.title = title; }, [title, p.hash]);
 
   // 全屏：浏览器支持时用原生全屏，否则只隐藏外框
@@ -175,15 +193,15 @@ function Shell(p: AnbiProps) {
     const key = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape' && e.state.layout.fullscreen && !e.state.dialog) act('set_layout', { fullscreen: false });
       // 浏览器直接打印会切掉右边，换成排好版的
-      if (ev.key.toLowerCase() === 'p' && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && e.hasBoard() && e.canExport) { ev.preventDefault(); void act('export_dashboard', { format: 'pdf' }); }
+      if (ev.key.toLowerCase() === 'p' && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && !page && e.hasBoard() && !e.noRows()) { ev.preventDefault(); void act('export_dashboard', { format: 'pdf' }); }
     };
     document.addEventListener('fullscreenchange', fs);
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('fullscreenchange', fs); document.removeEventListener('keydown', key); };
-  }, [e, act]);
+  }, [e, act, page]);
 
   const l = s.layout, ai = !!p.assistant, look = l.preview;
-  const board = !missing && has && <>
+  const board = !missing && !page && has && <>
     <Head />
     {notice?.dash === s.dash && !l.edit && <Notice by={notice.by} onClose={() => setNotice(null)} />}
     <QueryBar at="board" />
@@ -193,18 +211,18 @@ function Shell(p: AnbiProps) {
   return (
     <div ref={setRoot} className={`anbi${l.fullscreen ? ' focus' : ''}${l.edit && !look ? ' editing' : ''}${look ? ` previewing pv-${look}` : ''}${share ? ' shared' : ''}${embed ? ' embed' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
       {css && <style>{css}</style>}
-      <UIContext.Provider value={ui}><StageContext.Provider value={stage}><SideContext.Provider value={sides}>
+      <UIContext.Provider value={ui}><StageContext.Provider value={stage}><SideContext.Provider value={sides}><PageContext.Provider value={pages}>
         {look ? <PreviewBar /> : !embed && <TopBar brand={brand} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} lost={!!missing} />}
-        {!missing && <EditBar />}
+        {!missing && !page && <EditBar />}
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
-          {!look && <Sidebar lost={!!missing} />}
+          {!look && <Sidebar lost={!!missing || !!page} />}
           <div className="veil" onClick={() => act('set_layout', { sidebar: innerWidth > 900 && l.sidebar, assistant: innerWidth > 1180 && l.assistant })} />
           <main data-scroll={embed ? undefined : ''}>
-            {missing ? <Missing id={missing} onClose={() => setMissing('')} /> : look === 'phone' && board ? <PhoneFrame>{board}</PhoneFrame> : board || <Empty />}
+            {page ? <Suspense fallback={<p className="sub sp-wait">正在打开…</p>}><SpacePages page={page} /></Suspense> : missing ? <Missing id={missing} onClose={() => setMissing('')} /> : look === 'phone' && board ? <PhoneFrame>{board}</PhoneFrame> : board || <Empty />}
           </main>
           {ai && !look && <aside className="aside" aria-label="AI 助手">{p.assistant}</aside>}
         </div>
-        {has && <SelectBar />}
+        {has && !page && <SelectBar />}
         {has && <WidgetDialog />}
         {panel && <Suspense><Panels panel={panel} /></Suspense>}
         {panel?.kind === 'publish' && has && <PublishDialog onClose={() => setPanel(null)} />}
@@ -214,7 +232,7 @@ function Shell(p: AnbiProps) {
         <div role="status" aria-live="polite">
           {toast && <div className={`toast${l.edit && !look && s.selected.length ? ' lift' : ''}`} key={toast.n}><span>{toast.msg}</span>{toast.action && <button onClick={() => { setToast(null); toast.action!.run(); }}>{toast.action.label}</button>}</div>}
         </div>
-      </SideContext.Provider></StageContext.Provider></UIContext.Provider>
+      </PageContext.Provider></SideContext.Provider></StageContext.Provider></UIContext.Provider>
     </div>
   );
 }
