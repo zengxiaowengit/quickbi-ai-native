@@ -2,7 +2,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { additive, pct, type CalcFn } from '@anbi/core';
 import { cellText, Diff, Notes, SHORT, useSize } from './bits';
-import { calcCols, dash, op, textWidth, whyNot } from './base';
+import { calcCols, dash, op, textWidth, trendCls, whyNot } from './base';
 import { rangeText } from './dates';
 import { measureVar } from './palette';
 import type { RenderProps } from './types';
@@ -55,7 +55,7 @@ export function Goal({ e, w, d, sel, clickable, pick, f }: RenderProps) {
           <Item key={r[k]} clickable={clickable} off={op(sel, r[k]) < 1} title={`${r[k]}：实际 ${dash(f(r.cur, m))} / 目标 ${dash(f(r.goal, m))}，${r.goal ? `${r.cur >= r.goal ? '超出' : '还差'} ${f(Math.abs(r.goal - r.cur), m)}` : '没有目标'}`} onPick={el => pick(k, r[k], el, { field: k, value: String(r[k]), where: [{ field: k, value: String(r[k]) }], measure: m })}>
             <span className="nm">{r[k]}</span>
             <span className={r.goal > 0 ? 'track' : 'track nogoal'}><u style={{ width: `${(Math.min(scale, Math.max(0, r.done || 0)) / scale) * 100}%` }} />{scale > 1 && r.goal > 0 && <s style={{ left: `${100 / scale}%` }} />}</span>
-            <em>{r.done >= 1 && <small aria-label="达成">✓</small>}{dash(pct(r.done))}</em>
+            <em>{r.done >= 1 && <small className={trendCls(e, 1)} aria-label="达成">✓</small>}{dash(pct(r.done))}</em>
           </Item>
         ))}
       </ol>

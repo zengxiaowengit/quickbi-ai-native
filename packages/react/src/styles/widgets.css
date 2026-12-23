@@ -60,7 +60,7 @@
 .anbi .track u.rest{opacity:.4}
 .anbi .track u.mute{background:var(--mute);opacity:.6}
 .anbi .rank em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.anbi .rank em small{margin-right:4px;color:var(--good);font-size:12px;font-weight:700}
+.anbi .rank em small{margin-right:4px;font-size:12px;font-weight:700}
 .anbi .rank.cx button,.anbi .rank.cx .ri{grid-template-columns:20px var(--nw,72px) minmax(24px,1fr) var(--vw,76px) var(--xw,auto)}
 .anbi .rank .cxv{display:flex;gap:10px;font-size:12px;color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .anbi .rank .cxv small{flex:none;display:flex;justify-content:space-between;gap:4px;font-size:inherit}
