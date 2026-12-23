@@ -53,15 +53,15 @@ importers:
 
   packages/ai:
     dependencies:
-      '@anthropic-ai/sdk':
-        specifier: ^1.21.0
-        version: 1.21.0
       '@anbi/core':
         specifier: workspace:*
         version: link:../core
       '@anbi/react':
         specifier: workspace:*
         version: link:../react
+      '@anthropic-ai/sdk':
+        specifier: ^1.21.0
+        version: 1.21.0
       react:
         specifier: '>=18'
         version: 19.3.1
@@ -91,6 +91,25 @@ importers:
       '@anbi/core':
         specifier: workspace:*
         version: link:../core
+
+  prototype:
+    dependencies:
+      '@anbi/core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@anbi/react':
+        specifier: workspace:*
+        version: link:../packages/react
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@anbi/server':
+        specifier: workspace:*
+        version: link:../packages/server
 
 packages:
 
