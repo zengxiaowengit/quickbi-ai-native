@@ -11,6 +11,7 @@
 | 跑起来、接环境、接模型、上线 | [从 0 开始](docs/GETTING-STARTED.md) |
 | 怎么设计的、接口、表结构、部署细节 | [架构说明](docs/ARCHITECTURE.md) |
 | 示例怎么用，接入方要提供什么 | [示例说明](examples/sales-demo/README.md) |
+| 接下来做什么：空间、角色、权限、推广步骤 | [融合产品方案](docs/PRODUCT-PLAN.md)（待评审） |
 | 除了看板还能放到哪里 | [产品形态](docs/PRODUCT-FORMS.md) |
 | 让 AI 按规范做报表 | [skills/anbi-report](skills/anbi-report/SKILL.md) |
 
