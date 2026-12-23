@@ -64,6 +64,7 @@ export function createRoles(repo: Repo, source: RoleSource | undefined, o: Roles
       for (const b of want.values()) await source.save(b);
     },
     async ping() { await source?.list(); },
+    clear: recent.clear,
     close() { stop(); }
   };
   const stop = source ? every(86_400_000, self.reconcile, o.onError) : () => {};

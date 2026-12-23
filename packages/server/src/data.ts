@@ -350,7 +350,7 @@ export function createDataService(repo: Repo, o: DataServiceOptions) {
       }, 60_000);
     },
     /** 清掉缓存 */
-    clear: () => { cache.clear(); o.rules?.clear(); },
+    clear: () => { cache.clear(); o.rules?.clear(); roles.clear(); },
     /** 给监控用 */
     stats: cache.stats
   };
