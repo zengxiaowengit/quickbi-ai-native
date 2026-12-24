@@ -2,6 +2,7 @@
   "name": "@anbi/ai",
   "version": "0.1.0",
   "description": "ANBI AI：把命令导出成工具，跑模型调用循环，提供助手面板；模型通过适配器接入",
+  "license": "Apache-2.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

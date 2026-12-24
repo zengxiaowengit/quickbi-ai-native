@@ -9,7 +9,7 @@ ANBI 的一个接入示例：自带模拟的 StarRocks 表、数据网关和演�
 - 配置存在 `examples/sales-demo/.data/anbi.db`，重启还在。想回到最初，停掉服务，删掉 `.data/anbi.db*` 再启动。设 `ANBI_DB=:memory:` 就不落盘。
 - 看各种极端数据下的样子：http://localhost:5181/test/gallery.html ，左侧切换场景，加 `?theme=dark` 看深色。
 
-地址后面加 `?user=` 换人，开两个窗口能看到实时同步。两个空间：统一空间接数据中台，零售业务部接数据集市，各用各的空间账号。
+在顶栏的下拉里换人，或在地址后面加 `?user=`，开两个窗口能看到实时同步。两个空间：统一空间接数据中台，零售业务部接数据集市，各用各的空间账号。
 
 | 用户 | 身份 | 能看到什么 |
 |---|---|---|
@@ -21,7 +21,7 @@ ANBI 的一个接入示例：自带模拟的 StarRocks 表、数据网关和演�
 | `region` | 零售业务部的超管 | 只有零售业务部 |
 | `partner` | 看报表，合作方 | 只有“区域分析”，只有华南的数 |
 
-人、角色、空间在 `server/people.ts`，每个人的数据范围在 `server/mock-warehouse.ts`。
+身份的名单在 `src/users.ts`，角色、空间在 `server/people.ts`，每个人的数据范围在 `server/mock-warehouse.ts`。
 
 ## 看板演示了什么
 
@@ -37,6 +37,7 @@ ANBI 的一个接入示例：自带模拟的 StarRocks 表、数据网关和演�
 | 订单明细 | 服务端分页的明细表，从别的看板带条件跳过来 |
 | 渠道分析 | 搭建人建的，只发布给管理层 |
 | 企微私域 | 草稿。它的表没有登记过滤方式，发布时会被拦下来 |
+| 图表一览 | 除“网页”外每种组件一张，README 的图从这里拍 |
 | 客群分析 | 在零售业务部 |
 
 ## 试一试
@@ -49,6 +50,15 @@ ANBI 的一个接入示例：自带模拟的 StarRocks 表、数据网关和演�
 6. 左下角“数据集 → 新建数据集”，选 `demo.ads_wecom_private_d`，看自动带出的名称和口径，保存后点“用它新建看板”。
 7. 右上角导出 Excel，或按 ⌘P 看打印效果。
 8. 用手机宽度打开。
+
+## 在线试用
+
+`pnpm pages` 打包成纯静态文件，放到任何静态网站都能打开；`pnpm pages:dev` 本地调试。
+
+- `server/app.ts` 原样跑在浏览器的 SharedWorker 里，同一个浏览器的几个窗口连着同一个，所以能实时同步。
+- 数据库用编译成 WebAssembly 的 SQLite，其他 Node 模块的替身在 `pages/node/`。
+- 改动存在浏览器里，刷新还在。地址加 `?reset` 或点“重置”回到最初。
+- 没有接模型，也没有给外部用的 MCP 地址；这两样要本地跑。
 
 ## AI 助手
 
@@ -82,4 +92,6 @@ curl -X POST http://localhost:5181/api/spaces/retail/tables \
 | `server/mock-warehouse.ts` | 模拟的 StarRocks 和权限表：走和生产一样的 SQL，最后在内存 SQLite 里执行 | StarRocks |
 | `server/mock-gateway.ts` | 模拟的数据网关，说同样的协议 | 数据网关 |
 | `src/main.tsx` | 页面入口：取当前用户，建引擎，选助手 | 去掉 `?user=` |
+| `src/switch-user.tsx` | 顶栏的换身份 | 去掉 |
 | `src/demo-agent.ts` | 演示助手 | 配了模型就不会用到 |
+| `pages/` | 在线试用：同一个演示服务端，跑在浏览器里 | 不用 |

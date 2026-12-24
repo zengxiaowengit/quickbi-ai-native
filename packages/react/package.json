@@ -2,6 +2,7 @@
   "name": "@anbi/react",
   "version": "0.1.0",
   "description": "ANBI React 展示端：看板外框、查询控件、12 种组件渲染、弹窗与导出",
+  "license": "Apache-2.0",
   "type": "module",
   "exports": { ".": "./src/index.ts", "./styles.css": "./src/styles.css" },
   "dependencies": { "@anbi/core": "workspace:*", "echarts": "^6.1.0" },

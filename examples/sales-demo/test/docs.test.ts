@@ -6,9 +6,8 @@ import { describe, expect, test } from 'vitest';
 import { builtinCommands, builtinWidgets } from '@anbi/core';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url)), read = (f: string) => readFileSync(join(ROOT, f), 'utf8');
-/** 模板里的链接是占位的，不查 */
-const FILES = ['README.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'prototype/README.md', 'examples/sales-demo/README.md', ...(readdirSync(join(ROOT, 'docs'), { recursive: true }) as string[]).filter(f => f.endsWith('.md') && !f.startsWith('模板')).map(f => `docs/${f}`)];
-/** GitLab 给标题生成的锚点 */
+const FILES = ['README.md', 'README.en.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'examples/sales-demo/README.md', ...(readdirSync(join(ROOT, 'docs'), { recursive: true }) as string[]).filter(f => f.endsWith('.md')).map(f => `docs/${f}`)];
+/** GitHub 给标题生成的锚点 */
 const anchor = (h: string) => h.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
 
 describe.each(FILES)('%s', file => {

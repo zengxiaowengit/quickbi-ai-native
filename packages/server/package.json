@@ -2,6 +2,7 @@
   "name": "@anbi/server",
   "version": "0.1.0",
   "description": "ANBI 服务端：配置库（版本、历史、回收站、发布标签、变更推送）、查询服务、分享链接、给 AI 用的命令接口（MCP / HTTP）和服务端问数",
+  "license": "Apache-2.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "dependencies": { "@anbi/ai": "workspace:*", "@anbi/core": "workspace:*" }

@@ -2,6 +2,7 @@
   "name": "@anbi/core",
   "version": "0.1.0",
   "description": "ANBI 内核：数据集模型、看板配置校验、状态、命令（界面和 AI 共用）、取数接口",
+  "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": { ".": "./src/index.ts" }
