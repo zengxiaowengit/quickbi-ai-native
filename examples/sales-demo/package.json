@@ -5,14 +5,20 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && vite build --ssr server/main.ts --outDir dist-server",
-    "start": "node dist-server/main.js"
+    "start": "node dist-server/main.js",
+    "pages": "vite build -c vite.pages.config.ts",
+    "pages:dev": "vite -c vite.pages.config.ts"
   },
   "dependencies": {
     "@anbi/ai": "workspace:*",
     "@anbi/core": "workspace:*",
     "@anbi/react": "workspace:*",
+    "@anbi/server": "workspace:*",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "@anbi/server": "workspace:*"
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/sql.js": "^1.16.1",
+    "sql.js": "1.17.0"
   }
 }

@@ -1,6 +1,7 @@
 **/node_modules
 **/dist
 **/dist-server
+**/dist-pages
 **/.data
 **/.env.local
 **/.env.*.local
@@ -9,3 +10,4 @@
 .git
 .claude
 docs
+scripts

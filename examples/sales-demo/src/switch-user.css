@@ -1,0 +1,5 @@
+.anbi .who{display:flex;align-items:center;gap:8px}
+.anbi .who select{height:30px;width:190px;padding-left:10px;border:1px solid var(--line);border-radius:var(--radius-s);background-color:var(--card);text-overflow:ellipsis}
+.anbi .who a{color:var(--pri);text-decoration:none;white-space:nowrap;font-size:13px}
+@media(max-width:1100px){.anbi .who select{width:104px}}
+@media(max-width:600px){.anbi .who{display:none}}
