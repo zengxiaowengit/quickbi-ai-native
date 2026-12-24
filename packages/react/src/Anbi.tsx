@@ -25,6 +25,8 @@ interface AnbiProps {
   engine: Engine;
   /** 顶栏产品名，默认用系统设置里的 */
   brand?: ReactNode;
+  /** 顶栏产品名前面的图标，一张图或一个 svg */
+  logo?: ReactNode;
   /** 顶栏标签，如“示例数据”“测试环境” */
   tag?: ReactNode;
   /** 右侧助手面板，通常是 @anbi/ai 的 <Assistant /> */
@@ -212,7 +214,7 @@ function Shell(p: AnbiProps) {
     <div ref={setRoot} className={`anbi${l.fullscreen ? ' focus' : ''}${l.edit && !look ? ' editing' : ''}${look ? ` previewing pv-${look}` : ''}${share ? ' shared' : ''}${embed ? ' embed' : ''}`} data-theme={mode !== 'auto' ? mode : undefined}>
       {css && <style>{css}</style>}
       <UIContext.Provider value={ui}><StageContext.Provider value={stage}><SideContext.Provider value={sides}><PageContext.Provider value={pages}>
-        {look ? <PreviewBar /> : !embed && <TopBar brand={brand} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} lost={!!missing} />}
+        {look ? <PreviewBar /> : !embed && <TopBar brand={brand} logo={p.logo} tag={p.tag} assistant={ai} extra={p.topExtra} fixedTheme={!!p.theme} lost={!!missing} />}
         {!missing && !page && <EditBar />}
         <div className={`shell${l.sidebar ? '' : ' noside'}${ai && l.assistant ? '' : ' noai'}`}>
           {!look && <Sidebar lost={!!missing || !!page} />}

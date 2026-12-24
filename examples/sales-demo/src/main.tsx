@@ -8,6 +8,9 @@ import '@anbi/ai/styles.css';
 import { createDemoAgent } from './demo-agent';
 import { fetchWithLogin, goLogin } from './login';
 import { PREVIEW, SwitchUser } from './switch-user';
+import logo from './logo.svg';
+
+const LOGO = <img src={logo} alt="" />;
 
 /** 演示用：顶栏换身份就是改地址里的 ?user=。生产环境由登录态决定，不需要这个头 */
 const who = new URLSearchParams(location.search).get('user');
@@ -57,7 +60,7 @@ async function sharePage(id: string, me: Me) {
   Object.assign(window, { anbi: engine });
   const fixed = theme === 'light' || theme === 'dark' ? (theme as ThemeMode) : undefined;
   createRoot(document.getElementById('root')!).render(
-    <Anbi engine={engine} tag="分享" theme={fixed} share={{ text: s.text, expiresAt: s.expiresAt, embed, ...(s.board && { open: `./?space=${encodeURIComponent(opened.space ?? '')}#${encodeURIComponent(s.board)}` }) }} />
+    <Anbi engine={engine} logo={LOGO} tag="分享" theme={fixed} share={{ text: s.text, expiresAt: s.expiresAt, embed, ...(s.board && { open: `./?space=${encodeURIComponent(opened.space ?? '')}#${encodeURIComponent(s.board)}` }) }} />
   );
 }
 
@@ -73,7 +76,7 @@ function App({ me, first, agent }: { me: Me; first: { engine: Engine }; agent: A
   const { engine } = useSpaces(first, (space, dash) => openSpace(me, space, dash));
   // connect：目录底部“AI 接入”里给出 MCP、OpenAPI、工具接口的地址和一键复制的命令。在线预览没有服务器，外部 AI 连不进来，不显示
   return (
-    <Anbi key={engine.space} engine={engine} tag={PREVIEW ? '在线预览' : '示例数据'} assistant={<Assistant agent={agent} />} connect={PREVIEW ? undefined : { api: './api', ask: !!me.assistant }}
+    <Anbi key={engine.space} engine={engine} logo={LOGO} tag={PREVIEW ? '在线预览' : '示例数据'} assistant={<Assistant agent={agent} />} connect={PREVIEW ? undefined : { api: './api', ask: !!me.assistant }}
       topExtra={me.logout ? <button className="btn" onClick={() => location.assign(`./api${me.logout}`)}>退出登录</button> : <SwitchUser now={me.user.id} />} />
   );
 }

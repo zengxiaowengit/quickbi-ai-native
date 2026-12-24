@@ -12,12 +12,12 @@ const THEMES = [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色'
 
 /** fixedTheme：接入方固定了主题时不显示切换入口 */
 /** lost：地址里的看板打不开，这时没有能编辑的看板 */
-export function TopBar({ brand, tag, assistant, extra, fixedTheme, lost }: { brand: ReactNode; tag?: ReactNode; assistant: boolean; extra?: ReactNode; fixedTheme?: boolean; lost?: boolean }) {
+export function TopBar({ brand, logo, tag, assistant, extra, fixedTheme, lost }: { brand: ReactNode; logo?: ReactNode; tag?: ReactNode; assistant: boolean; extra?: ReactNode; fixedTheme?: boolean; lost?: boolean }) {
   const e = useEngine(), ui = useUI(), { page } = usePage(), l = e.state.layout, back = e.undoStack.at(-1), next = e.redoStack.at(-1);
   return (
     <header className="top">
       {!ui.share && <button className="icon" aria-label="展开或收起目录" title={l.sidebar ? '收起目录' : '展开目录'} aria-expanded={l.sidebar} onClick={() => ui.act('set_layout', { sidebar: !l.sidebar })}><Icon.menu /></button>}
-      <strong className="brand">{brand}</strong>{tag && <span className="tag">{tag}</span>}
+      {logo && <span className="logo" aria-hidden="true">{logo}</span>}<strong className="brand">{brand}</strong>{tag && <span className="tag">{tag}</span>}
       {!ui.share && e.store.spaces && e.conf.space && <SpaceSwitch />}
       <span className="gap" />
       {extra}

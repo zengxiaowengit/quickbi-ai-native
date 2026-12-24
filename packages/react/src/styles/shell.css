@@ -1,6 +1,8 @@
 /* 顶栏 */
 .anbi .top{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;background:var(--card);border-bottom:1px solid var(--line)}
 .anbi .top strong{font-size:16px}
+.anbi .logo{flex:none;display:flex}
+.anbi .logo>*{width:26px;height:26px}
 .anbi .brand{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .anbi .tag{font-size:12px;color:var(--ink2);border:1px solid var(--line);border-radius:3px;padding:1px 6px;white-space:nowrap}
 .anbi .gap{flex:1}
