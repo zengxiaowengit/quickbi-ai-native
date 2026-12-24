@@ -11,6 +11,10 @@ export async function ready(...names: string[]) {
   for (const n of names) files.set(n, await loadFile(n));
 }
 
+let frozen = false;
+/** 重置时先停下来，免得把旧内容又存回去 */
+export const stopSaving = () => { frozen = true; };
+
 type Args = (string | number | null)[];
 /** 服务端靠错误码认出主键重复：1555 主键、2067 唯一约束 */
 const coded = (e: unknown) => { const x = e as Error & { errcode?: number }; if (/UNIQUE constraint failed/.test(x.message)) x.errcode = 2067; return x; };
@@ -45,6 +49,6 @@ export class DatabaseSync {
   #changed() {
     if (this.#file === ':memory:') return;
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => { if (this.#open) return this.#changed(); void saveFile(this.#file, this.#db.export()); }, 200);
+    this.#timer = setTimeout(() => { if (frozen) return; if (this.#open) return this.#changed(); void saveFile(this.#file, this.#db.export()); }, 200);
   }
 }

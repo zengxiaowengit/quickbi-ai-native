@@ -1,6 +1,5 @@
 // 在线预览的入口：先把发往 ./api 的请求转给 SharedWorker 里的服务端，再打开和 pnpm dev 一样的页面。
 import type { Ask, Reply, ToWorker } from './worker';
-import { clearFiles } from './node/files';
 
 const NAME = `anbi-${__BUILD__}`, port = connect(), waiting = new Map<number, (r: Reply) => void>();
 /** 安卓的 Chrome 没有 SharedWorker，退回到每个页面一个，窗口之间不同步，别的一样 */
@@ -8,7 +7,12 @@ function connect(): MessagePort | Worker {
   if (typeof SharedWorker === 'undefined') return new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: NAME });
   return new SharedWorker(new URL('./worker.ts', import.meta.url), { type: 'module', name: NAME }).port;
 }
-port.onmessage = (e: MessageEvent<Reply>) => waiting.get(e.data.id)?.(e.data);
+const resetting = new URLSearchParams(location.search).has('reset');
+port.onmessage = (e: MessageEvent<Reply>) => {
+  if (!('reload' in e.data)) waiting.get(e.data.id)?.(e.data);
+  else if (resetting) location.replace(location.pathname);
+  else location.reload();
+};
 const post = (m: ToWorker) => port.postMessage(m);
 
 const API = new URL('./api', location.href).href, native = globalThis.fetch.bind(globalThis);
@@ -33,6 +37,6 @@ globalThis.fetch = async (input, init) => {
   });
 };
 
-// 地址带 ?reset：清掉存在浏览器里的修改，回到初始内容
-if (new URLSearchParams(location.search).has('reset')) { await clearFiles(); location.replace(location.pathname); }
+// 地址带 ?reset：清掉修改，回到初始内容；开着的其他窗口一起重新打开
+if (resetting) post({ reset: true });
 else await import('../src/main');

@@ -1,13 +1,15 @@
 // 在线预览的“服务端”：和 pnpm dev 用的是同一个 createDemoApp，只是跑在浏览器的 SharedWorker 里。
 // 同一个浏览器打开的几个窗口连着同一个，所以一边改、另一边马上看到。
 import { Buffer } from './node/buffer';
-import { ready } from './node/sqlite';
+import { clearFiles } from './node/files';
+import { ready, stopSaving } from './node/sqlite';
 
 /** 页面发来的请求 */
 export interface Ask { id: number; method: string; path: string; base: string; headers: Record<string, string>; body?: string }
 /** 发回页面的。stop 是页面不等了 */
-export type Reply = { id: number; status: number; headers: Record<string, string> } | { id: number; chunk: string } | { id: number; end: true };
-export type ToWorker = Ask | { id: number; stop: true };
+/** reload 是内容已经重置，页面要重新打开 */
+export type Reply = { reload: true } | { id: number; status: number; headers: Record<string, string> } | { id: number; chunk: string } | { id: number; end: true };
+export type ToWorker = Ask | { id: number; stop: true } | { reset: true };
 type Port = Pick<MessagePort, 'postMessage'>;
 
 Object.assign(globalThis, { Buffer, process: { env: {}, memoryUsage: () => ({ rss: 0 }) } });
@@ -36,10 +38,19 @@ function exchange(q: Ask, port: Port) {
 }
 
 let queue: Promise<unknown> = Promise.resolve();
+const ports = new Set<Port>();
+/** 清掉存着的修改，让每个窗口重新打开，自己退出；下一个打开的窗口会启动新的一份 */
+async function reset() {
+  stopSaving(); await clearFiles();
+  for (const p of ports) p.postMessage({ reload: true } satisfies Reply);
+  close();
+}
 function serve(port: MessagePort | typeof globalThis) {
   const going = new Map<number, () => void>();
+  ports.add(port as Port);
   port.onmessage = async (e: MessageEvent<ToWorker>) => {
     const q = e.data;
+    if ('reset' in q) return void reset();
     if ('stop' in q) { going.get(q.id)?.(); going.delete(q.id); return; }
     const x = exchange(q, port as Port);
     going.set(q.id, () => x.close());
