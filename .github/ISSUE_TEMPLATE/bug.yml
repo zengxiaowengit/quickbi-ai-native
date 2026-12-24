@@ -1,0 +1,12 @@
+name: 出错了 / Bug
+description: 功能不对、报错、显示有问题
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: 怎么重现 / Steps to reproduce, description: 能在在线试用里重现最好，写上看板和操作步骤 }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: 看到了什么，应该是什么 / Actual vs expected, description: 有截图或控制台报错就贴上来，注意遮住敏感数据 }
+    validations: { required: true }
+  - type: input
+    attributes: { label: 环境 / Environment, placeholder: 在线试用 / 本地；浏览器；Node 版本 }

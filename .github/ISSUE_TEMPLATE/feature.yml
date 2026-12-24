@@ -1,0 +1,9 @@
+name: 想要新功能 / Feature request
+description: 说说你想解决的问题
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: { label: 想解决什么问题 / What problem, description: 谁在什么场景下遇到的 }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: 希望怎么做 / What would help, description: 有别的产品的做法可以参考就写上 }
