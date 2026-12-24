@@ -188,17 +188,45 @@ const dashboards: BIConfig['dashboards'] = {
         { id: 'mix', type: 'rank', title: '板块排行', w: 4, dims: ['sector'], measures: ['turnover'], link: true, calc: [{ fn: 'share' }] },
         { id: 'heat', type: 'heat', title: '板块 × 小时', w: 12, dims: ['sector'], measures: ['lots'], grain: 'hour', style: { labels: true } }
       ]
+    },
+    /** 除了“网页”，每种组件放一张：挑图时照着看，README 的截图也从这里来 */
+    charts: {
+      title: '图表一览', desc: '看板里能放的组件，每种一张', dataset: 'sales',
+      widgets: [
+        { id: 'text', type: 'text', title: '通栏标题', w: 12, style: { look: 'banner' }, text: '# 图表一览\n每张都能联动、下钻、换字段，点“编辑”试试。统计范围：{{日期}}' },
+        { id: 'kpi', type: 'kpi', title: '指标卡', w: 12, measures: ['amount', 'profit', 'rate', 'qty', 'price', 'cost'] },
+        { id: 'trend', type: 'trend', title: '趋势图', w: 5, h: 320, measures: ['amount'] },
+        { id: 'area', type: 'area', title: '面积图', w: 4, h: 320, series: 'type', measures: ['amount'], style: { smooth: true } },
+        { id: 'gauge', type: 'gauge', title: '仪表盘', w: 3, h: 320, measures: ['amount'], growth: 1.15 },
+        { id: 'bar', type: 'bar', title: '柱图', w: 4, h: 320, dims: ['area'], measures: ['amount'], drill: ['area', 'province', 'city'], link: true },
+        { id: 'combo', type: 'combo', title: '组合图', w: 4, h: 320, dims: ['month'], measures: ['amount', 'rate'], lines: ['rate'], right: ['rate'] },
+        { id: 'stack', type: 'stack', title: '堆积柱图', w: 4, h: 320, dims: ['area'], series: 'level', measures: ['qty'], link: true },
+        { id: 'pie', type: 'pie', title: '环图', w: 3, h: 320, dims: ['type'], measures: ['amount'], link: true },
+        { id: 'rose', type: 'pie', title: '玫瑰图', w: 4, h: 320, dims: ['area'], measures: ['amount'], rose: true, link: true },
+        { id: 'treemap', type: 'treemap', title: '矩形树图', w: 5, h: 320, dims: ['area', 'province'], measures: ['amount'] },
+        { id: 'radar', type: 'radar', title: '雷达图', w: 4, h: 340, dims: ['area'], series: 'type', measures: ['amount'] },
+        { id: 'funnel', type: 'funnel', title: '漏斗图', w: 4, h: 340, dims: ['channel'], measures: ['amount'] },
+        { id: 'scatter', type: 'scatter', title: '散点图', w: 4, h: 340, dims: ['province'], measures: ['amount', 'rate', 'qty'] },
+        { id: 'sankey', type: 'sankey', title: '桑基图', w: 7, h: 380, dims: ['area', 'type', 'channel'], measures: ['amount'] },
+        { id: 'waterfall', type: 'waterfall', title: '瀑布图', w: 5, h: 380, dims: ['area'], measures: ['profit'], style: { labels: true } },
+        { id: 'heat', type: 'heat', title: '热力图', w: 6, h: 340, dims: ['area'], measures: ['amount'] },
+        { id: 'rank', type: 'rank', title: '排行榜', w: 3, h: 340, dims: ['province'], measures: ['amount'], top: 7, calc: [{ fn: 'yoy' }] },
+        { id: 'goal', type: 'goal', title: '目标完成率', w: 3, h: 340, dims: ['area'], measures: ['amount'], growth: 1.1 },
+        { id: 'cross', type: 'cross', title: '交叉表', w: 12, dims: ['area', 'province'], cols: 'type', measures: ['amount', 'rate'], subtotal: true, bar: 'amount', style: { rules: [{ m: 'rate', op: '<', value: 0.1, tone: 'bad' }] } },
+        { id: 'detail', type: 'detail', title: '明细表', w: 12, dims: ['day', 'area', 'province', 'city', 'type', 'channel'], measures: ['amount', 'profit', 'qty'] }
+      ]
     }
 };
 
 /** 每个看板发布给哪些用户角色（people.ts） */
-const TO: Record<string, string[]> = { overview: ['lead', 'area'], region: ['lead', 'area', 'partner'], product: ['lead', 'area'], detail: ['lead', 'area'], company: ['lead', 'area', 'branch'], branch: ['lead', 'branch'], clients: ['lead', 'branch'], live: ['lead', 'branch'] };
+const TO: Record<string, string[]> = { charts: ['lead'], overview: ['lead', 'area'], region: ['lead', 'area', 'partner'], product: ['lead', 'area'], detail: ['lead', 'area'], company: ['lead', 'area', 'branch'], branch: ['lead', 'branch'], clients: ['lead', 'branch'], live: ['lead', 'branch'] };
 
 export const seedConfig: BIConfig = {
   menu: [
     { id: 'analysis', title: '经营分析', items: ['overview', 'region', 'product'] },
     { id: 'branch', title: '营业部', items: ['company', 'branch', 'clients', 'live'] },
-    { id: 'query', title: '明细查询', items: ['detail'] }
+    { id: 'query', title: '明细查询', items: ['detail'] },
+    { id: 'charts', title: '参考', items: ['charts'] }
   ],
   datasets: { sales, fund, fund_company: fundCompany, clients, client_month: clientMonth, trade },
   dashboards,

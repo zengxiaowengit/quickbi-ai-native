@@ -111,7 +111,7 @@ describe('目录、看板、组件', () => {
     const e = await boot();
     const f = (await e.run('create_folder', { title: '财务' })).folder;
     await e.run('update_folder', { folder: f, title: '财务分析', index: 0 });
-    expect(e.conf.menu.map(g => g.title)).toEqual(['财务分析', '经营分析', '营业部', '明细查询']);
+    expect(e.conf.menu.map(g => g.title)).toEqual(['财务分析', '经营分析', '营业部', '明细查询', '参考']);
     await e.run('update_dashboard', { dashboard: 'region', folder: f });
     await e.run('update_dashboard', { dashboard: 'product', folder: f, index: 0 });
     expect(e.conf.menu[0].items).toEqual(['product', 'region']);
