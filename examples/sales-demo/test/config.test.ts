@@ -10,10 +10,10 @@ const source = createMockSource(id => lookup.get(id) ?? (id === 'sales' ? sales 
 const tick = () => new Promise(r => setTimeout(r, 0));
 async function two(live = false) {
   const sa = createMemoryStore(seedConfig, { types: builtinWidgets, user: A }), sb = sa.as(B);
-  const ea = await createEngine({ store: sa, source, user: A, live }), eb = await createEngine({ store: sb, source, user: B, live });
+  const ea = await createEngine({ store: sa, source, user: A, live }, 'overview'), eb = await createEngine({ store: sb, source, user: B, live }, 'overview');
   return { sa, sb, ea, eb };
 }
-const boot = async (config: BIConfig = seedConfig, o: { role?: Role } = {}) => createEngine({ store: createMemoryStore(config, { types: builtinWidgets }), source, ...o });
+const boot = async (config: BIConfig = seedConfig, o: { role?: Role } = {}) => createEngine({ store: createMemoryStore(config, { types: builtinWidgets }), source, ...o }, 'overview');
 const saved = async (e: Engine) => { await e.whenSaved(); expect(e.saveState).toBe('idle'); };
 
 describe('多人编辑', () => {
@@ -111,7 +111,7 @@ describe('目录、看板、组件', () => {
     const e = await boot();
     const f = (await e.run('create_folder', { title: '财务' })).folder;
     await e.run('update_folder', { folder: f, title: '财务分析', index: 0 });
-    expect(e.conf.menu.map(g => g.title)).toEqual(['财务分析', '经营分析', '营业部', '明细查询', '参考']);
+    expect(e.conf.menu.map(g => g.title)).toEqual(['财务分析', '组件示例', '经营分析', '营业部', '明细查询']);
     await e.run('update_dashboard', { dashboard: 'region', folder: f });
     await e.run('update_dashboard', { dashboard: 'product', folder: f, index: 0 });
     expect(e.conf.menu[0].items).toEqual(['product', 'region']);
@@ -128,7 +128,7 @@ describe('目录、看板、组件', () => {
     expect(e.state.dash).toBe(c.dashboard);
     expect(e.board().title).toBe('经营总览 副本');
     expect(e.board().widgets).toHaveLength(seedConfig.dashboards.overview.widgets.length);
-    expect(e.conf.menu[0].items.indexOf(c.dashboard)).toBe(1);
+    expect(e.conf.menu.find(g => g.id === 'analysis')!.items.indexOf(c.dashboard)).toBe(1);
     const w = await e.run('copy_widget', { widget: 'mix' });
     expect(e.board().widgets.find(x => x.id === w.widget)?.title).toBe('产品类型占比 副本');
     await saved(e);

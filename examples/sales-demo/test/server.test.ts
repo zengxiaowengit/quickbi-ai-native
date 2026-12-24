@@ -53,11 +53,11 @@ describe('配置库（SQLite）', () => {
   test('删除进回收站；快照记录所有文档的版本；偏好；审计', async () => {
     const repo = await createRepo(openSqlite(':memory:'));
     await repo.seed(seedConfig);
-    const menu = clone(seedConfig.menu);
-    menu[0].items = menu[0].items.filter(x => x !== 'product');
+    const menu = clone(seedConfig.menu), at = (m: typeof menu, id: string) => m.find(g => g.id === id)!;
+    at(menu, 'analysis').items = at(menu, 'analysis').items.filter(x => x !== 'product');
     // 别的看板还跳转到它时不能删（服务端整体校验）
     const jumpMenu = clone(seedConfig.menu);
-    jumpMenu[1].items = [];
+    at(jumpMenu, 'branch').items = [];
     await expect(repo.commit(U, [{ kind: 'dashboard', id: 'detail', body: null, base: 1 }, { kind: 'menu', id: 'main', body: jumpMenu, base: 1 }], {})).rejects.toThrow(/jump 看板 detail 不存在/);
     await repo.commit(U, [{ kind: 'dashboard', id: 'product', body: null, base: 1 }, { kind: 'published', id: 'product', body: null, base: 1 }, { kind: 'menu', id: 'main', body: menu, base: 1 }], { command: 'delete_dashboard', text: '删除产品' });
     expect(await repo.deleted('dashboard')).toMatchObject([{ id: 'product', title: seedConfig.dashboards.product.title, version: 2, by: '张三' }]);
@@ -369,6 +369,7 @@ describe('HTTP 接口', () => {
     const page = base.replace(/api$/, '');
     // 浏览器：页面上点“分享”，走 POST /shares
     const e = await browser('viewer');
+    await e.run('open_dashboard', { dashboard: 'overview' });
     await e.run('set_query', { filters: [{ field: 'area', values: ['华南'] }] });
     const r = await e.run('share', { widget: 'trend', expires_days: 30 }, 'user');
     expect(r.url).toBe(`${page}?s=${r.id}`);

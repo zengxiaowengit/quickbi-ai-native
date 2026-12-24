@@ -6,7 +6,7 @@ import { createMockSource } from '../server/mock-warehouse';
 import { createDemoAgent } from '../src/demo-agent';
 
 const source = createMockSource(sales);
-const boot = (dash?: string) => createEngine({ config: seedConfig, source }, dash);
+const boot = (dash = 'overview') => createEngine({ config: seedConfig, source }, dash);
 const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(Math.abs(b) * 1e-9 + 1e-9);
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const data = (e: Engine, id: string) => e.widgetData(e.widget(id));

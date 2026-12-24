@@ -193,7 +193,7 @@ const dashboards: BIConfig['dashboards'] = {
     charts: {
       title: '图表一览', desc: '看板里能放的组件，每种一张', dataset: 'sales',
       widgets: [
-        { id: 'text', type: 'text', title: '通栏标题', w: 12, style: { look: 'banner' }, text: '# 图表一览\n每张都能联动、下钻、换字段，点“编辑”试试。统计范围：{{日期}}' },
+        { id: 'text', type: 'text', title: '通栏标题', w: 12, style: { look: 'banner' }, text: '# 图表一览\n点图上的一块能联动、下钻，点“编辑”能换字段。统计范围：{{日期}}' },
         { id: 'kpi', type: 'kpi', title: '指标卡', w: 12, measures: ['amount', 'profit', 'rate', 'qty', 'price', 'cost'] },
         { id: 'trend', type: 'trend', title: '趋势图', w: 5, h: 320, measures: ['amount'] },
         { id: 'area', type: 'area', title: '面积图', w: 4, h: 320, series: 'type', measures: ['amount'], style: { smooth: true } },
@@ -219,14 +219,14 @@ const dashboards: BIConfig['dashboards'] = {
 };
 
 /** 每个看板发布给哪些用户角色（people.ts） */
-const TO: Record<string, string[]> = { charts: ['lead'], overview: ['lead', 'area'], region: ['lead', 'area', 'partner'], product: ['lead', 'area'], detail: ['lead', 'area'], company: ['lead', 'area', 'branch'], branch: ['lead', 'branch'], clients: ['lead', 'branch'], live: ['lead', 'branch'] };
+const TO: Record<string, string[]> = { charts: ['lead', 'area'], overview: ['lead', 'area'], region: ['lead', 'area', 'partner'], product: ['lead', 'area'], detail: ['lead', 'area'], company: ['lead', 'area', 'branch'], branch: ['lead', 'branch'], clients: ['lead', 'branch'], live: ['lead', 'branch'] };
 
 export const seedConfig: BIConfig = {
   menu: [
+    { id: 'charts', title: '组件示例', items: ['charts'] },
     { id: 'analysis', title: '经营分析', items: ['overview', 'region', 'product'] },
     { id: 'branch', title: '营业部', items: ['company', 'branch', 'clients', 'live'] },
-    { id: 'query', title: '明细查询', items: ['detail'] },
-    { id: 'charts', title: '参考', items: ['charts'] }
+    { id: 'query', title: '明细查询', items: ['detail'] }
   ],
   datasets: { sales, fund, fund_company: fundCompany, clients, client_month: clientMonth, trade },
   dashboards,

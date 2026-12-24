@@ -31,7 +31,7 @@ async function total(user: User, dataset: string, measure: string, board: string
 }
 const run = createMockExecute(), sum = async (table: string, col: string, where = '1 = 1') => Number((await run(`SELECT SUM(${col}) AS v FROM ${table} WHERE stat_date BETWEEN '${RANGE.from}' AND '${RANGE.to}' AND ${where}`))[0].v);
 
-const LEAD = ['branch', 'channels', 'charts', 'clients', 'company', 'detail', 'live', 'overview', 'product', 'region'], REGIONAL = LEAD.filter(x => !['channels', 'charts'].includes(x)), DRAFTS = [...LEAD, 'wecom'].sort();
+const LEAD = ['branch', 'channels', 'charts', 'clients', 'company', 'detail', 'live', 'overview', 'product', 'region'], REGIONAL = LEAD.filter(x => x !== 'channels'), DRAFTS = [...LEAD, 'wecom'].sort();
 
 describe('能看到什么', () => {
   test.each<[User, string[], string[], string[]]>([

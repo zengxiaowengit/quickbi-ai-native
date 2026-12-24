@@ -9,7 +9,7 @@ import { createMockSource } from '../server/mock-warehouse';
 import { createDemoAgent } from '../src/demo-agent';
 
 const source = createMockSource(sales);
-const boot = (dash?: string) => createEngine({ config: seedConfig, source }, dash);
+const boot = (dash = 'overview') => createEngine({ config: seedConfig, source }, dash);
 
 type Reply = { content: any[]; stop_reason?: string };
 function fakeClient(replies: Reply[]) {
