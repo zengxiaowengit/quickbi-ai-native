@@ -31,3 +31,11 @@ test('架构说明里的命令数和组件数', () => {
   expect(text).toContain(`读取 ${n('read')} 条、查看 ${n('view')} 条、编辑 ${n('edit')} 条`);
   expect(read('README.md')).toContain(`${Object.keys(builtinWidgets).length} 种组件`);
 });
+test('README 的组件表里每种组件都有', () => {
+  const zh = read('README.md'), en = read('README.en.md');
+  for (const [type, t] of Object.entries(builtinWidgets)) {
+    const icon = `docs/images/widgets/${type}.svg`;
+    expect(existsSync(join(ROOT, icon)), `${icon} 用 node scripts/shots.mjs icons 生成`).toBe(true);
+    expect(zh).toContain(`${icon}" height="30" alt=""><br>${t.label}</td>`); expect(en).toContain(icon);
+  }
+});

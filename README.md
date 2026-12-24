@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" width="112" alt="ANBI 的图标：一只猫头鹰，眼睛是环图">
+<img src="examples/sales-demo/src/logo.svg" width="112" alt="ANBI 的图标：一只猫头鹰，眼睛是环图">
 
 # ANBI
 
@@ -9,7 +9,7 @@
 开源的 AI 原生 BI。说一句话，AI 把看板搭出来；不满意，直接上手拖。<br>
 改动实时出现在每个人的屏幕上，能撤销，有历史，分得清是谁改的。
 
-[**在线试用**](https://zengxiaowengit.github.io/quickbi-ai-native/) · [快速开始](#快速开始) · [接入 AI](#接入-ai) · [架构](#架构) · [English](README.en.md)
+[**在线试用**](https://zengxiaowengit.github.io/quickbi-ai-native/) · [21 种组件](#21-种组件拖进来就能用) · [快速开始](#快速开始) · [接入 AI](#接入-ai) · [架构](#架构) · [English](README.en.md)
 
 [![测试](https://github.com/zengxiaowengit/quickbi-ai-native/actions/workflows/ci.yml/badge.svg)](https://github.com/zengxiaowengit/quickbi-ai-native/actions/workflows/ci.yml)
 [![在线试用](https://img.shields.io/badge/在线试用-打开就能改-2f5bdb)](https://zengxiaowengit.github.io/quickbi-ai-native/)
@@ -21,6 +21,63 @@
 ![左边跟 AI 说一句，右边同事的看板马上多出一张图；他拖动位置，AI 接着加](docs/images/live.gif)
 
 <p align="center"><sub>两个窗口、两个人。左边跟 AI 说一句，右边马上多出一张图；他拖一下位置，AI 接着加下一张。</sub></p>
+
+## 21 种组件，拖进来就能用
+
+从组件库拖到画布上，字段自动配好；或者跟 AI 说一句“加一张桑基图”。点图上的一块，能联动、下钻、跳转、看明细。
+
+<table>
+<tr>
+<td width="230"><b>指标</b><br>离目标差多少</td>
+<td align="center" width="112"><img src="docs/images/widgets/kpi.svg" height="30" alt=""><br>指标卡</td>
+<td align="center" width="112"><img src="docs/images/widgets/gauge.svg" height="30" alt=""><br>仪表盘</td>
+<td colspan="3"></td>
+</tr>
+<tr>
+<td width="230"><b>趋势</b><br>和去年比怎么变</td>
+<td align="center" width="112"><img src="docs/images/widgets/trend.svg" height="30" alt=""><br>趋势图</td>
+<td align="center" width="112"><img src="docs/images/widgets/area.svg" height="30" alt=""><br>面积图</td>
+<td colspan="3"></td>
+</tr>
+<tr>
+<td width="230"><b>比较</b><br>谁领先，谁落后</td>
+<td align="center" width="112"><img src="docs/images/widgets/bar.svg" height="30" alt=""><br>柱图</td>
+<td align="center" width="112"><img src="docs/images/widgets/combo.svg" height="30" alt=""><br>组合图</td>
+<td align="center" width="112"><img src="docs/images/widgets/rank.svg" height="30" alt=""><br>排行榜</td>
+<td align="center" width="112"><img src="docs/images/widgets/funnel.svg" height="30" alt=""><br>漏斗图</td>
+<td align="center" width="112"><img src="docs/images/widgets/goal.svg" height="30" alt=""><br>目标完成率</td>
+</tr>
+<tr>
+<td width="230"><b>构成</b><br>总数从哪来</td>
+<td align="center" width="112"><img src="docs/images/widgets/stack.svg" height="30" alt=""><br>堆积柱图</td>
+<td align="center" width="112"><img src="docs/images/widgets/pie.svg" height="30" alt=""><br>环图</td>
+<td align="center" width="112"><img src="docs/images/widgets/treemap.svg" height="30" alt=""><br>矩形树图</td>
+<td align="center" width="112"><img src="docs/images/widgets/waterfall.svg" height="30" alt=""><br>瀑布图</td>
+<td colspan="1"></td>
+</tr>
+<tr>
+<td width="230"><b>关系</b><br>哪些会一起变</td>
+<td align="center" width="112"><img src="docs/images/widgets/scatter.svg" height="30" alt=""><br>散点图</td>
+<td align="center" width="112"><img src="docs/images/widgets/radar.svg" height="30" alt=""><br>雷达图</td>
+<td align="center" width="112"><img src="docs/images/widgets/sankey.svg" height="30" alt=""><br>桑基图</td>
+<td align="center" width="112"><img src="docs/images/widgets/heat.svg" height="30" alt=""><br>热力图</td>
+<td colspan="1"></td>
+</tr>
+<tr>
+<td width="230"><b>表格</b><br>透视，或逐行查</td>
+<td align="center" width="112"><img src="docs/images/widgets/cross.svg" height="30" alt=""><br>交叉表</td>
+<td align="center" width="112"><img src="docs/images/widgets/detail.svg" height="30" alt=""><br>明细表</td>
+<td colspan="3"></td>
+</tr>
+<tr>
+<td width="230"><b>内容</b><br>结论和嵌入页面</td>
+<td align="center" width="112"><img src="docs/images/widgets/text.svg" height="30" alt=""><br>文字</td>
+<td align="center" width="112"><img src="docs/images/widgets/web.svg" height="30" alt=""><br>网页</td>
+<td colspan="3"></td>
+</tr>
+</table>
+
+![图表一览：趋势图、面积图、仪表盘、柱图、组合图、堆积柱图、环图、玫瑰图、矩形树图、雷达图、漏斗图、散点图、桑基图、瀑布图、热力图、排行榜、目标完成率](docs/images/charts.webp)
 
 ## 为什么做 ANBI
 
@@ -39,12 +96,6 @@ ANBI 换了个做法：**界面上每个按钮都是一条命令，AI 用的就�
 | 改坏了 | 看产品 | 翻代码记录 | **一键撤销，每次修改都有历史** |
 
 ## 能做什么
-
-### 21 种组件，拖进来就能用
-
-指标卡、趋势、柱图、组合图、环图、桑基、热力、漏斗、瀑布、交叉表、明细表……每张都能联动、下钻、跳转、看明细。
-
-![图表一览：趋势图、面积图、仪表盘、柱图、组合图、堆积柱图、环图、玫瑰图、矩形树图、雷达图、漏斗图、散点图、桑基图、瀑布图、热力图、排行榜、目标完成率](docs/images/charts.webp)
 
 ### 编辑体验对标 Quick BI
 

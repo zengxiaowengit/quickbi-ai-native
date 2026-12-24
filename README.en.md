@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" width="112" alt="ANBI logo: an owl with donut-chart eyes">
+<img src="examples/sales-demo/src/logo.svg" width="112" alt="ANBI logo: an owl with donut-chart eyes">
 
 # ANBI
 
@@ -9,7 +9,7 @@
 The open-source, AI-native BI. Ask, and an agent builds the dashboard. Not quite right? Just drag it.<br>
 Every change shows up live on everyone's screen, can be undone, and says who made it.
 
-[**Live demo**](https://zengxiaowengit.github.io/quickbi-ai-native/) · [Quick start](#quick-start) · [Connect your AI](#connect-your-ai) · [Architecture](#architecture) · [中文](README.md)
+[**Live demo**](https://zengxiaowengit.github.io/quickbi-ai-native/) · [Widgets](#21-widget-types-ready-to-drop-in) · [Quick start](#quick-start) · [Connect your AI](#connect-your-ai) · [Architecture](#architecture) · [中文](README.md)
 
 [![Tests](https://github.com/zengxiaowengit/quickbi-ai-native/actions/workflows/ci.yml/badge.svg)](https://github.com/zengxiaowengit/quickbi-ai-native/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live_demo-no_install-2f5bdb)](https://zengxiaowengit.github.io/quickbi-ai-native/)
@@ -21,6 +21,63 @@ Every change shows up live on everyone's screen, can be undone, and says who mad
 ![An AI adds a chart in one window, it appears in a colleague's window, the colleague drags it, the AI adds another](docs/images/live.gif)
 
 <p align="center"><sub>Two windows, two people. Ask the AI on the left and the chart appears on the right. Drag it, and the AI keeps going.</sub></p>
+
+## 21 widget types, ready to drop in
+
+Drag one from the library and its fields are filled in for you, or just tell the AI "add a sankey". Click any part of a chart to cross-filter, drill down or see the underlying rows.
+
+<table>
+<tr>
+<td width="230"><b>Metrics</b><br>How far from target?</td>
+<td align="center" width="112"><img src="docs/images/widgets/kpi.svg" height="30" alt=""><br>KPI cards</td>
+<td align="center" width="112"><img src="docs/images/widgets/gauge.svg" height="30" alt=""><br>Gauge</td>
+<td colspan="3"></td>
+</tr>
+<tr>
+<td width="230"><b>Trends</b><br>Up or down on last year?</td>
+<td align="center" width="112"><img src="docs/images/widgets/trend.svg" height="30" alt=""><br>Trend</td>
+<td align="center" width="112"><img src="docs/images/widgets/area.svg" height="30" alt=""><br>Area</td>
+<td colspan="3"></td>
+</tr>
+<tr>
+<td width="230"><b>Comparison</b><br>Who leads, who lags?</td>
+<td align="center" width="112"><img src="docs/images/widgets/bar.svg" height="30" alt=""><br>Bar</td>
+<td align="center" width="112"><img src="docs/images/widgets/combo.svg" height="30" alt=""><br>Combo</td>
+<td align="center" width="112"><img src="docs/images/widgets/rank.svg" height="30" alt=""><br>Ranking</td>
+<td align="center" width="112"><img src="docs/images/widgets/funnel.svg" height="30" alt=""><br>Funnel</td>
+<td align="center" width="112"><img src="docs/images/widgets/goal.svg" height="30" alt=""><br>Goal progress</td>
+</tr>
+<tr>
+<td width="230"><b>Composition</b><br>What is it made of?</td>
+<td align="center" width="112"><img src="docs/images/widgets/stack.svg" height="30" alt=""><br>Stacked bar</td>
+<td align="center" width="112"><img src="docs/images/widgets/pie.svg" height="30" alt=""><br>Donut</td>
+<td align="center" width="112"><img src="docs/images/widgets/treemap.svg" height="30" alt=""><br>Treemap</td>
+<td align="center" width="112"><img src="docs/images/widgets/waterfall.svg" height="30" alt=""><br>Waterfall</td>
+<td colspan="1"></td>
+</tr>
+<tr>
+<td width="230"><b>Relationships</b><br>What moves together?</td>
+<td align="center" width="112"><img src="docs/images/widgets/scatter.svg" height="30" alt=""><br>Scatter</td>
+<td align="center" width="112"><img src="docs/images/widgets/radar.svg" height="30" alt=""><br>Radar</td>
+<td align="center" width="112"><img src="docs/images/widgets/sankey.svg" height="30" alt=""><br>Sankey</td>
+<td align="center" width="112"><img src="docs/images/widgets/heat.svg" height="30" alt=""><br>Heatmap</td>
+<td colspan="1"></td>
+</tr>
+<tr>
+<td width="230"><b>Tables</b><br>Pivot, or row by row</td>
+<td align="center" width="112"><img src="docs/images/widgets/cross.svg" height="30" alt=""><br>Pivot table</td>
+<td align="center" width="112"><img src="docs/images/widgets/detail.svg" height="30" alt=""><br>Detail table</td>
+<td colspan="3"></td>
+</tr>
+<tr>
+<td width="230"><b>Content</b><br>Notes and embeds</td>
+<td align="center" width="112"><img src="docs/images/widgets/text.svg" height="30" alt=""><br>Text</td>
+<td align="center" width="112"><img src="docs/images/widgets/web.svg" height="30" alt=""><br>Web page</td>
+<td colspan="3"></td>
+</tr>
+</table>
+
+![Chart gallery: trend, area, gauge, bar, combo, stacked, donut, rose, treemap, radar, funnel, scatter, sankey, waterfall, heatmap, ranking, goal](docs/images/charts.webp)
 
 ## Why
 
@@ -39,10 +96,6 @@ In ANBI, **every button in the UI is a command, and agents use the very same com
 | Something broke | Depends | Dig through diffs | **One-click undo, full history** |
 
 ## What you get
-
-**21 widget types**, each with cross-filtering, drill-down and drill-through.
-
-![Chart gallery: trend, area, gauge, bar, combo, stacked, donut, rose, treemap, radar, funnel, scatter, sankey, waterfall, heatmap, ranking, goal](docs/images/charts.webp)
 
 **An editor your analysts already know how to use.** Drop fields in, see the result right away. Year-over-year, share, running total and rank are one click.
 

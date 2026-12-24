@@ -18,7 +18,7 @@ const server = createServer((q, r) => {
   r.writeHead(200, { 'content-type': MIME[extname(f)] ?? 'application/octet-stream', 'cache-control': 'no-store' }); r.end(readFileSync(f));
 });
 await new Promise(ok => server.listen(0, '127.0.0.1', ok));
-const URL0 = `http://127.0.0.1:${server.address().port}/`, chrome = await openChrome(), out = f => join(OUT, f), logo = `data:image/svg+xml;base64,${readFileSync(join(OUT, 'logo.svg')).toString('base64')}`;
+const URL0 = `http://127.0.0.1:${server.address().port}/`, chrome = await openChrome(), out = f => join(OUT, f), logo = `data:image/svg+xml;base64,${readFileSync(join(ROOT, 'examples/sales-demo/src/logo.svg')).toString('base64')}`;
 
 /** 打开一个看板，等图画完。每个场景从初始内容开始 */
 async function open(hash, { query = '', charts = 1, ...o } = {}) {
@@ -43,7 +43,6 @@ async function compose(file, html, { width, scale = 1.5, height }) {
 const ask = async (p, text, each) => { await p.run("document.querySelector('textarea').focus()"); for (const c of text) { await p.send('Input.insertText', { text: c }); await sleep(each ?? 0); } await sleep(300); for (const type of ['keyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' && { text: '\r' }) }); };
 
 const SHOTS = {
-  async overview() { const p = await open('overview', { charts: 3 }); await p.shot(out('overview.webp')); await p.close(); },
   async dark() { const p = await open('overview', { charts: 3, dark: true }); await p.shot(out('dark.webp')); await p.close(); },
   async charts() {
     const p = await open('charts', { charts: 14, height: 2700, scale: 1.5 }), a = await box(p, '[data-id="text"]'), z = await box(p, '[data-id="goal"]');
@@ -62,6 +61,19 @@ const SHOTS = {
     await compose(out('rights.webp'), frame(`<div class="row">${win('v', '<i>管理层</i>看到全部大区', 'v.png')}${win('e', '<i class="b">华东负责人</i>同一个看板，只有华东的数', 'e.png')}</div>`), { width: 1560 });
   },
   async mobile() { const p = await open('overview', { width: 390, height: 844, mobile: true, charts: 1 }); await p.shot(out('mobile.webp')); await p.close(); },
+  /** 组件库里的图标，每种组件一个 svg，README 的组件表用 */
+  async icons() {
+    const p = await open('overview', { charts: 1 }), dir = join(OUT, 'widgets');
+    await p.run("anbi.run('set_layout', { edit: true })"); await sleep(600);
+    await p.run("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '组件库').click()"); await sleep(500);
+    // 颜色写在样式表里，存成文件前先算出来写进图里
+    const icons = await p.run(`(() => { const type = Object.fromEntries(Object.entries(anbi.types).map(([k, t]) => [t.label, k]));
+      return [...document.querySelectorAll('.lib-i')].map(b => { const from = b.querySelector('svg'), to = from.cloneNode(true), a = [from, ...from.querySelectorAll('*')], z = [to, ...to.querySelectorAll('*')];
+        a.forEach((x, i) => { const c = getComputedStyle(x), y = z[i]; y.removeAttribute('class'); y.removeAttribute('aria-hidden'); y.removeAttribute('style'); for (const k of ['fill', 'stroke', 'stroke-width', 'opacity', 'fill-opacity', 'stroke-linecap', 'stroke-linejoin']) if (i && c[k] !== (a[0] === x ? '' : getComputedStyle(x.parentElement)[k]) || (!i && ['fill', 'stroke', 'stroke-width'].includes(k))) y.setAttribute(k, c[k].replace('px', '')); });
+        to.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); return [type[b.textContent.trim()], to.outerHTML]; }); })()`);
+    mkdirSync(dir, { recursive: true }); for (const [k, svg] of icons) writeFileSync(join(dir, `${k}.svg`), svg);
+    console.log(`${icons.length} 个图标：${icons.map(x => x[0]).join(' ')}`); await p.close();
+  },
   /** GitHub 仓库设置里的 Social preview，1280 × 640 */
   async social() {
     const p = await open('charts', { charts: 6, width: 1300, height: 1200, scale: 1.5 }), a = await box(p, '[data-id="kpi"]');
